@@ -15,15 +15,23 @@ const url = (a) => `url(${a.url})`;
 const rel = (ms) => { const s = Math.max(0, (Date.now() - ms) / 1000); return s < 60 ? '방금' : s < 3600 ? `${Math.floor(s / 60)}분 전` : s < 86400 ? `${Math.floor(s / 3600)}시간 전` : `${Math.floor(s / 86400)}일 전`; };
 
 // what the tag above a desk says, and the verb on the status line
+// priority: Needs you! > 확인 필요 > 작업 중 > 완료! > 대기. short = icon + 2 chars for narrow desks; tip = full text for the tooltip.
 export function describe(it) {
   const a = it.activity; const full = a && a.tool ? `${a.tool}${a.target ? ' ' + a.target : ''}` : '';
-  if (it.state === 'offline') return { tag: '퇴근', kind: 'off', verb: '퇴근', full: '퇴근' };
-  if (it.pose === 'review' || it.pose === 'jump') return { tag: '완료 보고', kind: 'report', verb: 'reporting', full: '완료 보고' };
-  if (it.state === 'approval') { const t = full ? `Needs you! ${full}` : 'Needs you!'; return { tag: t, kind: 'alert', verb: 'waiting for you', full: t }; }
-  if (it.state === 'unknown') return { tag: '상태 확인 필요', kind: 'unknown', verb: 'unknown', full: '상태 확인 필요' };
-  if (it.state === 'idle' || it.state === 'reporting') return { tag: '대기', kind: 'idle', verb: 'waiting', full: '대기' };
-  if (full) return { tag: full, kind: a.verb || 'running', verb: a.verb || 'running', full };
-  return { tag: 'Thinking…', kind: 'thinking', verb: 'thinking', full: 'Thinking…' };
+  const mk = (tag, kind, verb, fullT, short, tip) => ({ tag, kind, verb, full: fullT, short: short || tag, tip: tip || fullT });
+  if (it.state === 'offline') return mk('퇴근', 'off', '퇴근', '퇴근', '퇴근');
+  if (it.state === 'approval') { const t = full ? `Needs you! ${full}` : 'Needs you!'; return mk(t, 'alert', 'waiting for you', t, '! 결재', `결재 대기${full ? ' · ' + full : ''}`); }
+  if (it.state === 'unknown') return mk('확인 필요', 'unknown', 'unknown', '상태 확인 필요', '? 확인', '상태 확인 필요');
+  if (it.state === 'working') {
+    const since = it.lastEventAt ? `${it.lastEventType === 'Start' ? '시작' : '마지막 이벤트'} ${rel(it.lastEventAt)}` : '';
+    if (it.interrupted) return mk('중단됨', 'stopped', 'interrupted', '중단됨 (Esc 보냄)', '■ 중단', '중단 신호(Esc)를 보냈어요 — 다음 이벤트가 오면 바뀌어요');
+    if (it.stale) return mk('작업 중?', 'stale', 'working?', full || '작업 중?', '⚙ 작업?', '30분 넘게 이벤트 없음 (추정)');
+    const tool = a && a.tool ? ` · ${a.tool}` : '';
+    return mk(`작업 중${tool}`, 'work', a?.verb || 'working', full || '작업 중', '⚙ 작업', `${full ? full + ' — ' : ''}${since}`);
+  }
+  if (it.unread) return mk('완료!', 'done', 'done', '완료 — 안 본 보고', '✓ 완료', `${it.lastEventAt ? rel(it.lastEventAt) + ' 끝남 · ' : ''}눌러서 대화 읽기`);
+  if (it.pose === 'review' || it.pose === 'jump') return mk('완료 보고', 'report', 'reporting', '완료 보고', '✓ 보고');
+  return mk('대기', 'idle', 'waiting', '대기', '… 대기');
 }
 
 function spriteStyle(pose, id) {
@@ -68,9 +76,9 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
     const ihtml = ints.slice(0, 2).map((iv, j) => `<div class="intern" tabindex="0" role="img" data-iid="${esc(iv.id)}" data-model="${esc(it.model)}" style="top:${rowH + j * z.irow}px;--cw:${z.iw}px;--ch:${z.ih}px;height:${z.irow - 2}px" aria-label="${esc(`${it.title}의 인턴: ${iv.description || '설명 없음'}`)}"><span class="ispr" style="--row:7;--n:6;--dur:.96s;animation-delay:-${hash(iv.id) % 900}ms"></span><span class="itag">↳ ${esc(trunc(iv.description || '(설명 없음)', 24))}</span></div>`).join('')
       + (ints.length > 2 ? `<div class="intern more" style="top:${rowH + 2 * z.irow}px" data-more="${esc(it.id)}" tabindex="0" role="img" aria-label="인턴 ${ints.length - 2}명 더">+${ints.length - 2}</div>` : '');
     return `<div class="cell${sel ? ' sel' : ''}${lead ? ' lead' : ''}" data-state="${esc(it.state)}" style="left:${c.x}px;top:${c.y}px;width:${z.colw}px;height:${c.h}px">
-      <button type="button" class="emp" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-pose="${esc(it.pose)}" aria-pressed="${sel}" aria-label="${esc(label)}" style="height:${rowH}px">
+      <button type="button" class="emp" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-bk="${esc(d.kind)}" data-pose="${esc(it.pose)}" aria-pressed="${sel}" aria-label="${esc(label)}" style="height:${rowH}px">
         <span class="glow" style="top:${z.sprTop}px;height:${deskTop + deskH - z.sprTop}px"></span>
-        <span class="otag k-${d.kind}${it.stale ? ' stale' : ''}" style="max-width:${z.colw - 6}px">${esc(d.tag)}</span>
+        <span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}" style="max-width:${z.colw - 6}px">${esc(z.colw < 112 ? d.short : d.tag)}</span>
         ${it.state === 'approval' ? `<span class="alert" style="left:${sprX + Math.round(z.sprW * 0.5)}px;top:${z.sprTop + Math.round(z.u * 2)}px;width:${aw}px;height:${ah}px;background-image:${url(alertArt())}"></span>` : ''}
         <span class="spr" style="--cw:${z.sprW}px;--ch:${z.sprH}px;left:${sprX}px;top:${z.sprTop}px;${spriteStyle(it.pose, it.id)}"></span>
         <span class="desk" style="width:${deskW}px;height:${deskH}px;left:${deskX}px;top:${deskTop}px;background-image:${url(dk)}"></span>
@@ -170,15 +178,26 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
   function updateBoard(s) { board.w.textContent = s.working; board.a.textContent = s.approval; board.d.textContent = s.done24; }
   let hudHtml = '';
   function renderHud(s) {
+    s = { ...s, unread: model ? model.items.filter((i) => describe(i).kind === 'done').length : 0 };
     const html = `<span class="hi" title="지금 보이는 직원"><i class="ic e"></i>직원 <b>${s.employees}</b></span>
       <span class="hi" title="서브에이전트(인턴)"><i class="ic i"></i>인턴 <b>${s.interns}</b></span>
-      <span class="hi" title="작업 중인 직원"><i class="ic w"></i>작업 중 <b>${s.working}</b></span>
+      <button type="button" class="hi cyc" data-cyc="work" title="작업 중인 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic w"></i>작업 중 <b>${s.working}</b></button>
+      <button type="button" class="hi cyc done${s.unread ? ' has' : ''}" data-cyc="done" title="안 본 완료 보고가 있는 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic d"></i>완료 <b>${s.unread}</b></button>
       <button type="button" class="hi wait${s.approval ? ' has' : ''}" id="hudWait" aria-haspopup="dialog" aria-label="결재 대기 ${s.approval}건, 목록 열기">결재 대기 <b>${s.approval}</b></button>
       ${s.demo ? '<span class="hi demo">DEMO</span>' : '<button type="button" class="hi newjob" id="hudNew" title="새 세션을 만들어 일을 시켜요">+ 새 일 시키기</button>'}<span class="sp"></span>
       <button type="button" class="hi help" id="hudHelp" aria-label="사용법" title="사용법">?</button>`;
     if (html !== hudHtml) { hudHtml = html; hud.innerHTML = html; }
   }
-  hud.addEventListener('click', (e) => { if (e.target.closest('#hudWait')) onWaiting(); else if (e.target.closest('#hudHelp')) onGuide(); else if (e.target.closest('#hudNew')) onNew?.(); });
+  const cyc = { work: 0, done: 0 };
+  hud.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-cyc]');
+    if (c) {
+      const k = c.dataset.cyc; const els = [...scaler.querySelectorAll(k === 'work' ? '.emp[data-state="working"]' : '.emp[data-bk="done"]')]; if (!els.length) return;
+      const el = els[cyc[k]++ % els.length]; el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); el.focus({ preventScroll: true });
+      el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 2200); return;
+    }
+    if (e.target.closest('#hudWait')) onWaiting(); else if (e.target.closest('#hudHelp')) onGuide(); else if (e.target.closest('#hudNew')) onNew?.();
+  });
 
   // ---------- hover bubble (full text of anything truncated) ----------
   function bubbleFor(el) {
@@ -221,7 +240,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
   root.addEventListener('focusout', (e) => { if (pick(e.target) === focusEl) { focusEl = null; if (!hoverEl) hideBubble(); } });
   root.addEventListener('click', (e) => {
     const add = e.target.closest('.zadd button[data-newws]'); if (add) { onNewIn?.(add.dataset.newws, add.dataset.newagent); return; }
-    const el = e.target.closest('.emp[data-id], .lrow[data-id]'); if (el) onSelect(el.dataset.id);
+    const el = e.target.closest('.emp[data-id], .lrow[data-id]'); if (el) onSelect(el.dataset.id, { badge: !!e.target.closest('.otag') });
   });
   root.addEventListener('contextmenu', (e) => { const el = e.target.closest('.emp[data-id]'); if (el && onCtx) { e.preventDefault(); onCtx(el.dataset.id, e.clientX, e.clientY); } });
 

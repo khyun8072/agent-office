@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agentoffice</title>
+<title>야근없는회사</title>
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23d97757'/%3E%3Crect x='4' y='6' width='2' height='2' fill='%23111'/%3E%3Crect x='10' y='6' width='2' height='2' fill='%23111'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
@@ -14,7 +14,7 @@
   <aside class="side" aria-label="사이드바">
     <div class="brand">
       <div class="logo" aria-hidden="true"></div>
-      <div><b>agentoffice</b><small>YOUR LOCAL WORKSPACE</small></div>
+      <div><b class="brandname">야근없는<span>회사</span></b><small>직원은 AI, 퇴근은 대표님</small></div>
       <button type="button" id="sideToggle" class="sidetoggle" aria-expanded="false" aria-controls="sideBody">필터</button>
     </div>
     <div class="sidebody" id="sideBody">
@@ -42,7 +42,7 @@
 
   <div class="main">
     <header class="top">
-      <nav class="crumb" aria-label="현재 위치"><span>agentoffice</span><i>/</i><span id="crumbView">오피스</span><i>/</i><b id="crumbFloor">전체 오피스</b></nav>
+      <nav class="crumb" aria-label="현재 위치"><span>야근없는회사</span><i>/</i><span id="crumbView">오피스</span><i>/</i><b id="crumbFloor">전체 오피스</b></nav>
       <div class="chips">
         <button type="button" class="chip newjob" id="newBtn" title="새 세션을 만들어 일을 시켜요">+ 새 일 시키기</button>
         <button type="button" class="chip notify" id="notifyBtn" aria-describedby="notifyHint">🔔 알림 켜기</button>
@@ -121,7 +121,7 @@
 </div>
 <div id="guide" class="modal" hidden>
   <div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
-    <div class="mhead"><h2 id="guideTitle">사용법</h2><button type="button" id="guideClose" aria-label="닫기">✕</button></div>
+    <div class="mhead"><h2 id="guideTitle">야근없는회사 (Agent Office) 사용법</h2><button type="button" id="guideClose" aria-label="닫기">✕</button></div>
     <div id="guideBody" class="guide"></div>
   </div>
 </div>
