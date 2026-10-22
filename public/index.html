@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentoffice</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23d97757'/%3E%3Crect x='4' y='6' width='2' height='2' fill='%23111'/%3E%3Crect x='10' y='6' width='2' height='2' fill='%23111'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#map">지도로 건너뛰기</a>
+<div id="app" class="app" data-view="office">
+  <aside class="side" aria-label="사이드바">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"></div>
+      <div><b>agentoffice</b><small>YOUR LOCAL WORKSPACE</small></div>
+      <button type="button" id="sideToggle" class="sidetoggle" aria-expanded="false" aria-controls="sideBody">필터</button>
+    </div>
+    <div class="sidebody" id="sideBody">
+      <nav class="nav" aria-label="화면">
+        <button type="button" class="navbtn" data-nav="office" aria-current="page"><span class="ic">🏢</span>오피스</button>
+        <button type="button" class="navbtn" data-nav="reports"><span class="ic">📋</span>완료 보고 <span class="pill" id="unackBadge" hidden>0</span></button>
+        <button type="button" class="navbtn" disabled aria-disabled="true"><span class="ic">📓</span>Obsidian 노트 <small>Vault 미연결</small></button>
+      </nav>
+      <section class="grp" aria-labelledby="gModel">
+        <h3 id="gModel">모델</h3>
+        <label class="chk"><input type="checkbox" id="fClaude" checked><i class="dot claude"></i>Claude <span class="n" id="nClaude">0</span></label>
+        <label class="chk"><input type="checkbox" id="fCodex" checked><i class="dot codex"></i>Codex <span class="n" id="nCodex">0</span></label>
+      </section>
+      <section class="grp" aria-labelledby="gFloor">
+        <h3 id="gFloor">층</h3>
+        <div id="floorList" class="floorlist"></div>
+      </section>
+      <label class="switch"><input type="checkbox" id="fRecent"><span class="sw" aria-hidden="true"></span>최근 기록 포함 <small>(24시간 이내 퇴근)</small></label>
+      <div class="info" role="note">
+        <b>관측할 수 없는 범위</b>
+        <p>Claude 일반 채팅(claude.ai·데스크톱 앱)은 관측할 수 없어요. Superset 터미널에서 실행한 Claude Code·Codex만 보여요.</p>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <nav class="crumb" aria-label="현재 위치"><span>agentoffice</span><i>/</i><span id="crumbView">오피스</span><i>/</i><b id="crumbFloor">전체 오피스</b></nav>
+      <div class="chips">
+        <span class="chip on-device" title="모든 데이터는 이 기기 안에서만 처리돼요">ON YOUR DEVICE</span>
+        <span class="chip calls" id="callsChip" title="관측을 위해 모델을 호출한 횟수">관측 모델 호출 0회</span>
+        <button type="button" class="chip wait" id="waitChip" aria-haspopup="dialog">대기 <b id="waitCount">0</b></button>
+        <span class="chip conn" id="connChip" role="status" aria-live="polite" data-s="connecting">연결 중</span>
+        <span class="times" id="times"></span>
+        <label class="search"><span class="sr">직원 검색</span><input type="search" id="q" placeholder="직원·작업 검색" autocomplete="off"></label>
+        <label class="demo"><input type="checkbox" id="demoToggle"><span class="sw" aria-hidden="true"></span>체험 모드</label>
+      </div>
+    </header>
+    <div id="banner" class="banner demo" hidden role="status"><b>체험 모드 — 가상 데이터</b><span>실제 기록·등록 정보와 완전히 분리돼 있어요.</span><button type="button" id="backReal">실제 오피스로 돌아가기</button></div>
+    <div id="errbar" class="banner err" hidden role="alert"></div>
+
+    <main id="main">
+      <section id="viewOffice" aria-label="오피스">
+        <div class="stage" id="stage">
+          <div class="mapcol">
+            <div class="maptools"><div class="seg" role="group" aria-label="지도 보기 방식"><button type="button" data-mm="activity" aria-pressed="true">활동별 보기</button><button type="button" data-mm="dept" aria-pressed="false">부서별 보기</button></div><span class="mapnote" id="mapNote"></span></div>
+            <div class="mapscroll"><div class="map" id="map"></div><div class="deptmap" id="deptmap" hidden></div></div>
+            <p class="maphint">직원을 클릭하거나 Tab·화살표로 고른 뒤 Enter를 누르면 상세가 열려요.</p>
+          </div>
+          <aside class="detail" id="detail" hidden aria-label="업무 상세"></aside>
+        </div>
+        <section class="below" aria-label="현황">
+          <div class="cards" id="summary"></div>
+          <div class="legend" id="legend" aria-label="방 안내"></div>
+          <h2 class="sec" id="deptSec">부서 · 워크스페이스</h2>
+          <div class="floors" id="deptCards"></div>
+          <h2 class="sec">층 · 프로젝트</h2>
+          <div class="floors" id="floorCards"></div>
+        </section>
+      </section>
+      <section id="viewReports" aria-label="완료 보고함" hidden></section>
+    </main>
+  </div>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="mhead"><h2 id="modalTitle">대기 중인 항목</h2><button type="button" id="modalClose" aria-label="닫기">✕</button></div>
+    <div class="seg" id="waitSeg" role="group" aria-label="대기 종류"></div>
+    <div id="waitList" class="waitlist"></div>
+    <p class="mnote">필터·검색과 관계없이 모든 층의 대기를 보여줘요. 답변·승인은 원래 도구에서 해주세요.</p>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

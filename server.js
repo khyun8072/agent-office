@@ -1,0 +1,205 @@
+// Agent Office backend. Zero deps, 127.0.0.1 only, read-only toward Superset/Claude/Codex.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { PUBLIC_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
+import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
+import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry } from './lib/observer.js';
+import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
+import { readReport, readRecent } from './lib/transcript.js';
+
+const PORT = Number(process.env.PORT) || 4777;
+const HOST = '127.0.0.1';
+const HINT = 'Superset에서 원래 터미널을 열어 확인하세요';
+
+const realInfo = createProjectsStore({ persist: true });
+const demoInfo = createProjectsStore({ persist: false });
+const realDept = createDepartmentsStore({ persist: true });
+const demoDept = createDepartmentsStore({ persist: false });
+setInfoStore(realInfo, realDept);
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8', '.map': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff', '.webmanifest': 'application/manifest+json',
+};
+
+// ---------- snapshots ----------
+function snapshot(demo, recent) {
+  return demo ? buildDemoSnapshot(Date.now(), demoInfo, demoDept) : buildSnapshot({ recent });
+}
+const hashOf = (snap) => crypto.createHash('sha1').update(JSON.stringify({ ...snap, observedAt: 0 })).digest('hex');
+
+// ---------- http helpers ----------
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(body);
+}
+function readBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('본문이 너무 큼'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(Object.assign(new Error('JSON 형식 오류'), { status: 400 })); } });
+    req.on('error', reject);
+  });
+}
+function hostAllowed(req) {
+  const h = (req.headers.host || '').toLowerCase();
+  const ok = [`127.0.0.1:${PORT}`, `localhost:${PORT}`, '127.0.0.1', 'localhost'];
+  if (!ok.includes(h)) return false;
+  const o = req.headers.origin;
+  if (o && !ok.some((x) => o === `http://${x}`)) return false;
+  return true;
+}
+
+function serveStatic(req, res, pathname) {
+  let rel;
+  try { rel = decodeURIComponent(pathname); } catch { return sendJson(res, 400, { ok: false, error: 'bad path' }); }
+  if (rel.includes('\0')) return sendJson(res, 400, { ok: false, error: 'bad path' });
+  if (rel.endsWith('/')) rel += 'index.html';
+  const root = path.resolve(PUBLIC_DIR);
+  let file = path.resolve(root, '.' + path.sep + rel);
+  if (file !== root && !file.startsWith(root + path.sep)) return sendJson(res, 403, { ok: false, error: 'forbidden' });
+  try {
+    let real = fs.realpathSync(file);
+    const realRoot = fs.realpathSync(root);
+    if (!real.startsWith(realRoot + path.sep)) return sendJson(res, 403, { ok: false, error: 'forbidden' });
+    if (fs.statSync(real).isDirectory()) real = path.join(real, 'index.html');
+    const data = fs.readFileSync(real);
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(real).toLowerCase()] || 'application/octet-stream',
+      'Content-Length': data.length, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(req.method === 'HEAD' ? undefined : data);
+  } catch {
+    sendJson(res, 404, { ok: false, error: 'not found' });
+  }
+}
+
+// ---------- SSE ----------
+const clients = new Set();
+function handleEvents(req, res, q) {
+  const demo = q.get('demo') === '1';
+  const recent = q.get('recent') === '1';
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 3000\n\n');
+  const c = { res, demo, recent, hash: null, hb: setInterval(() => res.write(': hb\n\n'), 15000) };
+  clients.add(c);
+  const cleanup = () => { clearInterval(c.hb); clients.delete(c); };
+  req.on('close', cleanup); res.on('error', cleanup);
+  pushTo(c, new Map());
+}
+function pushTo(c, memo) {
+  const k = `${c.demo}|${c.recent}`;
+  if (!memo.has(k)) { const s = snapshot(c.demo, c.recent); memo.set(k, { s, h: hashOf(s) }); }
+  const { s, h } = memo.get(k);
+  if (h === c.hash) return;
+  c.hash = h;
+  c.res.write(`event: state\ndata: ${JSON.stringify(s)}\n\n`);
+}
+setInterval(() => {
+  pollDb();
+  if (!clients.size) return;
+  const memo = new Map();
+  for (const c of clients) { try { pushTo(c, memo); } catch (e) { console.error('sse push failed:', e.message); } }
+}, 1000);
+pollDb();
+
+// ---------- API ----------
+async function handleReport(res, q) {
+  const id = q.get('id') || '';
+  if (!REPORT_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류', hint: HINT });
+  if (q.get('demo') === '1' || id.startsWith('demo-')) {
+    const r = demoReport(id);
+    return sendJson(res, r ? 200 : 404, r || { ok: false, error: '체험 보고서를 찾을 수 없음' });
+  }
+  try {
+    const entry = findReportEntry(id);
+    if (!entry) throw new Error('관측된 완료 이벤트가 아님 (24시간 경과 또는 알 수 없는 id)');
+    const r = await readReport({ agentId: entry.agentId, transcriptPath: entry.transcriptPath, at: Number(id.split(':')[1]) });
+    sendJson(res, 200, { ok: true, markdown: r.markdown, source: 'transcript', at: r.at });
+  } catch (e) {
+    sendJson(res, 200, { ok: false, error: String(e.message || e), hint: HINT });
+  }
+}
+
+async function handleEmployee(res, q) {
+  const id = q.get('id') || '';
+  if (!EMPLOYEE_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
+  const demo = q.get('demo') === '1' || id.startsWith('demo-');
+  const snap = snapshot(demo, true);
+  const emp = snap.employees.find((e) => e.id === id);
+  if (!emp) return sendJson(res, 404, { ok: false, error: '직원을 찾을 수 없음' });
+  if (demo) return sendJson(res, 200, { ...emp, recent: demoRecent(id) || [], transcriptPath: null });
+  const internal = findEmployeeInternal(id);
+  let recent = []; let recentError = null;
+  try { recent = await readRecent({ agentId: internal?.agentId, transcriptPath: internal?.transcriptPath }); } catch (e) { recentError = String(e.message || e); }
+  sendJson(res, 200, { ...emp, recent, recentError, transcriptPath: internal?.transcriptPath || null });
+}
+
+async function handleProjects(req, res, q) {
+  const demo = q.get('demo') === '1';
+  const store = demo ? demoInfo : realInfo;
+  if (req.method === 'GET') {
+    const key = q.get('key') || '';
+    if (!key) return sendJson(res, 400, { ok: false, error: 'key 필요' });
+    return sendJson(res, 200, { ok: true, key, info: store.get(key) });
+  }
+  const body = await readBody(req);
+  const r = store.put({ key: body.key, intro: body.intro ?? '', goal: body.goal ?? '', baseUpdatedAt: body.baseUpdatedAt });
+  sendJson(res, r.status, r.body);
+}
+
+async function handleDepartments(req, res, q) {
+  const store = q.get('demo') === '1' ? demoDept : realDept;
+  if (req.method === 'GET') {
+    const key = q.get('key') || '';
+    if (!key) return sendJson(res, 400, { ok: false, error: 'key 필요' });
+    return sendJson(res, 200, { ok: true, key, info: store.get(key) });
+  }
+  const body = await readBody(req);
+  const r = store.put({ key: body.key, name: body.name ?? '', intro: body.intro ?? '', baseUpdatedAt: body.baseUpdatedAt });
+  sendJson(res, r.status, r.body);
+}
+
+function handleOpen(res, body) {
+  const id = String(body.employeeId || '');
+  if (!EMPLOYEE_ID_RE.test(id) || id.startsWith('demo-')) return sendJson(res, 400, { ok: false, error: '체험 모드이거나 id 형식 오류 — 열 수 없음' });
+  const ws = findEmployeeInternal(id)?.workspaceId;
+  if (!ws || !/^[A-Za-z0-9_-]{1,64}$/.test(ws)) return sendJson(res, 404, { ok: false, error: '워크스페이스를 찾을 수 없음' });
+  execFile(SUPERSET_BIN, ['ws', 'open', ws, '--local'], { timeout: 10000 }, (err, out, errOut) => {
+    if (err) return sendJson(res, 200, { ok: false, error: clip(errOut || err.message, 300) });
+    sendJson(res, 200, { ok: true, workspaceId: ws });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
+    const url = new URL(req.url, `http://${HOST}:${PORT}`);
+    const p = url.pathname; const q = url.searchParams;
+    if (p.startsWith('/api/')) {
+      if (req.method === 'GET' && p === '/api/state') return sendJson(res, 200, snapshot(q.get('demo') === '1', q.get('recent') === '1'));
+      if (req.method === 'GET' && p === '/api/events') return handleEvents(req, res, q);
+      if (req.method === 'GET' && p === '/api/report') return await handleReport(res, q);
+      if (req.method === 'GET' && p === '/api/employee') return await handleEmployee(res, q);
+      if (p === '/api/projects/info' && (req.method === 'GET' || req.method === 'PUT')) return await handleProjects(req, res, q);
+      if (p === '/api/departments/info' && (req.method === 'GET' || req.method === 'PUT')) return await handleDepartments(req, res, q);
+      if (req.method === 'POST' && p === '/api/open') return handleOpen(res, await readBody(req));
+      return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { ok: false, error: 'method not allowed' });
+    serveStatic(req, res, p);
+  } catch (e) {
+    if (!res.headersSent) sendJson(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    else res.end();
+  }
+});
+
+server.listen(PORT, HOST, () => console.log(`Agent Office: http://${HOST}:${PORT}  (read-only, 관측 모델 호출 0회)`));
+function shutdown() { for (const c of clients) { clearInterval(c.hb); c.res.end(); } server.close(); setTimeout(() => process.exit(0), 300).unref(); }
+process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
