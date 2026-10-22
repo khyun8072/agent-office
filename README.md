@@ -52,7 +52,12 @@ npm start              # 또는 node server.js
 
 - **「/clear 후 보내기」** (명령창 보내기 옆) — 확인창(「/clear 하면 이 세션의 대화 문맥이 비워져요. 계속할까요?」) 후 `POST /api/send {employeeId, text, clearFirst:true}`. 순서: ① 화면 읽기(기준) → ② `/clear` 전송 → ③ 500ms 마다 `terminals read`, 최대 10초 — 입력 줄(`❯`/`›`)이 비어서 다시 있고, 「esc to interrupt」 같은 작업 중 표시가 없고, 입력 줄 위 대화 부분이 기준과 달라지면 완료 → ④ 지시 전송. 응답 `steps:[{step:'clear'},{step:'wait-idle',ms,polls},{step:'send'}]`. 10초 안에 확인이 안 되면 지시는 보내지 않고 「/clear 완료를 확인하지 못해 지시는 보내지 않았어요」. 판정 코드는 `lib/screen.js`. Claude Code 는 실측(1.9초·1회 폴링 만에 완료). Codex 는 사용 한도에 걸려 실측하지 못함 — `›` 줄 기준 추정 규칙.
 - **「세션 닫기」** (상세 맨 아래, 빨간 작은 버튼) — 확인창(세션 제목·모델, 작업 중/결재 대기면 경고 한 줄, 기본 포커스 「취소」) 후 `POST /api/close {employeeId}` → `superset terminals close --local --workspace W --terminal T --json`. 대상은 현재 스냅샷에서만 찾고 체험·퇴근 직원은 거부. 닫아도 대화 기록 파일은 남아 Superset에서 이어서 열 수 있음. 체험 모드에서는 버튼 비활성.
-- `data/sent.log` 마지막 열에 `action=send|clear+send|close` 기록(본문은 기록 안 함).
+- `data/sent.log` 마지막 열에 `action=send|clear+send|close|create` 기록(본문은 기록 안 함).
+
+## 새 일 시키기 · 알림
+
+- **「+ 새 일 시키기」** (상단 칩 + 아래 HUD) — 모달: 부서(워크스페이스, 빈 부서 포함 · 선택한 직원의 부서가 기본) · 에이전트(Claude/Codex, 기본 Claude) · 지시문(필수, ≤ 8000자, ⌘/Ctrl+Enter 로 만들기). 제목은 에이전트가 지시를 보고 자동으로 지음. `POST /api/create {workspaceId, agent:'claude'|'codex', prompt}` → `superset agents create --local --workspace W --agent A --prompt P --json`(30초 제한) → `{ok, terminalId}`(CLI 응답의 `sessionId`). workspaceId 는 host.db 의 보관되지 않은 워크스페이스만, 체험 모드는 403, Host/Origin 검사 유지. `data/sent.log` 에 `action=create workspace=… agent=…` 와 글자 수만 기록(본문은 기록 안 함). 만들면 토스트 후 최대 30초 동안 같은 terminalId 의 직원이 스냅샷에 나타나길 기다렸다가 자동 선택·상세 열기.
+- **알림** (상단 「🔔 알림 켜기」) — 누를 때만 `Notification.permission` 을 요청(자동 요청 없음). 켬/끔은 `localStorage` `ao.notify.v1`(기본 꺼짐). 연속된 SSE 스냅샷을 비교해 결재 요청(`approval` 진입) · 완료(새 Stop/보고, 보고 본문이 이미 캐시돼 있으면 앞 80자) · 확인 필요(`unknown`)를 브라우저 알림으로 띄움. 접속/재연결 직후 첫 스냅샷은 기준선이라 알리지 않음, id(`terminal:lastEventAt`) 중복 제거, 직원당 30초 1회, `tag` 로 반복 교체, 클릭 시 창 포커스 + 그 직원 상세, 체험 모드 제외. 탭 제목 `(N) agentoffice` 의 N = 결재 대기 + 미확인 보고(알림이 꺼져도 갱신). 「결재 소리」(WebAudio, 결재 요청에만, `ao.notify.beep.v1`, 기본 꺼짐). 차단되면 「브라우저에서 알림이 차단됨」+ 사이트 설정 안내, `Notification` 이 없는 창(Superset 안 브라우저 등)은 「이 창에서는 알림을 지원하지 않아요 — 크롬에서 열어 주세요」.
 
 ## 사용법 · Superset 안에서 열기
 

@@ -259,6 +259,28 @@ async function handleClose(req, res, q) {
   logSent(t.emp, 0, r.ok, 'close');
   sendJson(res, 200, r);
 }
+// Creates a new agent session in an existing, non-archived workspace. The prompt text is never logged.
+async function handleCreate(req, res, q) {
+  const body = await readBody(req, 64 * 1024);
+  if (q.get('demo') === '1' || body.demo === true) return sendJson(res, 403, { ok: false, error: '체험 모드에서는 만들 수 없어요' });
+  const ws = String(body.workspaceId ?? '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(ws) || !workspaceExists(ws)) return sendJson(res, 400, { ok: false, error: '워크스페이스를 찾을 수 없어요 (없거나 보관됨)' });
+  const agent = body.agent;
+  if (agent !== 'claude' && agent !== 'codex') return sendJson(res, 400, { ok: false, error: '에이전트는 claude 또는 codex 만 가능해요' });
+  const prompt = body.prompt;
+  if (typeof prompt !== 'string' || !prompt.trim().length) return sendJson(res, 400, { ok: false, error: '지시문을 적어야 시작돼요' });
+  if (prompt.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `지시문이 너무 길어요 (최대 ${MAX_TEXT}자)` });
+  const r = await run(['agents', 'create', '--local', '--workspace', ws, '--agent', agent, '--prompt', prompt, '--json'], 30000);
+  const terminalId = r.ok ? (r.result?.sessionId || r.result?.terminalId || null) : null;
+  const ok = r.ok && !!terminalId;
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${terminalId || '-'}\t-\t${prompt.length}\t${ok ? 'ok' : 'fail'}\taction=create\tworkspace=${ws}\tagent=${agent}\n`);
+  } catch (e) { console.error('sent.log failed:', e.message); }
+  if (!r.ok) return sendJson(res, 200, { ok: false, error: r.error });
+  if (!terminalId) return sendJson(res, 200, { ok: false, error: '만들었지만 세션 id 를 받지 못했어요' });
+  sendJson(res, 200, { ok: true, terminalId });
+}
 async function handleKey(req, res, q) {
   const body = await readBody(req, 4 * 1024);
   const key = String(body.key ?? '');
@@ -318,6 +340,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
       if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);
+      if (req.method === 'POST' && p === '/api/create') return await handleCreate(req, res, q);
       if (req.method === 'POST' && p === '/api/key') return await handleKey(req, res, q);
       if (req.method === 'POST' && p === '/api/open') return handleOpen(res, await readBody(req));
       return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });
