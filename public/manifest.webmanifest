@@ -1,0 +1,14 @@
+{
+  "name": "야근없는회사",
+  "short_name": "야근없는회사",
+  "description": "직원은 AI, 퇴근은 대표님",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1a1e2e",
+  "theme_color": "#1a1e2e",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
