@@ -17,7 +17,7 @@ const S = {
   detail: { id: null, key: '', recent: null, error: null, loading: false },
   editors: new Map(),
   reportUI: new Map(), reportCache: new Map(), reportFilter: 'all',
-  sending: new Set(), notify: { on: false, beep: false, hintOpen: false, base: false, seen: new Set(), last: new Map() }, newWait: null,
+  screenCtx: new Map(), sending: new Set(), notify: { on: false, beep: false, hintOpen: false, base: false, seen: new Set(), last: new Map() }, newWait: null,
 };
 const lsKey = (k) => (S.demo ? k + '.demo' : k);
 function lsGet(k) { try { return localStorage.getItem(lsKey(k)); } catch { return null; } }
@@ -150,7 +150,7 @@ function buildModel() {
       id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: MODEL_LABEL[e.model] || e.model, state: e.state, pose: ef.pose,
       badge: ef.badge, badgeKind: ef.badgeKind, activity: e.activity || null, activityLabel: e.activityLabel || '',
       sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0,
-      deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
+      ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
     };
   });
   const floors = (S.data?.floors || []).filter((f) => !S.floor || f.key === S.floor).map((f) => ({ key: f.key, name: f.name, path: f.path || '' }));
@@ -407,7 +407,7 @@ function orgHtml(e) {
     <dt>인턴</dt><dd>${interns.length ? `<ul class="interns">${interns.map((i) => `<li><b>${esc(i.description || '(설명 없음)')}</b>${i.subagentType ? ` <code>${esc(i.subagentType)}</code>` : ''}${i.startedAt ? ` <small>${rel(i.startedAt)} 시작</small>` : ''}</li>`).join('')}</ul>` : '<span class="muted">실행 중인 인턴 없음</span>'}</dd></dl></section>`;
 }
 // ---- chat / screen panel (persistent element: re-rendering the detail must not wipe scroll or focus)
-const KEYS = [['enter', 'Enter'], ['esc', 'Esc', 'x'], ['up', '↑', 'x'], ['down', '↓', 'x'], ['1', '1'], ['2', '2'], ['3', '3'], ['ctrl-c', 'Ctrl+C']];
+const KEYS = [['enter', 'Enter'], ['esc', 'Esc'], ['up', '↑'], ['down', '↓'], ['1', '1'], ['2', '2'], ['3', '3'], ['ctrl-c', 'Ctrl+C']];
 const STATE_TXT = { working: '작업 중이라 끼어들게 돼요', approval: '결재 대기 중', idle: '응답 대기', reporting: '완료 보고 중', unknown: '상태 확인 필요', offline: '퇴근' };
 function destroyPanel() { stopPolling(); closeBig(); S.panel = null; }
 const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 60;
@@ -426,7 +426,7 @@ function buildPanel(e) {
   <div class="chatwrap" data-p="chatwrap"><div class="chat" data-p="chat" aria-live="polite"></div><button type="button" class="newpill" data-p="pill" hidden>새 메시지 ↓</button></div>
   <div data-p="screenv" hidden><div class="scrhead"><h3>현재 화면</h3><button type="button" class="refresh" data-p="refresh" aria-label="화면 새로고침" title="새로고침">↻</button></div>
   <pre class="screen" data-p="screen" tabindex="0" aria-label="터미널 현재 화면"></pre>
-  <div class="keys" data-p="keys" role="group" aria-label="특수 키">${KEYS.map(([k, l, off]) => `<button type="button" data-key="${k}" ${off ? 'disabled title="Superset 입력 방식(붙여넣기) 한계로 전달되지 않아요"' : ''}>${l}</button>`).join('')}</div></div>
+  <div class="keys" data-p="keys" role="group" aria-label="특수 키">${KEYS.map(([k, l, off]) => `<button type="button" data-key="${k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div></div>
   <div class="infov" data-p="info" hidden></div>
   <div data-p="comp">${compHtml()}</div>
   <p class="errtxt" data-p="err" role="alert" hidden></p>`;
@@ -470,6 +470,26 @@ function mountPanel(e, hadFocus, infoHtml) {
   if (hadFocus && P.el.contains(hadFocus.el)) hadFocus.el.focus();
 }
 const empById = (id) => allEmployees().find((x) => x.id === id);
+// context usage: a reading parsed from the terminal footer (exact, only while the screen is being polled) beats the transcript estimate
+function ctxOf(e) {
+  if (!e || e.state === 'offline') return null;
+  const sc = S.screenCtx.get(e.id);
+  if (sc && Date.now() - sc.at < 20000) return { ...(e.context || {}), pct: sc.pct, source: 'screen', estimated: false };
+  return e.context || null;
+}
+// Claude Code/Codex fire no Stop hook after an Esc interrupt, so the state stays 'working': hide ■ 중단 until the next event arrives
+const canStop = (e) => !!e && !S.demo && e.state === 'working' && S.interrupted.get(e.id) !== e.lastEventAt;
+const ctxLv = (pct) => (pct > 80 ? 'hi' : pct >= 60 ? 'mid' : 'lo');
+const kfmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M` : `${Math.round(n / 1000)}k`);
+function ctxTip(c) {
+  const src = c.source === 'screen' ? '화면에서 읽은 값' : c.estimated ? '추정 창 크기' : 'Codex 기록';
+  return c.usedTokens && c.windowTokens && c.source !== 'screen' ? `${kfmt(c.usedTokens)} / ${kfmt(c.windowTokens)} (${src})` : `문맥 ${c.pct}% 사용 (${src})`;
+}
+function ctxGaugeHtml(e) {
+  const c = ctxOf(e); if (!c) return '';
+  const lit = Math.max(c.pct > 0 ? 1 : 0, Math.ceil(c.pct / 20));
+  return `<span class="ctxg" data-lv="${ctxLv(c.pct)}" title="${esc(ctxTip(c))}" aria-label="문맥 사용량 ${c.pct}%">ctx <span class="segs">${[0, 1, 2, 3, 4].map((i) => `<i${i < lit ? ' class="on"' : ''}></i>`).join('')}</span> <b>${c.pct}%</b></span>`;
+}
 const COLLAPSE_LINES = 25;
 function msgHtml(P, m, i, latest, extra = '') {
   const lines = String(m.text || '').split('\n').length;
@@ -560,10 +580,10 @@ async function fetchScreen() {
   try {
     const res = await fetch(api('/api/screen', { id: P.empId })); const b = await res.json().catch(() => ({}));
     if (S.panel !== P) return;
-    if (!res.ok || b.ok === false) { P.screenErr = b.error || res.status; } else { P.screenErr = null; P.lines = b.lines || []; S.screens.set(P.empId, { lines: P.lines, at: Date.now() }); }
+    if (!res.ok || b.ok === false) { P.screenErr = b.error || res.status; } else { if (b.context) S.screenCtx.set(P.empId, { pct: b.context.pct, at: Date.now() }); else S.screenCtx.delete(P.empId); P.screenErr = null; P.lines = b.lines || []; S.screens.set(P.empId, { lines: P.lines, at: Date.now() }); }
   } catch (err) { if (S.panel !== P) return; P.screenErr = err.message; }
   finally { P.loading = false; }
-  renderScreen(false); renderApproval(P);
+  renderScreen(false); renderApproval(P); if (S.selectedId === P.empId) renderDetail(false);
 }
 function stopPolling() { if (S.panel?.timer) { clearInterval(S.panel.timer); S.panel.timer = null; } }
 function syncScreen() {
@@ -675,31 +695,84 @@ function stateTxt(e) { return STATE_TXT[e.state] || e.activityLabel || ''; }
 function targetable() { return allEmployees().filter((e) => e.state !== 'offline'); }
 function setTarget(id) { S.target = id || null; }
 // ---- composers: the one in the detail panel, the one in 「크게 보기」, share per-employee drafts ('bar:<id>') and one send routine
-const compHtml = () => `<div class="comp"><textarea data-c="text" rows="1" maxlength="8000" aria-label="이 세션에 보내기" placeholder="이 세션에 보내기 — ⌘Enter(Ctrl+Enter)로 보내기, Enter 는 줄바꿈"></textarea>
-  <div class="comprow"><label class="nosub"><input type="checkbox" data-c="nosub"> Enter 없이 입력만</label><span class="errtxt" data-c="err" role="alert"></span><span class="sp"></span>
+// ---- prompt history (↑/↓ recall, nothing is sent): prompts sent from this app (sessionStorage) + the user turns of the transcript
+const HIST_MAX = 50;
+function histLoad() { try { return JSON.parse(sessionStorage.getItem('ao.hist.v1') || '{}') || {}; } catch { return {}; } }
+function histAdd(id, text) {
+  const t = String(text || '').trim(); if (!t) return;
+  const h = histLoad(); const a = [t, ...(h[id] || []).filter((x) => x !== t)].slice(0, HIST_MAX); h[id] = a;
+  const all = [t, ...(h['*'] || []).filter((x) => x !== t)].slice(0, HIST_MAX); h['*'] = all;
+  try { sessionStorage.setItem('ao.hist.v1', JSON.stringify(h)); } catch { /* ignore */ }
+}
+function histList(id) { // newest first, deduped
+  const seen = new Set(); const out = [];
+  const chat = S.panel && S.panel.empId === id ? (S.panel.chat || []).filter((m) => m.role === 'user').map((m) => String(m.text || '').trim()).filter((t) => t && !/^(\[Request interrupted|<(system-reminder|command-|local-command|task-notification))/.test(t)).reverse() : [];
+  for (const t of [...(id === '*' ? [] : histLoad()[id] || []), ...(id === '*' ? histLoad()['*'] || [] : []), ...chat]) { if (t && !seen.has(t)) { seen.add(t); out.push(t); } if (out.length >= HIST_MAX) break; }
+  return out;
+}
+// Enter sends, Shift+Enter is a newline; never while an IME (Korean) composition is in progress
+const isEnterSend = (ev) => ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229;
+// ↑/↓ recall in a textarea; h = {idx, draft}. Returns true if the key was consumed.
+function histKey(ev, ta, h, list) {
+  if (ev.isComposing || ev.keyCode === 229 || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return false;
+  const pos = ta.selectionStart, onFirst = ta.selectionStart === ta.selectionEnd && !ta.value.slice(0, pos).includes('\n');
+  const onLast = ta.selectionStart === ta.selectionEnd && !ta.value.slice(pos).includes('\n');
+  if (ev.key === 'Escape' && h.idx >= 0) { ta.value = h.draft; h.idx = -1; ta.dispatchEvent(new Event('input', { bubbles: true })); h.idx = -1; ev.preventDefault(); ev.stopPropagation(); return true; }
+  if (ev.key === 'ArrowUp' && onFirst) {
+    const l = list(); if (!l.length) return false; if (h.idx < 0) h.draft = ta.value;
+    h.idx = Math.min(h.idx + 1, l.length - 1); const idx = h.idx; ta.value = l[idx]; ta.dispatchEvent(new Event('input', { bubbles: true })); h.idx = idx; ta.setSelectionRange(0, 0); ev.preventDefault(); return true;
+  }
+  if (ev.key === 'ArrowDown' && h.idx >= 0 && onLast) {
+    const l = list(); h.idx -= 1; const idx = h.idx; ta.value = idx < 0 ? h.draft : l[idx]; ta.dispatchEvent(new Event('input', { bubbles: true })); h.idx = idx; ta.setSelectionRange(ta.value.length, ta.value.length); ev.preventDefault(); return true;
+  }
+  return false;
+}
+const compHtml = () => `<div class="comp"><textarea data-c="text" rows="1" maxlength="8000" aria-label="이 세션에 보내기" placeholder="이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시"></textarea>
+  <div class="comprow"><label class="nosub"><input type="checkbox" data-c="nosub"> Enter 없이 입력만</label><span class="errtxt" data-c="err" role="alert"></span><span class="sp"></span><span class="ctxhint" data-c="hint" hidden>문맥이 거의 찼어요</span>
+  <span class="mwrap"><button type="button" class="btn ghost small" data-c="hbtn" title="이전에 보낸 지시 10개">↑ 이전 지시</button><div class="compmenu histmenu" data-c="hmenu" role="menu" hidden></div></span>
   <span class="mwrap"><button type="button" class="btn ghost small" data-c="more" aria-haspopup="menu" aria-label="더 보기" title="더 보기">⋯</button><div class="compmenu" data-c="menu" role="menu" hidden><button type="button" role="menuitem" data-c="clear" title="먼저 /clear 로 대화 문맥을 비운 뒤 보내요">/clear 후 보내기…</button></div></span>
-  <button type="button" class="btn" data-c="send">보내기</button></div></div>`;
+  <button type="button" class="btn danger" data-c="stop" title="지금 하던 일을 멈춰요 (Esc 한 번)" hidden>■ 중단</button><button type="button" class="btn" data-c="send">보내기</button></div></div>`;
 function wireComposer(root, getId) {
   const f = (n) => root.querySelector(`[data-c=${n}]`);
-  const c = { root, getId, text: f('text'), send: f('send'), nosub: f('nosub'), err: f('err'), menu: f('menu'), more: f('more'), clear: f('clear') };
+  const c = { root, getId, hist: { idx: -1, draft: '' }, hbtn: f('hbtn'), hmenu: f('hmenu'), stop: f('stop'), text: f('text'), send: f('send'), nosub: f('nosub'), err: f('err'), menu: f('menu'), more: f('more'), clear: f('clear') };
   c.grow = () => { c.text.style.height = 'auto'; c.text.style.height = Math.min(c.text.scrollHeight + 2, 150) + 'px'; c.text.style.overflowY = c.text.scrollHeight > 150 ? 'auto' : 'hidden'; };
   c.load = () => { const v = S.drafts.get('bar:' + getId()) || ''; if (c.text.value !== v) c.text.value = v; c.grow(); };
   c.render = () => {
     const id = getId(); const e = empById(id); const off = !e || S.demo || e.state === 'offline' || S.sending.has(id);
-    c.text.disabled = c.send.disabled = c.more.disabled = c.nosub.disabled = off;
-    c.text.placeholder = e?.state === 'offline' ? '퇴근한 세션에는 보낼 수 없어요' : '이 세션에 보내기 — ⌘Enter(Ctrl+Enter)로 보내기, Enter 는 줄바꿈';
+    c.text.disabled = c.send.disabled = c.more.disabled = c.nosub.disabled = c.hbtn.disabled = off; c.stop.hidden = !(canStop(e));
+    { const h = f('hint'); const cx = ctxOf(e); h.hidden = !(cx && cx.pct >= 80); }
+    c.text.placeholder = e?.state === 'offline' ? '퇴근한 세션에는 보낼 수 없어요' : '이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시';
   };
   c.text.addEventListener('input', () => {
-    const id = getId(); S.drafts.set('bar:' + id, c.text.value); c.grow();
+    const id = getId(); S.drafts.set('bar:' + id, c.text.value); c.grow(); if (!c.histSet) c.hist.idx = -1;
     for (const o of Object.values(S.panel?.comps || {})) if (o !== c && o.getId() === id) { o.text.value = c.text.value; o.grow(); }
   });
-  c.text.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); composerSend(c, false); } });
+  c.text.addEventListener('keydown', (ev) => {
+    if (histKey(ev, c.text, c.hist, () => histList(getId()))) return;
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) { ev.preventDefault(); composerSend(c, false); return; }
+    if (isEnterSend(ev)) { ev.preventDefault(); if (c.text.value.trim()) composerSend(c, false); }
+  });
+  c.hbtn.addEventListener('click', () => {
+    if (!c.hmenu.hidden) { c.hmenu.hidden = true; return; }
+    const l = histList(getId()).slice(0, 10);
+    c.hmenu.innerHTML = l.length ? l.map((t, i) => `<button type="button" role="menuitem" data-h="${i}" title="${esc(t)}">${esc(trunc(t.replace(/\s+/g, ' '), 56))}</button>`).join('') : '<p class="muted pad">아직 보낸 지시가 없어요.</p>';
+    c.hmenu.hidden = false; c.hmenu._l = l;
+  });
+  c.hmenu.addEventListener('click', (ev) => { const b = ev.target.closest('[data-h]'); if (!b) return; c.text.value = c.hmenu._l[Number(b.dataset.h)] || ''; c.hmenu.hidden = true; c.text.dispatchEvent(new Event('input', { bubbles: true })); c.text.focus(); });
+  c.stop.addEventListener('click', () => interruptSession(getId()));
   c.send.addEventListener('click', () => composerSend(c, false));
   c.more.addEventListener('click', () => { c.menu.hidden = !c.menu.hidden; });
   c.clear.addEventListener('click', () => { c.menu.hidden = true; composerSend(c, true); });
-  document.addEventListener('mousedown', (ev) => { if (!c.menu.hidden && !ev.target.closest('.mwrap')) c.menu.hidden = true; });
+  document.addEventListener('mousedown', (ev) => { if (!ev.target.closest('.mwrap')) { c.menu.hidden = true; c.hmenu.hidden = true; } });
   c.load(); c.render();
   return c;
+}
+async function interruptSession(id) {
+  const e = empById(id); if (!e || S.demo || e.state === 'offline') return;
+  if (e.activity?.tool && !(await askConfirm({ title: '중단', lines: [`<b>${esc(e.title || e.workspaceName)}</b>`, '진행 중인 작업을 멈출까요?'], ok: '중단', danger: true }))) return;
+  try { await post('/api/interrupt', { employeeId: id }); S.interrupted.set(id, e.lastEventAt); toast('중단 신호(Esc)를 보냈어요'); renderComposers(); renderDetail(true); }
+  catch (err) { toast(`중단하지 못했어요: ${err.message} — Superset 터미널에서 Esc 를 눌러 주세요`); }
+  setTimeout(() => { if (S.panel?.empId === id) { fetchChat(); fetchScreen(); } }, 900);
 }
 async function composerSend(c, clearFirst) {
   const id = c.getId(); const e = empById(id); const text = c.text.value;
@@ -711,7 +784,7 @@ async function composerSend(c, clearFirst) {
   const sentAt = Date.now();
   try {
     await post('/api/send', clearFirst ? { employeeId: id, text, clearFirst: true } : { employeeId: id, text, submit });
-    c.err.textContent = ''; S.drafts.delete('bar:' + id);
+    c.err.textContent = ''; S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
     for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id) { o.text.value = ''; o.grow(); }
     if (submit) {
       S.pending.set(id, [...(S.pending.get(id) || []), { role: 'user', text, at: sentAt }]); S.awaiting.set(id, sentAt);
@@ -773,7 +846,9 @@ function initBar() {
       if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); barPick(cmd.atList[cmd.atSel || 0].id); return; }
     }
     if (ev.key === 'Escape' && !cmd.at.hidden) { ev.stopPropagation(); cmd.at.hidden = true; return; }
-    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); cmd.err.textContent = '받는 세션을 먼저 고르세요'; openMenu(); }
+    cmd.hist ||= { idx: -1, draft: '' };
+    if (histKey(ev, cmd.text, cmd.hist, () => histList('*'))) return;
+    if ((ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) || isEnterSend(ev)) { ev.preventDefault(); if (cmd.text.value.trim()) { cmd.err.textContent = '받는 세션을 먼저 고르세요'; openMenu(); } }
   });
   cmd.text.addEventListener('blur', () => setTimeout(() => { cmd.at.hidden = true; }, 150));
   cmd.send.addEventListener('click', () => { cmd.err.textContent = '받는 세션을 먼저 고르세요'; openMenu(); });
@@ -921,7 +996,7 @@ function initNew() {
   $('#newDlg').addEventListener('mousedown', (e) => { if (e.target.id === 'newDlg') closeNew(); });
   $('#newForm').addEventListener('input', renderNew); $('#newForm').addEventListener('change', renderNew);
   $('#newForm').addEventListener('submit', (e) => { e.preventDefault(); submitNew(); });
-  nd.prompt.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); submitNew(); } });
+  nd.prompt.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) || isEnterSend(ev)) { ev.preventDefault(); if (nd.prompt.value.trim()) submitNew(); } });
   $('#notifyBtn').addEventListener('click', toggleNotify);
   $('#beepToggle').addEventListener('change', (e) => { S.notify.beep = e.target.checked; saveNotifyPref(BEEP_KEY, S.notify.beep); if (S.notify.beep) beep(); });
 }
@@ -931,8 +1006,8 @@ function guideHtml() {
   const ws = depts().slice().sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const cmdText = '~/.superset/bin/superset browser open --workspace <워크스페이스ID> --url http://127.0.0.1:4777/ --target new-tab';
   return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 각자 자기 부서(워크스페이스) 카펫의 책상에 앉아 있어요. 방을 옮기지 않고 자리에서 노트북을 열면 작업 중, 빨간 「Needs you!」 표지판이 뜨면 결재 대기예요.</p><p>책상 위 이름표는 지금 쓰는 도구(예: <code>Edit lib/org.js</code>), 아래 줄은 「제목 · typing / reading / running / thinking / delegating / waiting」이에요. 오른쪽 휴게실에는 24시간 안에 퇴근한 직원이 앉아요(「최근 기록 포함」을 켰을 때).</p><p>점선 화살표는 부서 간 지시(위 → 아래)이고 숫자는 마지막 지시 시각과 횟수예요. 책상 옆에 서 있는 작은 직원은 인턴(서브에이전트)이에요.</p></div>
-  <div class="gsec"><h3>일 시키기</h3><p>아래 입력창에서 받는 세션을 고르고 ⌘Enter(또는 Ctrl+Enter)로 보내요. Enter 는 줄바꿈이에요.</p><p>지도에서 직원을 누르면 받는 세션이 자동으로 정해져요. ⌘K 로 세션을 검색하고, 입력 중 <code>@이름</code> 으로도 고를 수 있어요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
-  <div class="gsec"><h3>새 일 시키기</h3><p>아래 HUD 또는 위쪽의 「+ 새 일 시키기」를 누르면 새 세션을 만들 수 있어요. 부서(워크스페이스)와 에이전트(Claude / Codex)를 고르고 지시문을 적은 뒤 「만들기」(또는 ⌘Enter)를 누르세요.</p><p>세션 제목은 지시를 보고 에이전트가 자동으로 지어요. 만들어지면 곧 사무실에 출근하고, 출근하면 자동으로 선택돼 상세가 열려요(최대 30초 기다려요).</p><p>지시문은 최대 8000자이고 기록에는 글자 수만 남아요. 체험 모드에서는 쓸 수 없어요.</p></div>
+  <div class="gsec"><h3>일 시키기</h3><p>직원을 누르면 상세 아래쪽 입력창이 그 세션에 연결돼요. <b>Enter 보내기 · Shift+Enter 줄바꿈</b>(⌘/Ctrl+Enter 도 보내기, 한글 조합 중에는 보내지 않아요). ↑ 를 누르면 이전에 보낸 지시를 불러오고(보내지는 않아요), Esc 로 쓰던 글로 돌아와요.</p><p>작업 중이면 「■ 중단」 으로 Esc 를 한 번 보내 하던 일을 멈출 수 있어요(진행 중인 도구가 있으면 한 번 물어요).</p><p>지도에서 직원을 누르면 받는 세션이 자동으로 정해져요. ⌘K 로 세션을 검색하고, 입력 중 <code>@이름</code> 으로도 고를 수 있어요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
+  <div class="gsec"><h3>새 일 시키기</h3><p>아래 HUD 또는 위쪽의 「+ 새 일 시키기」를 누르면 새 세션을 만들 수 있어요. 부서(워크스페이스)와 에이전트(Claude / Codex)를 고르고 지시문을 적은 뒤 「만들기」(또는 Enter, 줄바꿈은 Shift+Enter)를 누르세요.</p><p>세션 제목은 지시를 보고 에이전트가 자동으로 지어요. 만들어지면 곧 사무실에 출근하고, 출근하면 자동으로 선택돼 상세가 열려요(최대 30초 기다려요).</p><p>지시문은 최대 8000자이고 기록에는 글자 수만 남아요. 체험 모드에서는 쓸 수 없어요.</p></div>
   <div class="gsec"><h3>알림</h3><p>위쪽 「🔔 알림 켜기」를 누르면 브라우저가 허용 여부를 물어요(누르기 전에는 묻지 않아요). 켜 두면 결재 요청 · 완료 · 확인 필요 때 알림이 떠요. 알림을 누르면 그 직원의 상세가 열려요.</p><p>같은 직원은 30초에 한 번만 알려요. 처음 연결된 순간의 상태는 알리지 않아요. 탭 제목의 <code>(N)</code> 은 결재 대기 + 미확인 보고 수이고 알림이 꺼져 있어도 표시돼요.</p><p>「결재 소리」를 켜면 결재 요청에만 짧은 소리가 나요. 차단돼 있으면 주소창 왼쪽 자물쇠 → 사이트 설정에서 「알림」을 허용으로 바꾸세요. Superset 안 브라우저 창은 알림을 지원하지 않을 수 있어 크롬에서 열어야 해요.</p></div>
   <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 대기 창)에 「선택지」가 나와요. 화면에서 읽은 내용을 보고 번호 버튼을 누르세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
   <div class="gsec"><h3>무엇이 실제로 전송되나요</h3><p>입력한 글은 고른 그 터미널에만, 직접 타이핑한 것처럼 들어가요. 이 앱은 인터넷으로 아무것도 보내지 않아요.</p><p>보낸 기록은 시각·글자 수만 <code>data/sent.log</code> 에 남고 내용은 저장하지 않아요.</p><p>「/clear 후 보내기」는 먼저 /clear 를 보내고 입력창이 비어 돌아올 때까지(최대 10초) 확인한 뒤 지시를 보내요. 확인이 안 되면 지시는 보내지 않아요.</p><p>상세 맨 아래 「세션 닫기」는 그 터미널을 닫아요. 닫아도 대화 기록 파일은 남아 Superset에서 이어서 열 수 있어요.</p></div>
@@ -963,7 +1038,7 @@ function renderDetail(force) {
   const e = allEmployees().find((x) => x.id === S.selectedId);
   if (!e) { box.innerHTML = ''; return; }
   const ef = effective(e);
-  const key = JSON.stringify([e, ef.pose, S.detail.recent, S.detail.error, S.detail.loading, S.demo]);
+  const key = JSON.stringify([e, ef.pose, S.detail.recent, S.detail.error, S.detail.loading, S.demo, ctxOf(e)?.pct]);
   if (!force && !changed('detail', key)) return;
   changed('detail', key);
   const fl = floorsMap().get(e.floorKey);
@@ -980,8 +1055,8 @@ function renderDetail(force) {
   <section><h3>최근 기록</h3>${rec}</section>
   <section class="closezone"><button type="button" class="btn danger small" id="closeSession" ${S.demo || e.state === 'offline' ? 'disabled' : ''} title="${S.demo ? '체험 모드에서는 닫을 수 없어요' : '이 터미널 세션 닫기'}">세션 닫기</button></section>`;
   box.innerHTML = `<div class="dresize" id="dresize" title="드래그해서 너비 조절" role="separator" aria-orientation="vertical"></div>
-  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}">${esc(MODEL_LABEL[e.model] || e.model)}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span></div></div>
-  <div class="dhbtns"><button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc)">✕</button></div></header>
+  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}">${esc(MODEL_LABEL[e.model] || e.model)}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
+  <div class="dhbtns">${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 (Esc 한 번)">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc)">✕</button></div></header>
   <section class="sendbox" id="sendHost"></section>
 `;
   mountPanel(e, hadFocus, info);
@@ -1167,6 +1242,7 @@ function init() {
   $('#detail').addEventListener('click', async (e) => {
     if (e.target.closest('#detailClose')) return closeDetail();
     if (e.target.closest('#closeSession')) return closeSession(S.selectedId);
+    if (e.target.closest('#stopBtn')) return interruptSession(S.selectedId);
     if (e.target.closest('#openSuperset')) { const btn = e.target.closest('#openSuperset'); btn.disabled = true; await openInSuperset(S.selectedId); btn.disabled = false; return; }
     if (e.target.closest('#dotsBtn')) { const r = e.target.closest('#dotsBtn').getBoundingClientRect(); showCtx(S.selectedId, r.right - 190, r.bottom + 4); }
   });

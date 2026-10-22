@@ -75,6 +75,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
         <span class="spr" style="--cw:${z.sprW}px;--ch:${z.sprH}px;left:${sprX}px;top:${z.sprTop}px;${spriteStyle(it.pose, it.id)}"></span>
         <span class="desk" style="width:${deskW}px;height:${deskH}px;left:${deskX}px;top:${deskTop}px;background-image:${url(dk)}"></span>
         <span class="stat${z.sl >= 2 ? ' two' : ''}${z.colw >= 120 ? ' dot' : ''}${z.colw >= 170 && z.sl === 1 ? ' verb' : ''}" style="top:${statTop}px;height:${z.statH}px;--lines:${z.sl}" data-k="${esc(d.kind)}"><i class="mdot" data-model="${esc(it.model)}"></i>${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}<b>${esc(it.title)}</b><em>${esc(d.verb)}</em></span>
+        ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}" style="left:${deskX + 4}px;width:${z.colw - 2 * deskX - 8 > 20 ? z.colw - 2 * deskX - 8 : z.colw - 8}px;top:${statTop + z.statH - 3}px"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
         ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:${z.sprTop + 10}px">${esc(it.badge)}</span>` : ''}
       </button>${ihtml}</div>`;
   }

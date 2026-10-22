@@ -42,7 +42,7 @@ npm start              # 또는 node server.js
 
 `superset terminals send` 로 선택한 세션에 입력을 보냄. 화면 아래 **명령창**(받는 세션 ▾ · 입력 · 보내기)이 항상 떠 있음.
 
-- 받는 세션: 지도에서 직원을 누르면 자동 지정. `⌘K` 로 검색, 입력 중 `@이름` 으로 자동완성. `⌘Enter`/`Ctrl+Enter` 전송, Enter 는 줄바꿈, 「Enter 없이 입력만」 체크 가능. 체험 모드에서는 숨김.
+- 받는 세션: 지도에서 직원을 누르면 상세 대화 탭 맨 아래 입력창이 그 세션에 연결됨(선택이 없을 땐 지도 아래 얇은 떠 있는 입력창에서 `⌘K`·`@이름` 으로 고르면 상세가 열리고 쓰던 글이 옮겨짐). **Enter 보내기 · Shift+Enter 줄바꿈**(`⌘Enter`/`Ctrl+Enter` 도 전송, 한글 IME 조합 중 Enter 는 무시), 「Enter 없이 입력만」 체크 가능. ↑(첫 줄에서) / ↓ 로 이전 지시 불러오기(전송 안 함, Esc 로 원래 글 복원, 「↑ 이전 지시」 버튼은 최근 10개), 최근 50개는 해당 직원의 transcript + 이 브라우저에서 보낸 것(sessionStorage `ao.hist.v1`). 체험 모드에서는 숨김.
 - 대상은 현재 스냅샷의 직원에서만 찾음(클라이언트가 준 터미널 id 는 쓰지 않음). 퇴근·체험 직원은 거부(체험은 403). 최대 8000자. 보낸 기록은 `data/sent.log`(시각·직원 id·제목·글자 수·성공 여부, 본문은 기록 안 함).
 - 상세 패널: **대화** 탭(기본) = transcript 의 내 요청(오른쪽)·최종 답변(왼쪽, 도구·생각 제외, 최근 20턴, `GET /api/chat`, 3초 갱신, 마크다운 안전 렌더). 보낸 직후 내 말풍선이 「전송됨」으로 먼저 뜨고 「작업 중…」 표시가 새 답변·Stop 까지 유지. **화면** 탭 = `GET /api/screen`(마지막 60줄, 3초 갱신, ↻) + 키 버튼.
 - 결재: `approval` 상태면 상세·대기 창에 「선택지」(화면의 `1. Yes` 같은 번호 줄을 읽음) + 화면 발췌. 번호 버튼은 `POST /api/key`, 확정이 안 되면 「Enter 보내기」를 따로 누름.
@@ -53,6 +53,11 @@ npm start              # 또는 node server.js
 - **「/clear 후 보내기」** (명령창 보내기 옆) — 확인창(「/clear 하면 이 세션의 대화 문맥이 비워져요. 계속할까요?」) 후 `POST /api/send {employeeId, text, clearFirst:true}`. 순서: ① 화면 읽기(기준) → ② `/clear` 전송 → ③ 500ms 마다 `terminals read`, 최대 10초 — 입력 줄(`❯`/`›`)이 비어서 다시 있고, 「esc to interrupt」 같은 작업 중 표시가 없고, 입력 줄 위 대화 부분이 기준과 달라지면 완료 → ④ 지시 전송. 응답 `steps:[{step:'clear'},{step:'wait-idle',ms,polls},{step:'send'}]`. 10초 안에 확인이 안 되면 지시는 보내지 않고 「/clear 완료를 확인하지 못해 지시는 보내지 않았어요」. 판정 코드는 `lib/screen.js`. Claude Code 는 실측(1.9초·1회 폴링 만에 완료). Codex 는 사용 한도에 걸려 실측하지 못함 — `›` 줄 기준 추정 규칙.
 - **「세션 닫기」** (상세 맨 아래, 빨간 작은 버튼) — 확인창(세션 제목·모델, 작업 중/결재 대기면 경고 한 줄, 기본 포커스 「취소」) 후 `POST /api/close {employeeId}` → `superset terminals close --local --workspace W --terminal T --json`. 대상은 현재 스냅샷에서만 찾고 체험·퇴근 직원은 거부. 닫아도 대화 기록 파일은 남아 Superset에서 이어서 열 수 있음. 체험 모드에서는 버튼 비활성.
 - `data/sent.log` 마지막 열에 `action=send|clear+send|close|create` 기록(본문은 기록 안 함).
+
+## 중단 · 문맥 사용량
+
+- **■ 중단** (작업 중인 직원의 입력창 옆 + 상세 헤더) — `POST /api/interrupt {employeeId}` → Superset 호스트 서비스의 `terminal.writeInput`(raw pty 쓰기, CLI 가 쓰는 같은 서비스. `~/.superset/host/*/manifest.json` 의 127.0.0.1 endpoint·토큰을 읽기만 함)으로 ESC 한 글자. throwaway 터미널 실측: Claude Code 「Interrupted · What should Claude do instead?」, Codex 「■ Conversation interrupted」. 대상은 스냅샷에서만 찾고 체험·퇴근·작업 중 아님은 거부, `sent.log` 에 `action=interrupt`. 진행 중인 도구가 있을 때만 확인창. 같은 경로로 화면 탭의 Esc/↑/↓ 키 버튼도 동작(`action=key-esc` 등).
+- **문맥 게이지** — `employee.context = {usedTokens, windowTokens, pct, source, estimated, at}`. Codex: rollout `token_count` 의 `last_token_usage.total_tokens - reasoning_output_tokens` 와 `model_context_window`, Codex 와 같은 공식(12k 기준선)으로 %. Claude: 마지막 assistant `message.usage` 의 input+cache_read+cache_creation+output, 창 크기는 추정(기본 200k, 사용량이 200k 를 넘은 적이 있거나 모델/설정에 `[1m]` 이면 1M, `estimated:true`), `/clear`·compact 경계에서 초기화. 화면(`/api/screen` 응답 `context`)에서 `ctx … NN%` / `Context NN% used` 를 읽으면 그 값을 우선. 상세 헤더에 `ctx ▮▮▯▯▯ 31%`(60% 미만 초록·60~80 호박·80↑ 빨강, 툴팁에 토큰), 책상 이름표 밑 3칸 막대(60%↑만), 80%↑ 이면 입력창에 「문맥이 거의 찼어요」.
 
 ## 새 일 시키기 · 알림
 
