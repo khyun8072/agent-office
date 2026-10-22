@@ -583,3 +583,18 @@ body.resizing{user-select:none;cursor:col-resize}
 .hi.cyc{cursor:pointer}.hi.cyc:hover{background:#2c3354}
 .hi .ic.d{background:#3bd16f}.hi.cyc.done.has{background:#1f7a45;color:#fff;box-shadow:inset 0 0 0 2px #3bd16f}
 @media (prefers-reduced-motion:reduce){.otag.k-done.fresh,.otag.k-work:after{animation:none}}
+
+/* ===== v7: zone sign = name first (+ count), compact + menu; composer docked between floor and HUD ===== */
+.sign b{flex:1 1 0;min-width:36px}
+.sign .zadd{flex:none}
+.sign .zadd .zplus{min-width:24px;height:24px;padding:0 6px;font:800 14px/1 var(--mono);background:#2d6a43;border:2px solid #1a1410;color:#fff;box-shadow:inset 0 0 0 1px #5fb882;cursor:pointer}
+.sign .zadd .zplus:hover{filter:brightness(1.2)}
+.sign.tight>i:not(.mdot){display:inline-block}
+.zmenu{position:absolute;z-index:60;display:grid;gap:3px;background:#1a1410;border:2px solid #7b5535;padding:4px}
+.zmenu[hidden]{display:none}
+.zmenu button{border:2px solid #1a1410;color:#fff;font:800 12px/1 var(--mono);padding:6px 12px;text-align:left;cursor:pointer;background:#c0603f}
+.zmenu button[data-model=codex]{background:#3f66b8}
+.world{order:1}.cmdbar{order:2;position:relative;left:auto;right:auto;bottom:auto;flex:none;margin:6px 10px;z-index:35}.hud{order:3}
+.cmdwrap textarea:focus{min-height:38px}
+.sign.tight .zadd .zplus{font-size:14px;padding:0 6px;min-width:24px}
+.sign.tiny>i:not(.mdot){display:none}.sign.tiny{padding:0 3px}
