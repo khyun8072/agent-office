@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>agentoffice</title>
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23d97757'/%3E%3Crect x='4' y='6' width='2' height='2' fill='%23111'/%3E%3Crect x='10' y='6' width='2' height='2' fill='%23111'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -60,15 +61,13 @@
       <section id="viewOffice" aria-label="오피스">
         <div class="stage" id="stage">
           <div class="mapcol">
-            <div class="maptools"><div class="seg" role="group" aria-label="지도 보기 방식"><button type="button" data-mm="activity" aria-pressed="true">활동별 보기</button><button type="button" data-mm="dept" aria-pressed="false">부서별 보기</button></div><span class="mapnote" id="mapNote"></span></div>
-            <div class="mapscroll"><div class="map" id="map"></div><div class="deptmap" id="deptmap" hidden></div></div>
+            <div class="office" id="map" role="region" aria-label="오피스 지도"></div>
             <p class="maphint">직원을 클릭하거나 Tab·화살표로 고른 뒤 Enter를 누르면 상세가 열려요.</p>
           </div>
           <aside class="detail" id="detail" hidden aria-label="업무 상세"></aside>
         </div>
         <section class="below" aria-label="현황">
           <div class="cards" id="summary"></div>
-          <div class="legend" id="legend" aria-label="방 안내"></div>
           <h2 class="sec" id="deptSec">부서 · 워크스페이스</h2>
           <div class="floors" id="deptCards"></div>
           <h2 class="sec">층 · 프로젝트</h2>

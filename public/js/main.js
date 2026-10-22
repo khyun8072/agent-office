@@ -1,6 +1,5 @@
 import { esc, renderMarkdown } from './md.js';
-import { createOffice, buildActivityLayout, ROOMS } from './office.js';
-import { createDeptView } from './deptview.js';
+import { createOffice } from './office.js';
 
 // ================= state =================
 const $ = (s, r = document) => r.querySelector(s);
@@ -11,7 +10,7 @@ const S = {
   panel: null, drafts: new Map(), pending: new Map(), awaiting: new Map(), screens: new Map(), target: null,
   data: null, conn: 'connecting', connErr: null, gen: 0,
   models: { claude: true, codex: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
-  selectedId: null, view: 'office', mapMode: 'activity',
+  selectedId: null, view: 'office',
   waitFilter: 'all', modalOpen: false,
   acceptMode: 'auto', acks: {},
   seqs: new Map(), played: new Set(),
@@ -26,8 +25,6 @@ function loadPrefs() {
   try { S.acks = JSON.parse(lsGet('ao.acks.v1') || '{}') || {}; } catch { S.acks = {}; }
   S.acceptMode = lsGet('ao.accept.v1') === 'manual' ? 'manual' : 'auto';
 }
-function loadMapMode() { try { S.mapMode = localStorage.getItem('ao.mapmode.v1') === 'dept' ? 'dept' : 'activity'; } catch { S.mapMode = 'activity'; } }
-function saveMapMode() { try { localStorage.setItem('ao.mapmode.v1', S.mapMode); } catch { /* ignore */ } }
 function saveAcks() {
   const cut = Date.now() - 3 * 864e5;
   for (const k of Object.keys(S.acks)) if (S.acks[k] < cut) delete S.acks[k];
@@ -85,7 +82,7 @@ function visibleEmployees() {
   const q = S.q.trim().toLowerCase();
   return baseFiltered().filter((e) => {
     if (S.floor && e.floorKey !== S.floor) return false;
-    if (q && !`${e.title} ${e.workspaceName} ${e.branch} ${e.activity}`.toLowerCase().includes(q)) return false;
+    if (q && !`${e.title} ${e.workspaceName} ${e.branch} ${e.activityLabel} ${e.activity?.tool || ''} ${e.activity?.target || ''}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }
@@ -94,40 +91,37 @@ const isAcked = (id) => !!S.acks[id];
 const unackedCount = () => reportsList().filter((r) => !isAcked(r.id)).length;
 function waitingFor(id) { return (S.data?.waiting || []).find((w) => w.employeeId === id); }
 
+const POSE_OF = { working: 'working', approval: 'waiting', idle: 'idle', reporting: 'idle', unknown: 'failed', offline: 'idle' };
 function effective(e) {
-  let room = e.room || 'meeting', action = e.action || 'idle', badge = null, badgeKind = null, dim = false;
+  let pose = POSE_OF[e.state] || 'idle', badge = null, badgeKind = null;
   const seq = S.seqs.get(e.id);
   const w = waitingFor(e.id);
-  if (e.state === 'offline') { room = 'lobby'; action = 'idle'; dim = true; }
-  else if (seq) { room = 'ceo'; action = seq.action; badge = '보고'; badgeKind = 'report'; }
-  else if (e.state === 'reporting') { room = 'lobby'; action = 'wave'; }
-  else if (e.state === 'idle' && room === 'meeting') room = 'lobby';
-  if (e.state !== 'offline' && !seq && S.acceptMode === 'manual' && e.lastEventType === 'Stop' && (S.data.reports || []).some((r) => r.id === `${e.id}:${e.lastEventAt}`) && !isAcked(`${e.id}:${e.lastEventAt}`)) {
-    room = 'ceo'; action = 'clipboard'; badge = '보고'; badgeKind = 'report';
+  if (seq) { pose = seq.pose; badge = '보고'; badgeKind = 'report'; }
+  else if (e.state !== 'offline' && S.acceptMode === 'manual' && e.lastEventType === 'Stop' && (S.data.reports || []).some((r) => r.id === `${e.id}:${e.lastEventAt}`) && !isAcked(`${e.id}:${e.lastEventAt}`)) {
+    pose = 'review'; badge = '보고'; badgeKind = 'report';
   }
   if (!badge) {
     if (w?.kind === 'approval' || (e.state === 'approval' && !w)) { badge = '결재'; badgeKind = 'approval'; }
     else if (w?.kind === 'answer') { badge = '응답'; badgeKind = 'answer'; }
     else if (e.state === 'unknown') { badge = '확인 필요'; badgeKind = 'unknown'; }
   }
-  const src = sourceOf(e);
-  return { room, action, badge, badgeKind, dim, src, toCeo: room === 'ceo' };
+  return { pose, badge, badgeKind, dim: e.state === 'offline' || (e.state === 'idle' && pose === 'idle'), src: sourceOf(e) };
 }
 
 // ================= reporting animation =================
-const PHASES = [['clipboard', 3000], ['explain', 3000], ['joy', 2000]];
+const PHASES = [['review', 4000], ['jump', 4000]];
 function checkSequences() {
   for (const e of allEmployees()) {
     if (e.state !== 'reporting' || !e.reportSeq) continue;
     const key = String(e.reportSeq);
     if (S.played.has(key)) continue;
     S.played.add(key);
-    const seq = { key, i: 0, action: PHASES[0][0] };
+    const seq = { key, i: 0, pose: PHASES[0][0] };
     S.seqs.set(e.id, seq);
     const step = () => {
       if (S.seqs.get(e.id) !== seq) return;
       seq.i++;
-      if (seq.i >= PHASES.length) { S.seqs.delete(e.id); } else seq.action = PHASES[seq.i][0];
+      if (seq.i >= PHASES.length) { S.seqs.delete(e.id); } else seq.pose = PHASES[seq.i][0];
       renderOffice();
       if (S.seqs.get(e.id) === seq) seq.t = setTimeout(step, PHASES[seq.i][1]);
     };
@@ -146,44 +140,37 @@ function deptIndex() { // employee id -> department
   return m;
 }
 const deptCustom = (d) => d.nameSource === 'custom';
-let office, deptView;
-function baseItem(e, ef) {
-  const org = e.org || {};
-  return {
-    id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: MODEL_LABEL[e.model] || e.model, state: e.state,
-    action: ef.action, badge: ef.badge, badgeKind: ef.badgeKind, dim: ef.dim,
-    activity: e.activity || '—', sourceText: ef.src.text, sourceKind: ef.src.kind, order: e.startedAt || 0,
-    ws: e.workspaceName || '', parentId: org.parentId || null, instrAt: org.lastInstructionAt || 0, interns: Array.isArray(org.interns) ? org.interns : [],
-  };
-}
-function officeItems() {
-  return visibleEmployees().map((e) => { const ef = effective(e); return { ...baseItem(e, ef), room: ROOMS[ef.room] ? ef.room : 'meeting', lead: false }; });
-}
-function deptModel() {
+let office;
+function buildModel() {
   const idx = deptIndex(); const leads = new Set(depts().flatMap(leadIdsOf));
   const items = visibleEmployees().map((e) => {
-    const ef = effective(e); const d = idx.get(e.id);
-    const it = baseItem(e, ef); const zone = ef.toCeo ? 'ceo' : e.state === 'offline' ? 'rest' : 'dept';
-    if (zone === 'dept' && e.state === 'idle') { it.dim = true; if (!it.badge) { it.badge = '대기'; it.badgeKind = 'wait'; } }
-    return { ...it, zone, home: d ? d.id : null, lead: !!d && leads.has(e.id) };
+    const ef = effective(e); const d = idx.get(e.id); const org = e.org || {};
+    return {
+      id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: MODEL_LABEL[e.model] || e.model, state: e.state, pose: ef.pose,
+      badge: ef.badge, badgeKind: ef.badgeKind, activity: e.activity || null, activityLabel: e.activityLabel || '',
+      sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0,
+      deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
+    };
   });
-  const fl = S.data?.floors || [];
-  const floors = fl.filter((f) => !S.floor || f.key === S.floor).map((f) => ({ key: f.key, name: f.name, path: f.path || '' }));
+  const floors = (S.data?.floors || []).filter((f) => !S.floor || f.key === S.floor).map((f) => ({ key: f.key, name: f.name, path: f.path || '' }));
   const dl = depts().filter((d) => !S.floor || d.floorKey === S.floor).map((d) => ({ id: d.id, name: d.name || d.id, custom: deptCustom(d), branch: d.branch || '', floorKey: d.floorKey }));
-  const links = (S.data?.departmentLinks || []).map((l) => ({ from: l.from, to: l.to, count: l.count, lastAt: l.lastAt, lastPreview: l.lastPreview, rel: l.lastAt ? rel(l.lastAt) : '' }));
-  return { items, floors, depts: dl, links };
+  const links = (S.data?.departmentLinks || []).map((l) => ({ from: l.from, to: l.to, count: l.count, lastAt: l.lastAt, lastPreview: l.lastPreview }));
+  const online = items.filter((i) => i.state !== 'offline');
+  const stats = {
+    employees: online.length, interns: online.reduce((n, i) => n + i.interns.length, 0), working: online.filter((i) => i.state === 'working').length,
+    approval: (S.data?.waiting || []).filter((w) => w.kind === 'approval').length, done24: reportsList().length, demo: S.demo,
+  };
+  return { items, floors, depts: dl, links, stats };
 }
-function focusEmp(id) { (S.mapMode === 'dept' ? deptView : office).focusEmployee(id); }
-function renderOffice() {
-  if (!S.data) return;
-  const dept = S.mapMode === 'dept';
-  $('#map').hidden = dept; $('#deptmap').hidden = !dept; $('.mapscroll').classList.toggle('deptmode', dept);
-  if (dept) deptView.render(deptModel(), S.selectedId);
-  else { office.setLayout(buildActivityLayout()); office.render(officeItems(), S.selectedId, []); }
-  const note = $('#mapNote');
-  note.textContent = dept ? (depts().length ? '부서 = Superset 워크스페이스 · 위 → 아래 화살표 = 지시 방향' : '부서 정보를 아직 받지 못했어요') : '';
-  $$('[data-mm]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mm === S.mapMode));
+// the office box takes what is left of the window (below the top bar, above the command bar): the page itself never scrolls for it
+function fitOfficeBox() {
+  const box = $('#map'); if (!box || $('#viewOffice').hidden) return;
+  const cmd = $('#cmdbar'); const hint = $('.maphint');
+  const top = box.getBoundingClientRect().top + window.scrollY;
+  const h = Math.max(260, window.innerHeight - top - (cmd.hidden ? 0 : cmd.offsetHeight + 12) - (hint ? hint.offsetHeight + 8 : 0) - 16);
+  if (box.style.height !== h + 'px') box.style.height = h + 'px';
 }
+function renderOffice() { if (S.data) { fitOfficeBox(); office.render(buildModel(), S.selectedId); } }
 
 // ================= sidebar / topbar =================
 function renderSidebar() {
@@ -233,10 +220,6 @@ function renderBelow() {
     ['확인 필요', vis.filter((e) => e.state === 'unknown' || e.stateSource === 'inferred').length, 'unknown', '상태가 불확실해요'],
   ];
   if (changed('summary', cards)) $('#summary').innerHTML = cards.map(([l, n, k, s]) => `<div class="card sum" data-k="${k}"><span>${esc(l)}</span><b>${n}</b><small>${esc(s)}</small></div>`).join('');
-  if (changed('legend', 'v1')) {
-    const sw = { library: '#d4ad7c', dev: '#9fca90', server: '#a9c9ea', search: '#d4ad7c', meeting: '#caa8ec', ceo: '#ecdcab' };
-    $('#legend').innerHTML = ['library', 'dev', 'server', 'search', 'meeting', 'ceo'].map((k) => `<div class="lg"><i style="background:${sw[k]}"></i><b>${ROOMS[k].name}</b><span>${ROOMS[k].purpose}</span></div>`).join('') + '<div class="lg"><i style="background:#ece6d6"></i><b>휴게실</b><span>대기 · 퇴근</span></div>';
-  }
   renderDeptCards();
   renderFloorCards();
 }
@@ -373,12 +356,12 @@ function openDetail(id, fromKeyboard) {
 function closeDetail(focusBack = true) {
   const id = S.selectedId; S.selectedId = null; S.detail = { id: null, key: '', recent: null, error: null, loading: false };
   layout(); renderOffice(); renderDetail(true); syncScreen();
-  if (focusBack && id) focusEmp(id);
+  if (focusBack && id) office.focusEmployee(id);
 }
 function layout() {
   const open = !!S.selectedId && S.view === 'office';
   $('#stage').classList.toggle('has-detail', open); $('#detail').hidden = !open;
-  requestAnimationFrame(() => { office.relayout(); deptView.relayout(); });
+  requestAnimationFrame(() => office.relayout());
 }
 async function loadDetail() {
   const id = S.selectedId; if (!id) return;
@@ -576,7 +559,7 @@ async function refreshModalScreens() {
 
 // ---- bottom command bar
 const cmd = {};
-function stateTxt(e) { return STATE_TXT[e.state] || e.activity || ''; }
+function stateTxt(e) { return STATE_TXT[e.state] || e.activityLabel || ''; }
 function targetable() { return allEmployees().filter((e) => e.state !== 'offline'); }
 function setTarget(id) {
   if (cmd.text) S.drafts.set('bar:' + S.target, cmd.text.value);
@@ -664,7 +647,7 @@ function initBar() {
 function guideHtml() {
   const ws = depts().slice().sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const cmdText = '~/.superset/bin/superset browser open --workspace <워크스페이스ID> --url http://127.0.0.1:4777/ --target new-tab';
-  return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 개발실은 작업 중, 대표실은 결재·완료 보고, 휴게실은 대기예요.</p><p>말풍선 색: 「결재」는 승인 대기, 「확인 필요」는 상태를 알 수 없음이에요.</p></div>
+  return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 각자 자기 부서(워크스페이스) 카펫의 책상에 앉아 있어요. 방을 옮기지 않고 자리에서 노트북을 열면 작업 중, 빨간 「Needs you!」 표지판이 뜨면 결재 대기예요.</p><p>책상 위 이름표는 지금 쓰는 도구(예: <code>Edit lib/org.js</code>), 아래 줄은 「제목 · typing / reading / running / thinking / delegating / waiting」이에요. 오른쪽 휴게실에는 24시간 안에 퇴근한 직원이 앉아요(「최근 기록 포함」을 켰을 때).</p><p>점선 화살표는 부서 간 지시(위 → 아래)이고 숫자는 마지막 지시 시각과 횟수예요. 책상 옆에 서 있는 작은 직원은 인턴(서브에이전트)이에요.</p></div>
   <div class="gsec"><h3>일 시키기</h3><p>아래 입력창에서 받는 세션을 고르고 ⌘Enter(또는 Ctrl+Enter)로 보내요. Enter 는 줄바꿈이에요.</p><p>지도에서 직원을 누르면 받는 세션이 자동으로 정해져요. ⌘K 로 세션을 검색하고, 입력 중 <code>@이름</code> 으로도 고를 수 있어요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
   <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 대기 창)에 「선택지」가 나와요. 화면에서 읽은 내용을 보고 번호 버튼을 누르세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
   <div class="gsec"><h3>무엇이 실제로 전송되나요</h3><p>입력한 글은 고른 그 터미널에만, 직접 타이핑한 것처럼 들어가요. 이 앱은 인터넷으로 아무것도 보내지 않아요.</p><p>보낸 기록은 시각·글자 수만 <code>data/sent.log</code> 에 남고 내용은 저장하지 않아요.</p></div>
@@ -695,7 +678,7 @@ function renderDetail(force) {
   const e = allEmployees().find((x) => x.id === S.selectedId);
   if (!e) { box.innerHTML = ''; return; }
   const ef = effective(e);
-  const key = JSON.stringify([e, ef.room, ef.action, S.detail.recent, S.detail.error, S.detail.loading, S.demo]);
+  const key = JSON.stringify([e, ef.pose, S.detail.recent, S.detail.error, S.detail.loading, S.demo]);
   if (!force && !changed('detail', key)) return;
   changed('detail', key);
   const fl = floorsMap().get(e.floorKey);
@@ -706,10 +689,10 @@ function renderDetail(force) {
     : `<ol class="recs">${S.detail.recent.map((r) => `<li data-k="${esc(r.kind)}"><span class="rk">${{ user: '요청', assistant: '답변', tool: '도구' }[r.kind] || esc(r.kind)}</span><time>${fmtTime(r.at)}</time><p>${esc(String(r.text || '').slice(0, 300))}</p></li>`).join('')}</ol>`;
   const hadFocus = S.panel && S.panel.el.contains(document.activeElement) ? { el: document.activeElement, s: document.activeElement.selectionStart, e: document.activeElement.selectionEnd } : null;
   box.innerHTML = `
-  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}">${esc(MODEL_LABEL[e.model] || e.model)}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(ROOMS[ef.room]?.name || '')}</span></div></div>
+  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}">${esc(MODEL_LABEL[e.model] || e.model)}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span></div></div>
   <button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc)">✕</button></header>
   <section class="sendbox" id="sendHost"></section>
-  <section><h3>현재 활동</h3><p class="act">${esc(e.activity || '—')}</p><p class="srcline"><span class="src" data-src="${ef.src.kind}">${esc(ef.src.text)}</span><small>마지막 이벤트 ${esc(e.lastEventType || '—')} · ${fmtTime(e.lastEventAt)} (${rel(e.lastEventAt)})</small></p></section>
+  <section><h3>현재 활동</h3><p class="act">${esc(e.activityLabel || '—')}</p>${e.activity?.verb ? `<p class="actline">${e.activity.tool ? `<code>${esc(e.activity.tool)}${e.activity.target ? ' ' + esc(e.activity.target) : ''}</code> ` : ''}<span class="verb" data-v="${esc(e.activity.verb)}">${esc(e.activity.verb)}</span></p>` : ''}<p class="srcline"><span class="src" data-src="${ef.src.kind}">${esc(ef.src.text)}</span><small>마지막 이벤트 ${esc(e.lastEventType || '—')} · ${fmtTime(e.lastEventAt)} (${rel(e.lastEventAt)})</small></p></section>
   <section><h3>실행 환경</h3><dl class="kv"><dt>워크스페이스</dt><dd>${esc(e.workspaceName || '—')}</dd><dt>브랜치</dt><dd><code>${esc(e.branch || '—')}</code></dd><dt>워크트리 경로</dt><dd><code class="wrap">${esc(e.worktreePath || '—')}</code></dd><dt>에이전트 ID</dt><dd><code>${esc(e.agentId || '—')}</code></dd></dl></section>
   ${orgHtml(e)}
   <section><h3>원래 채팅으로 이동</h3><div class="links">${links.join('') || '<p class="muted">연결된 링크 정보가 없어요. Superset 앱에서 직접 열어주세요.</p>'}${S.demo ? '' : '<button type="button" class="btn" id="openSuperset">Superset에서 열기</button>'}</div></section>
@@ -739,7 +722,7 @@ function renderModal() {
   }).join('') : '<p class="muted pad">대기 중인 항목이 없어요.</p>';
 }
 function openModal() { S.modalOpen = true; refreshModalScreens(); clearInterval(S.modalTimer); S.modalTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshModalScreens(); }, 3000); S.modalFrom = document.activeElement; renderModal(); $('#modalClose').focus(); }
-function closeModal() { S.modalOpen = false; clearInterval(S.modalTimer); $('#modal').hidden = true; $('#waitChip').focus(); }
+function closeModal() { S.modalOpen = false; clearInterval(S.modalTimer); $('#modal').hidden = true; (document.contains(S.modalFrom) ? S.modalFrom : $('#waitChip')).focus(); }
 
 // ================= reports view =================
 async function fetchReport(id) {
@@ -768,7 +751,7 @@ function renderReports(force) {
   const keep = box.scrollTop;
   box.innerHTML = `<div class="rhead"><div><h1>완료 보고함</h1><p class="muted">최근 24시간 동안 끝난 작업의 최종 답변이에요. 본문은 열 때만 읽어와요.</p></div>
     <div class="accept" role="radiogroup" aria-label="보고 접수 방식"><label><input type="radio" name="accept" value="auto" ${S.acceptMode === 'auto' ? 'checked' : ''}> 자동 접수</label><label><input type="radio" name="accept" value="manual" ${S.acceptMode === 'manual' ? 'checked' : ''}> 수동 접수</label>
-    <small>${S.acceptMode === 'auto' ? '완료되면 대표실에서 보고 후 자리로 돌아가요. (자동 접수 ≠ 확인 완료)' : '확인할 때까지 직원이 대표실에서 클립보드를 들고 기다려요.'}</small></div></div>
+    <small>${S.acceptMode === 'auto' ? '완료되면 자리에서 보고 동작을 한 번 하고 원래대로 돌아가요. (자동 접수 ≠ 확인 완료)' : '확인할 때까지 직원이 자리에서 클립보드를 들고 기다려요.'}</small></div></div>
     <div class="rtools"><div class="seg" role="group" aria-label="보고 필터">${[['all', '전체', list.length], ['unacked', '미확인', un], ['acked', '확인 완료', list.length - un]].map(([k, l, n]) => `<button type="button" data-rf="${k}" aria-pressed="${f === k}">${l} <i>${n}</i></button>`).join('')}</div>
     <button type="button" class="btn ghost" data-ra="all" ${un ? '' : 'disabled'}>전체 확인</button></div>
     <div class="rlist">${shown.length ? shown.map((r) => reportItemHtml(r, emps.get(r.employeeId))).join('') : `<p class="muted pad">${list.length ? '이 필터에 해당하는 보고가 없어요.' : '최근 24시간 동안 완료 보고가 없어요.'}</p>`}</div>`;
@@ -858,7 +841,7 @@ function setDemo(on) {
   S.selectedId = null; S.detail = { id: null, key: '', recent: null, error: null, loading: false };
   S.editors.clear(); cardEls.forEach((c) => c.el.remove()); cardEls.clear(); deptEditors.clear(); deptCards.forEach((c) => c.el.remove()); deptCards.clear();
   S.modalOpen = false; S.q = ''; $('#q').value = ''; S.floor = null; S.reportUI.clear(); S.reportCache.clear(); S.waitFilter = 'all'; S.reportFilter = 'all';
-  clearSequences(); office.closePop(); office.hideBubble(); deptView.hideBubble();
+  clearSequences(); office.hideBubble();
   for (const k of Object.keys(sigCache)) delete sigCache[k];
   S.drafts.clear(); S.pending.clear(); S.awaiting.clear(); S.screens.clear(); destroyPanel(); S.target = null; if (cmd.text) cmd.text.value = '';
   S.data = null; loadPrefs(); layout(); $('#modal').hidden = true;
@@ -870,10 +853,7 @@ function setDemo(on) {
 function init() {
   loadPrefs(); initBar(); initGuide();
   const onPick = (id) => (S.selectedId === id ? renderDetail(true) : openDetail(id));
-  office = createOffice($('#map'), { onSelect: onPick });
-  deptView = createDeptView($('#deptmap'), { onSelect: onPick });
-  loadMapMode();
-  $$('[data-mm]').forEach((b) => b.addEventListener('click', () => { S.mapMode = b.dataset.mm; saveMapMode(); office.closePop(); renderOffice(); }));
+  office = createOffice($('#map'), { onSelect: onPick, onWaiting: openModal, onGuide: openGuide });
   const pickEmp = (id) => { if (!visibleEmployees().some((x) => x.id === id)) { toast('지금 필터에서 보이지 않는 직원이에요'); return; } openDetail(id); };
   $('#detail').addEventListener('click', (e) => { const b = e.target.closest('[data-select]'); if (b) pickEmp(b.dataset.select); });
   $('#deptCards').addEventListener('click', (e) => {
@@ -891,6 +871,8 @@ function init() {
   $('#waitChip').addEventListener('click', openModal);
   $('#modalClose').addEventListener('click', closeModal);
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); const wf = e.target.closest('[data-wf]'); if (wf) { S.waitFilter = wf.dataset.wf; renderModal(); } const ak = e.target.closest('[data-akey]'); if (ak) answerKey(ak.dataset.emp, ak.dataset.akey); const p = e.target.closest('[data-pick]'); if (p) { closeModal(); setView('office'); openDetail(p.dataset.pick); } });
+  window.addEventListener('resize', fitOfficeBox);
+  new ResizeObserver(fitOfficeBox).observe($('#cmdbar')); new ResizeObserver(fitOfficeBox).observe($('.top'));
   $('#sideToggle').addEventListener('click', (e) => { const o = document.body.classList.toggle('side-open'); e.currentTarget.setAttribute('aria-expanded', o); });
   $('#floorList').addEventListener('click', (e) => { const b = e.target.closest('[data-floor]'); if (!b) return; S.floor = b.dataset.floor || null; try { if (S.floor) localStorage.setItem('ao.floor.v1', S.floor); else localStorage.removeItem('ao.floor.v1'); } catch { /* ignore */ } changed('floors', 'x'); setView('office'); });
   $$('.navbtn[data-nav]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.nav)));
@@ -922,13 +904,10 @@ function init() {
     if (e.key !== 'Escape') return;
     if (!$('#guide').hidden) return closeGuide();
     if (S.modalOpen) return closeModal();
-    if (office.isPopOpen()) return office.closePop();
     if (S.selectedId && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) closeDetail();
     else if (S.selectedId && document.activeElement?.id === 'q') closeDetail(false);
   });
-  window.addEventListener('resize', () => office.relayout());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchScreen(); });
-  let rz = 0; new ResizeObserver(() => { if (S.mapMode !== 'dept' || !S.data) return; cancelAnimationFrame(rz); rz = requestAnimationFrame(renderOffice); }).observe($('.mapscroll'));
   setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.modalOpen) renderModal(); if (S.selectedId) renderDetail(false); renderBelow(); } }, 30000);
   $('#demoToggle').checked = S.demo;
   connect();
