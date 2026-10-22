@@ -2,41 +2,42 @@
 // departments run left -> right by instruction hierarchy (the instructing one on the left, unlinked ones at the right end);
 // desks sit in a compact grid. The room is laid out at many candidate scales and the biggest one that fits the box wins,
 // so the whole office is always visible. No DOM here.
-export const SIGN_H = 36, ZPADT = 10, ZPADB = 10, MARGIN = 12, GAPX = 18, WING_GAP = 40, BANNER_H = 32, LANE_H = 20, LOUNGE_W = 200, LOUNGE_H0 = 330;
+export const SIGN_H = 44, ZPADT = 8, ZPADB = 8, MARGIN = 10, GAPX = 14, WING_GAP = 34, BANNER_H = 28, LANE_H = 18, LOUNGE_W = 200, LOUNGE_H0 = 330;
 
 // everything that depends on the art-pixel scale u (u = on-screen px per art px; employee sprites are 24u x 26u)
-export function sizes(u) {
+export function sizes(u, sl = 1) {
   const deskW = Math.round(38 * u), deskH = Math.round(22 * u);
   const deskTop = Math.round(50 * u / 3);
   const leadTop = deskTop - Math.round(2 * u), leadH = Math.round(24 * u), leadW = Math.round(44 * u);
+  const statH = 9 + 13 * sl; // name tag: 1..3 lines of 12px text
   const statTop = deskTop + deskH + 2, leadStat = leadTop + leadH + 2;
   const iw = Math.round(16 * u);
   return {
-    u, colw: Math.round(deskW + 14 * u / 3), deskW, deskH, deskTop, leadTop, leadH, leadW, statTop, leadStat,
-    rowh: statTop + 24, leadRowh: leadStat + 24, sprW: Math.round(24 * u), sprH: Math.round(26 * u), sprTop: Math.round(12 * Math.min(1, u / 2)),
+    u, sl, statH, colw: Math.round(deskW + 20 * u / 3), deskW, deskH, deskTop, leadTop, leadH, leadW, statTop, leadStat,
+    rowh: statTop + statH + 3, leadRowh: leadStat + statH + 3, sprW: Math.round(24 * u), sprH: Math.round(26 * u), sprTop: Math.round(12 * Math.min(1, u / 2)),
     sprDx: Math.round(8 * u / 3), leadSprDx: Math.round(32 * u / 3), iw, ih: Math.round(iw * 208 / 192), irow: Math.round(iw * 208 / 192) + 6,
-    padX: Math.max(6, Math.round(14 * u / 3)), zmin: Math.round(34 * u) + 64, compact: u < 1.8, lk: Math.min(1, Math.max(0.62, u / 2.4)),
+    padX: Math.max(6, Math.round(10 * u / 3)), zmin: Math.round(34 * u) + 40, zempty: 136, compact: u < 1.8, lk: 0.55,
   };
 }
 const internsH = (n, z) => (n ? z.irow * Math.min(n, 2) + (n > 2 ? 16 : 0) : 0);
 
-function planZone(entries, z, R) {
+function planZone(entries, z, R, extraW = 0) {
   const leads = entries.filter((e) => e.lead), mem = entries.filter((e) => !e.lead);
-  if (!entries.length) return { cells: [], empty: true, w: z.zmin, h: SIGN_H + 46 };
+  if (!entries.length) return { cells: [], empty: true, w: z.zempty, h: SIGN_H + 46, nRows: 0 };
   let cols = entries.length;
   for (let c = 1; c <= entries.length; c++) { if (Math.ceil(leads.length / c) + Math.ceil(mem.length / c) <= R) { cols = c; break; } }
-  const cells = []; let y = 0;
+  const cells = []; let y = 0, ri = 0;
   const flow = (list, lead) => {
     for (let i = 0; i < list.length; i += cols) {
       const chunk = list.slice(i, i + cols);
       const base = lead ? z.leadRowh : z.rowh;
       const h = Math.max(...chunk.map((e) => base + internsH((e.interns || []).length, z)));
-      chunk.forEach((e, j) => cells.push({ item: e, lead, x: z.padX + j * z.colw, y, w: z.colw, h }));
-      y += h;
+      chunk.forEach((e, j) => cells.push({ item: e, lead, r: ri, x: z.padX + Math.round(extraW / 2) + j * z.colw, y, w: z.colw, h }));
+      y += h; ri++;
     }
   };
   flow(leads, true); flow(mem, false);
-  return { cells, empty: false, w: Math.max(z.zmin, cols * z.colw + 2 * z.padX), h: SIGN_H + ZPADT + y + ZPADB };
+  return { cells, empty: false, nRows: ri, cols, w: Math.max(z.zmin, cols * z.colw + 2 * z.padX) + extraW, h: SIGN_H + ZPADT + y + ZPADB };
 }
 
 // department order inside one floor: BFS levels over departmentLinks (parent left of child), unlinked ones at the right end
@@ -63,8 +64,8 @@ function loungeBox(offline, k, x) {
   return { x, y: 6, w: LOUNGE_W, h, k, per, items: offline, seated, sofaY: SIGN_H + 22, rugY: SIGN_H + 18 + 96, listY, listH: Math.max(0, h - listY - 118) };
 }
 
-export function computeLayout(model, u, R, availW) {
-  const z = sizes(u);
+export function computeLayout(model, u, R, availW, opts = {}) {
+  const z = sizes(u, opts.sl || 1);
   const online = model.items.filter((i) => i.state !== 'offline');
   const offline = model.items.filter((i) => i.state === 'offline');
   const byDept = new Map(model.depts.map((d) => [d.id, []]));
@@ -78,7 +79,7 @@ export function computeLayout(model, u, R, availW) {
     const zones = new Map();
     for (const d of b.depts) {
       const ents = d._items || byDept.get(d.id) || [];
-      const plan = planZone(ents, z, R);
+      const plan = planZone(ents, z, R, opts.extraW || 0);
       zones.set(d.id, { id: d.id, title: d.name, custom: d.custom, branch: d.branch, count: ents.length, pal: pal++, plan, w: plan.w, h: plan.h, x: 0, y: 0 });
     }
     const { edges, linked, standalone } = orderDepts(new Set(zones.keys()), model.links);
@@ -102,13 +103,20 @@ export function computeLayout(model, u, R, availW) {
   x = Math.max(MARGIN, x - WING_GAP);
   const zonesTop = BANNER_H + 14 + L.lanes * LANE_H;
   let maxH = 0;
+  const fillZ = opts.fillH ? opts.fillH - zonesTop - 14 : 0; // zones grow to the floor height; desk rows spread (capped) over the extra
   for (const w of L.wings) {
+    if (fillZ) for (const zn of w.zones) {
+      const extra = fillZ - zn.plan.h; if (extra <= 0 || !zn.plan.nRows) { zn.h = Math.max(zn.h, fillZ); continue; }
+      const pitch = Math.min(extra / zn.plan.nRows, 30);
+      for (const c of zn.plan.cells) c.y += Math.round((c.r + 0.5) * pitch);
+      zn.h = fillZ;
+    }
     for (const zn of w.zones) { zn.y = zonesTop; maxH = Math.max(maxH, zn.h); L.zones.push(zn); }
     for (const e of w.edges) { e.laneY = zonesTop - 8 - e.lane * LANE_H; L.edges.push(e); }
     w.y = 6; w.h = BANNER_H;
   }
   for (let i = 0; i < L.wings.length - 1; i++) { const a = L.wings[i]; L.dividers.push({ x: a.x + a.w + WING_GAP / 2 - 5, y: zonesTop - 4, h: maxH + 8 }); }
-  const lk = z.lk, lw = LOUNGE_W * lk;
+  const lk = z.lk, lw = LOUNGE_W * lk; L.zonesEnd = x;
   const loungeX = Math.max(x + WING_GAP, availW - MARGIN - lw);
   L.lounge = loungeBox(offline, lk, loungeX);
   L.W = loungeX + lw + MARGIN;
@@ -116,17 +124,40 @@ export function computeLayout(model, u, R, availW) {
   return L;
 }
 
-// biggest scale (and fewest desk rows) at which the whole room fits W x H; if nothing fits, the candidate that looks
-// biggest after the caller shrinks it uniformly (effective scale = u * s)
-export function fitLayout(model, W, H) {
+// how many characters of a name fit in a tag of `lines` lines (Hangul/CJK ~12px wide, others ~6.8px at 12px font)
+const cw = (ch) => (ch.charCodeAt(0) > 0x2e80 ? 12.2 : ch === ' ' ? 3.6 : 6.9);
+export function tagInnerW(z) { return z.colw - 4 - 10 - (z.colw >= 120 ? 14 : 0); }
+export function visibleChars(title, w, lines) {
+  let n = 0, line = 1, x = 0;
+  for (const ch of String(title || '')) { const c = cw(ch); if (x + c > w) { if (line >= lines) break; line++; x = 0; } x += c; n++; }
+  return n;
+}
+function nameScore(model, z) {
+  const t = model.items.filter((i) => i.state !== 'offline').map((i) => Math.min(10, visibleChars(i.title, tagInnerW(z) - (i.lead ? 14 : 0), z.sl)));
+  return t.length ? t.reduce((a, b) => a + b, 0) / t.length : 10;
+}
+// Tries many desk scales u, max desk rows R per zone (=> columns per zone: fewer columns with bigger desks when a zone is narrow)
+// and 1- or 2-line name tags; the biggest u at which the whole room fits W x H wins (a 2-line name tag is preferred while it
+// costs < 15% of the scale). The winner is laid out again with the leftover width/height spread over the zones.
+function search(model, W, H, sl) {
   let best = null;
-  for (let u = 3; u >= 0.8; u -= 0.1) {
-    for (const R of [1, 2, 3, 4]) {
-      const L = computeLayout(model, u, R, W);
-      if (L.W <= W && L.height <= H) return L;
+  for (let u = 3.6; u >= 0.8; u -= 0.05) {
+    for (let R = 1; R <= 10; R++) {
+      const L = computeLayout(model, u, R, W, { sl });
+      if (L.W <= W && L.height <= H) return { fit: true, u, R, sl, L, score: u * Math.min(1, nameScore(model, L.cfg) / 8) };
       const eff = u * Math.min(1, W / L.W, H / L.height);
-      if (!best || eff > best.eff) best = { eff, L };
+      if (!best || eff > best.eff) best = { eff, fit: false, u, R, sl, L, score: 0 };
     }
   }
-  return best.L;
+  return best;
+}
+export function fitLayout(model, W, H) {
+  const cands = [1, 2, 3].map((sl) => search(model, W, H, sl));
+  const fits = cands.filter((c) => c.fit);
+  const pick = fits.length ? fits.reduce((a, b) => (b.score > a.score ? b : a)) : cands.reduce((a, b) => (b.eff > a.eff ? b : a));
+  if (!pick.fit) return pick.L;
+  const nz = pick.L.zones.length || 1;
+  const slack = pick.L.lounge.x - WING_GAP - pick.L.zonesEnd; // free width between the last wing and the lounge
+  const extraW = Math.max(0, Math.min(46, Math.floor(slack / nz) - 2));
+  return computeLayout(model, pick.u, pick.R, W, { sl: pick.sl, extraW, fillH: H });
 }
