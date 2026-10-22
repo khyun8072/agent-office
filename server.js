@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { PUBLIC_DIR, DATA_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
+import { HOME, PUBLIC_DIR, DATA_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
 import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
 import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists } from './lib/observer.js';
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
@@ -184,7 +184,31 @@ const SENT_LOG = path.join(DATA_DIR, 'sent.log');
 const KEY_MAP = { enter: null, esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 'ctrl-c': '\x03' };
 // Measured on a throwaway terminal: `terminals send --no-submit` pastes text, so ESC/Tab/arrows never act as keys
 // (ESC is stripped). Enter works as an empty submit; digits and Ctrl-C (running foreground process) pass through.
-const KEY_UNSUPPORTED = new Set(['esc', 'up', 'down', 'tab']);
+// Esc/arrows/Tab therefore go through the host-service's raw pty write (tRPC terminal.writeInput — the same service the CLI talks to;
+// measured on throwaway Claude Code + Codex terminals: a single ESC interrupts the turn, ESC[A recalls history).
+const RAW_KEYS = new Set(['esc', 'up', 'down', 'tab']);
+function hostManifest() {
+  try {
+    const dir = path.join(HOME, '.superset', 'host');
+    for (const d of fs.readdirSync(dir)) {
+      try {
+        const m = JSON.parse(fs.readFileSync(path.join(dir, d, 'manifest.json'), 'utf8'));
+        const u = new URL(m.endpoint);
+        if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && typeof m.authToken === 'string' && m.authToken) return { endpoint: u.origin, token: m.authToken };
+      } catch { /* next host dir */ }
+    }
+  } catch { /* none */ }
+  return null;
+}
+async function rawWrite(workspaceId, terminalId, data) {
+  const h = hostManifest();
+  if (!h) return { ok: false, error: 'Superset 호스트 연결 정보를 찾지 못했어요' };
+  try {
+    const r = await fetch(`${h.endpoint}/trpc/terminal.writeInput`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${h.token}` }, body: JSON.stringify({ json: { terminalId, workspaceId, data } }), signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return { ok: false, error: `호스트 응답 ${r.status}` };
+    return { ok: true };
+  } catch (e) { return { ok: false, error: clip(String(e.message || e), 200) }; }
+}
 
 function run(args, timeout) {
   return new Promise((resolve) => {
@@ -287,9 +311,19 @@ async function handleKey(req, res, q) {
   if (!Object.hasOwn(KEY_MAP, key)) return sendJson(res, 400, { ok: false, error: '지원하지 않는 키' });
   const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
-  if (KEY_UNSUPPORTED.has(key)) return sendJson(res, 422, { ok: false, error: '이 키는 terminals send 로 전달되지 않아요 (붙여넣기로 처리됨)' });
+  if (RAW_KEYS.has(key)) { const r = await rawWrite(t.emp.workspaceId, t.emp.id, KEY_MAP[key]); logSent(t.emp, 0, r.ok, 'key-' + key); return sendJson(res, 200, r); }
   if (key === 'enter') return deliver(res, t.emp, '', true); // empty submit = Enter
   await deliver(res, t.emp, KEY_MAP[key], false);
+}
+// Interrupt = a single ESC on the pty (Claude Code and Codex both treat it as "stop the current turn"). Target comes from the snapshot only.
+async function handleInterrupt(req, res, q) {
+  const body = await readBody(req, 4 * 1024);
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  if (t.emp.state !== 'working' && t.emp.state !== 'approval') return sendJson(res, 409, { ok: false, error: '지금 작업 중이 아니에요' });
+  const r = await rawWrite(t.emp.workspaceId, t.emp.id, '\x1b');
+  logSent(t.emp, 0, r.ok, 'interrupt');
+  sendJson(res, 200, r);
 }
 async function handleChat(res, q) {
   const id = q.get('id') || '';
@@ -313,6 +347,16 @@ async function handleOpenPane(res, body) {
   const r = await run(['browser', 'open', '--workspace', ws, '--url', PANE_URL, '--target', 'new-tab', '--json'], 15000);
   sendJson(res, 200, r);
 }
+// statusline / footer context readings: Claude statusline `ctx [███░░] 31%`, Codex footer `Context 34% used` or `NN% context left`
+function screenContext(lines) {
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 12); i--) {
+    const l = lines[i]; let m;
+    if ((m = /Context\s+(\d{1,3})%\s+used/i.exec(l))) return { pct: Math.min(100, Number(m[1])), source: 'screen', estimated: false };
+    if ((m = /(\d{1,3})%\s+context\s+left/i.exec(l))) return { pct: Math.max(0, 100 - Number(m[1])), source: 'screen', estimated: false };
+    if ((m = /\bctx\b[^%\n]{0,40}?(\d{1,3})\s*%/i.exec(l))) return { pct: Math.min(100, Number(m[1])), source: 'screen', estimated: false };
+  }
+  return null;
+}
 async function handleScreen(res, q) {
   const id = q.get('id') || '';
   const t = resolveTarget(id, q.get('demo') === '1');
@@ -320,7 +364,7 @@ async function handleScreen(res, q) {
   const r = await run(['terminals', 'read', '--local', '--workspace', t.emp.workspaceId, '--terminal', t.emp.id, '--json'], 10000);
   if (!r.ok) return sendJson(res, 200, r);
   const lines = String(r.result?.text ?? '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.length);
-  sendJson(res, 200, { ok: true, lines: lines.slice(-60), at: Date.now() });
+  sendJson(res, 200, { ok: true, lines: lines.slice(-60), at: Date.now(), context: screenContext(lines) });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -341,6 +385,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
       if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);
       if (req.method === 'POST' && p === '/api/create') return await handleCreate(req, res, q);
+      if (req.method === 'POST' && p === '/api/interrupt') return await handleInterrupt(req, res, q);
       if (req.method === 'POST' && p === '/api/key') return await handleKey(req, res, q);
       if (req.method === 'POST' && p === '/api/open') return handleOpen(res, await readBody(req));
       return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });

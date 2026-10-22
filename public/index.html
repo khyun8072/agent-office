@@ -83,7 +83,7 @@
     <div id="cmdbar" class="cmdbar" role="region" aria-label="세션에 보내기">
       <div id="cmdMenu" class="cmdmenu" hidden><input type="search" id="cmdSearch" placeholder="세션 이름·워크스페이스 검색" autocomplete="off" aria-label="받는 세션 검색"><div id="cmdList" role="listbox"></div></div>
       <button type="button" id="cmdPick" class="cmdpick" aria-haspopup="listbox" title="받는 세션 고르기 (⌘K)">받는 세션 ▾</button>
-      <div class="cmdwrap"><textarea id="cmdText" rows="1" maxlength="8000" aria-label="일 시키기" placeholder="일 시키기 — @이름 또는 ⌘K 로 받는 세션을 고르면 상세에서 이어져요"></textarea><div id="atMenu" class="cmdmenu at" role="listbox" hidden></div></div>
+      <div class="cmdwrap"><textarea id="cmdText" rows="1" maxlength="8000" aria-label="일 시키기" placeholder="일 시키기 — @이름 또는 ⌘K 로 받는 세션 고르기 · Enter 보내기 · Shift+Enter 줄바꿈"></textarea><div id="atMenu" class="cmdmenu at" role="listbox" hidden></div></div>
       <button type="button" id="cmdSend" class="btn">보내기</button><span id="cmdErr" class="errtxt" role="alert"></span>
     </div>
   </div>
@@ -112,7 +112,7 @@
       <label class="agopt"><input type="radio" name="newAgent" value="claude" checked><span class="agspr claude" aria-hidden="true"></span>Claude</label>
       <label class="agopt"><input type="radio" name="newAgent" value="codex"><span class="agspr codex" aria-hidden="true"></span>Codex</label>
     </fieldset>
-    <label class="fld"><span>지시문 <small id="newCount">0 / 8000</small></span><textarea id="newPrompt" rows="9" maxlength="8000" required placeholder="새 세션이 처음 받을 지시를 적으세요 — ⌘Enter(Ctrl+Enter)로 만들기"></textarea></label>
+    <label class="fld"><span>지시문 <small id="newCount">0 / 8000</small></span><textarea id="newPrompt" rows="9" maxlength="8000" required placeholder="새 세션이 처음 받을 지시를 적으세요 — Enter 만들기 · Shift+Enter 줄바꿈"></textarea></label>
     <p class="mnote">세션 제목은 지시를 보고 에이전트가 자동으로 지어요</p>
     <p class="willdo" id="newWill"></p>
     <p class="errtxt" id="newErr" role="alert"></p>
