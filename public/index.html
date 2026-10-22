@@ -44,6 +44,9 @@
     <header class="top">
       <nav class="crumb" aria-label="현재 위치"><span>agentoffice</span><i>/</i><span id="crumbView">오피스</span><i>/</i><b id="crumbFloor">전체 오피스</b></nav>
       <div class="chips">
+        <button type="button" class="chip newjob" id="newBtn" title="새 세션을 만들어 일을 시켜요">+ 새 일 시키기</button>
+        <button type="button" class="chip notify" id="notifyBtn" aria-describedby="notifyHint">🔔 알림 켜기</button>
+        <label class="chip beep" id="beepWrap" hidden><input type="checkbox" id="beepToggle"> 결재 소리</label>
         <button type="button" class="chip help" id="helpBtn" aria-label="사용법" title="사용법">?</button>
         <span class="chip on-device" title="모든 데이터는 이 기기 안에서만 처리돼요">ON YOUR DEVICE</span>
         <span class="chip calls" id="callsChip" title="관측을 위해 모델을 호출한 횟수">관측 모델 호출 0회</span>
@@ -55,6 +58,7 @@
       </div>
     </header>
     <div id="banner" class="banner demo" hidden role="status"><b>체험 모드 — 가상 데이터</b><span>실제 기록·등록 정보와 완전히 분리돼 있어요.</span><button type="button" id="backReal">실제 오피스로 돌아가기</button></div>
+    <div id="notifyHint" class="banner hint" hidden role="status"></div>
     <div id="errbar" class="banner err" hidden role="alert"></div>
 
     <main id="main">
@@ -77,11 +81,10 @@
       <section id="viewReports" aria-label="완료 보고함" hidden></section>
     </main>
     <div id="cmdbar" class="cmdbar" role="region" aria-label="세션에 보내기">
-      <div class="cmdtop"><button type="button" id="cmdPick" class="cmdpick" aria-haspopup="listbox">받는 세션 ▾</button><span id="cmdInfo" class="cmdinfo"></span><kbd>⌘K</kbd></div>
       <div id="cmdMenu" class="cmdmenu" hidden><input type="search" id="cmdSearch" placeholder="세션 이름·워크스페이스 검색" autocomplete="off" aria-label="받는 세션 검색"><div id="cmdList" role="listbox"></div></div>
-      <div class="cmdrow"><div class="cmdwrap"><textarea id="cmdText" rows="2" maxlength="8000" aria-labelledby="cmdHead" placeholder="일 시키기 — ⌘Enter(Ctrl+Enter)로 보내기, Enter 는 줄바꿈, @이름 으로 세션 지정"></textarea><div id="atMenu" class="cmdmenu at" role="listbox" hidden></div></div>
-      <div class="cmdside"><button type="button" id="cmdSend" class="btn">보내기</button><button type="button" id="cmdClearSend" class="btn ghost small" title="먼저 /clear 로 대화 문맥을 비운 뒤 보내요">/clear 후 보내기</button><label><input type="checkbox" id="cmdNoSub"> Enter 없이 입력만</label></div></div>
-      <div class="cmdfoot"><span id="cmdHead"></span><span id="cmdErr" class="errtxt" role="alert"></span></div>
+      <button type="button" id="cmdPick" class="cmdpick" aria-haspopup="listbox" title="받는 세션 고르기 (⌘K)">받는 세션 ▾</button>
+      <div class="cmdwrap"><textarea id="cmdText" rows="1" maxlength="8000" aria-label="일 시키기" placeholder="일 시키기 — @이름 또는 ⌘K 로 받는 세션을 고르면 상세에서 이어져요"></textarea><div id="atMenu" class="cmdmenu at" role="listbox" hidden></div></div>
+      <button type="button" id="cmdSend" class="btn">보내기</button><span id="cmdErr" class="errtxt" role="alert"></span>
     </div>
   </div>
 </div>
@@ -93,6 +96,28 @@
     <div id="waitList" class="waitlist"></div>
     <p class="mnote" id="waitNote">필터·검색과 관계없이 모든 층의 대기를 보여줘요. 결재는 「상세 열기」에서 답할 수 있어요.</p>
   </div>
+</div>
+<div id="chatModal" class="modal" hidden>
+  <div class="modalbox bigchat" role="dialog" aria-modal="true" aria-labelledby="bigTitle">
+    <div class="mhead"><h2 id="bigTitle">대화</h2><button type="button" id="bigClose" aria-label="닫기">✕</button></div>
+    <div class="chatwrap"><div class="chat" id="bigChat" aria-live="polite"></div><button type="button" class="newpill" id="bigPill" hidden>새 메시지 ↓</button></div>
+    <div id="bigComp"></div>
+  </div>
+</div>
+<div id="newDlg" class="modal" hidden>
+  <form class="modalbox newbox" id="newForm" novalidate role="dialog" aria-modal="true" aria-labelledby="newTitle" autocomplete="off">
+    <div class="mhead"><h2 id="newTitle">새 일 시키기</h2><button type="button" id="newClose" aria-label="닫기">✕</button></div>
+    <label class="fld"><span>부서 (워크스페이스)</span><select id="newWs" required></select></label>
+    <fieldset class="fld agents"><legend>에이전트</legend>
+      <label class="agopt"><input type="radio" name="newAgent" value="claude" checked><span class="agspr claude" aria-hidden="true"></span>Claude</label>
+      <label class="agopt"><input type="radio" name="newAgent" value="codex"><span class="agspr codex" aria-hidden="true"></span>Codex</label>
+    </fieldset>
+    <label class="fld"><span>지시문 <small id="newCount">0 / 8000</small></span><textarea id="newPrompt" rows="9" maxlength="8000" required placeholder="새 세션이 처음 받을 지시를 적으세요 — ⌘Enter(Ctrl+Enter)로 만들기"></textarea></label>
+    <p class="mnote">세션 제목은 지시를 보고 에이전트가 자동으로 지어요</p>
+    <p class="willdo" id="newWill"></p>
+    <p class="errtxt" id="newErr" role="alert"></p>
+    <div class="cfbtns"><button type="button" class="btn ghost" id="newCancel">취소</button><button type="submit" class="btn" id="newSubmit">만들기</button></div>
+  </form>
 </div>
 <div id="guide" class="modal" hidden>
   <div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="guideTitle">

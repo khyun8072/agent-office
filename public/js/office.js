@@ -31,8 +31,8 @@ function spriteStyle(pose, id) {
   return `--row:${row};--n:${n};--dur:${(n * 0.16).toFixed(2)}s;animation-delay:-${hash(id) % 900}ms`;
 }
 
-export function createOffice(root, { onSelect, onWaiting, onGuide }) {
-  root.innerHTML = '<div class="wall"></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
+export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoard, onNewIn, onCtx }) {
+  root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo w" data-bo="working" title="작업 중인 직원 강조"><span>작업 중</span><b id="bdWork">0</b></button><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기"><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo d" data-bo="done" title="완료 보고함 열기"><span>완료(24h)</span><b id="bdDone">0</b></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
   const wall = root.querySelector('.wall'), world = root.querySelector('.world'), scaler = root.querySelector('.scaler'), hud = root.querySelector('.hud');
   root.style.setProperty('--plank', url(plankTile())); root.style.setProperty('--wallt', url(wallTile()));
   let model = null, selectedId = null, lastSig = '', hoverEl = null, focusEl = null, bubble = null;
@@ -42,13 +42,13 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
   const art = (a, cls) => `<span class="px ${cls}" style="width:${a.w * U3}px;height:${a.h * U3}px;background-image:${url(a)}"></span>`;
   wall.innerHTML = `<div class="wallrow">
     ${art(A.door, 'door')}
-    <div class="board" role="group" aria-label="오늘 현황판"><h3>TODAY</h3><div class="bcols">
-      <div class="bc w"><span>작업 중</span><b id="bdWork">0</b></div><div class="bc a"><span>결재 대기</span><b id="bdAppr">0</b></div><div class="bc d"><span>완료(24h)</span><b id="bdDone">0</b></div></div></div>
+    <div class="board" aria-hidden="true"></div>
     ${art(A.win, 'win w1')}${art(A.win, 'win w2')}${art(A.win, 'win w3')}
     <div class="clockbox"><canvas id="clockCv" width="18" height="18" style="width:${18 * U3}px;height:${18 * U3}px" aria-hidden="true"></canvas><b id="clockTx" class="led" aria-label="현재 시각">--:--</b></div>
     ${art(A.shelf, 'shelf')}${art(A.cooler, 'cooler')}${art(A.plant, 'wplant')}
   </div><div class="baseboard"></div>`;
-  const wallrow = wall.querySelector('.wallrow');
+  const wallrow = wall.querySelector('.wallrow'), spacer = wall.querySelector('.board'), ov = root.querySelector('.boardov');
+  const BOARD_W = 252, BOARD_H = 52;
   const cv = wall.querySelector('#clockCv'), clockTx = wall.querySelector('#clockTx');
   const tick = () => { const d = new Date(); drawClock(cv, d); clockTx.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   tick(); setInterval(tick, 10000);
@@ -81,7 +81,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
   function zoneHtml(zn, z) {
     let h = `<section class="zone" data-pal="${zn.pal % 6}" style="left:${zn.x}px;top:${zn.y}px;width:${zn.w}px;height:${zn.h}px;--carpet:${url(carpetTile(zn.pal))}" aria-label="${esc(`${zn.title} 부서, ${zn.count}명`)}">
       <div class="carpet"></div>
-      <div class="sign" title="${esc(`${zn.title}${zn.branch ? ' · ' + zn.branch : ''}`)}"><b>${esc(zn.title)}</b>${zn.custom ? '<em class="ed" title="직접 지은 이름">✎</em>' : ''}${zn.branch ? `${zn.w >= 240 ? `<code>${esc(zn.branch)}</code>` : ''}` : ''}<i>${zn.count}</i></div>`;
+      <div class="sign${zn.w < 150 ? ' tight' : ''}" title="${esc(`${zn.title}${zn.branch ? ' · ' + zn.branch : ''}`)}"><b>${esc(zn.title)}</b>${zn.custom ? '<em class="ed" title="직접 지은 이름">✎</em>' : ''}${zn.branch ? `${zn.w >= 240 ? `<code>${esc(zn.branch)}</code>` : ''}` : ''}<i>${zn.count}</i><span class="zadd">${['claude', 'codex'].map((a) => `<button type="button" data-newws="${esc(zn.id)}" data-newagent="${a}" data-model="${a}" title="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션 만들기" aria-label="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션"><span class="pl">+</span><span class="lg"> ${a === 'claude' ? 'Claude' : 'Codex'}</span></button>`).join('')}</span></div>`;
     if (zn.plan.empty) h += '<p class="zempty">출근자 없음</p>';
     for (const c of zn.plan.cells) h += cellHtml({ ...c, y: c.y + SIGN_H + ZPADT }, zn, z);
     return h + '</section>';
@@ -132,11 +132,15 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
     const W = Math.floor(root.clientWidth), rootH = Math.floor(root.clientHeight);
     updateBoard(m.stats);
     if (W < 40 || rootH < 80) return;
-    const wallH = Math.round(Math.min(104, Math.max(52, rootH * 0.1)));
+    const wallH = Math.round(Math.min(104, Math.max(72, rootH * 0.1)));
     const sig = JSON.stringify([m, selId, W, rootH, Math.floor(Date.now() / 30000)]);
     if (sig === lastSig) return; lastSig = sig;
-    wall.style.height = wallH + 'px'; wallrow.style.zoom = (wallH / 156).toFixed(3);
+    const zoom = wallH / 156;
+    wall.style.height = wallH + 'px'; wallrow.style.zoom = zoom.toFixed(3);
     wall.classList.toggle('narrow', W < 700 * 1); wall.classList.toggle('mid', W >= 700 && W < 1000);
+    // the scoreboard is a real-size HTML overlay (labels >= 12px, numbers >= 22px at any scale); the zoomed wall keeps an invisible slot for it
+    spacer.style.width = (BOARD_W / zoom).toFixed(1) + 'px';
+    { const rr = root.getBoundingClientRect(), sr = spacer.getBoundingClientRect(); ov.style.left = Math.max(4, Math.min(Math.round(sr.left - rr.left), W - BOARD_W - 4)) + 'px'; ov.style.top = Math.max(2, Math.round((wallH - 12 - BOARD_H) / 2)) + 'px'; }
     renderHud(m.stats);
     const keep = document.activeElement?.closest?.('.emp[data-id]')?.dataset.id || null;
     const H = Math.floor(world.clientHeight);
@@ -154,9 +158,14 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
     scaler.style.width = L.W + 'px'; scaler.style.height = L.height + 'px'; scaler.style.transform = s < 1 ? `translate(${Math.round((W - L.W * s) / 2)}px,${Math.round((H - L.height * s) / 2)}px) scale(${s})` : '';
     scaler.innerHTML = h; bubble = scaler.querySelector('.bubble');
     if (keep) scaler.querySelector(`.emp[data-id="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
-    refreshBubble();
+    refreshBubble(); applyHl();
   }
-  const board = { w: wall.querySelector('#bdWork'), a: wall.querySelector('#bdAppr'), d: wall.querySelector('#bdDone') };
+  const board = { w: ov.querySelector('#bdWork'), a: ov.querySelector('#bdAppr'), d: ov.querySelector('#bdDone') };
+  ov.addEventListener('click', (e) => { const b = e.target.closest('[data-bo]'); if (!b) return; if (b.dataset.bo === 'working') highlightWorking(); else onBoard?.(b.dataset.bo); });
+  // 작업 중 count: pulse the working employees (and dim the rest) for a few seconds; click again to clear
+  let hlOn = false, hlT = 0;
+  function applyHl() { for (const n of scaler.querySelectorAll('.emp[data-id]')) { const w = n.dataset.state === 'working'; n.classList.toggle('hl', hlOn && w); n.classList.toggle('dimmed', hlOn && !w); } }
+  function highlightWorking() { hlOn = !hlOn; clearTimeout(hlT); if (hlOn) hlT = setTimeout(() => { hlOn = false; applyHl(); }, 6000); applyHl(); }
   function updateBoard(s) { board.w.textContent = s.working; board.a.textContent = s.approval; board.d.textContent = s.done24; }
   let hudHtml = '';
   function renderHud(s) {
@@ -164,11 +173,11 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
       <span class="hi" title="서브에이전트(인턴)"><i class="ic i"></i>인턴 <b>${s.interns}</b></span>
       <span class="hi" title="작업 중인 직원"><i class="ic w"></i>작업 중 <b>${s.working}</b></span>
       <button type="button" class="hi wait${s.approval ? ' has' : ''}" id="hudWait" aria-haspopup="dialog" aria-label="결재 대기 ${s.approval}건, 목록 열기">결재 대기 <b>${s.approval}</b></button>
-      ${s.demo ? '<span class="hi demo">DEMO</span>' : ''}<span class="sp"></span>
+      ${s.demo ? '<span class="hi demo">DEMO</span>' : '<button type="button" class="hi newjob" id="hudNew" title="새 세션을 만들어 일을 시켜요">+ 새 일 시키기</button>'}<span class="sp"></span>
       <button type="button" class="hi help" id="hudHelp" aria-label="사용법" title="사용법">?</button>`;
     if (html !== hudHtml) { hudHtml = html; hud.innerHTML = html; }
   }
-  hud.addEventListener('click', (e) => { if (e.target.closest('#hudWait')) onWaiting(); else if (e.target.closest('#hudHelp')) onGuide(); });
+  hud.addEventListener('click', (e) => { if (e.target.closest('#hudWait')) onWaiting(); else if (e.target.closest('#hudHelp')) onGuide(); else if (e.target.closest('#hudNew')) onNew?.(); });
 
   // ---------- hover bubble (full text of anything truncated) ----------
   function bubbleFor(el) {
@@ -209,7 +218,11 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
   root.addEventListener('pointerout', (e) => { const el = pick(e.target); if (el && el === hoverEl && !el.contains(e.relatedTarget)) { hoverEl = null; if (focusEl && scaler.contains(focusEl)) showBubble(focusEl); else hideBubble(); } });
   root.addEventListener('focusin', (e) => { const el = pick(e.target); if (el) { focusEl = el; showBubble(el); } });
   root.addEventListener('focusout', (e) => { if (pick(e.target) === focusEl) { focusEl = null; if (!hoverEl) hideBubble(); } });
-  root.addEventListener('click', (e) => { const el = e.target.closest('.emp[data-id], .lrow[data-id]'); if (el) onSelect(el.dataset.id); });
+  root.addEventListener('click', (e) => {
+    const add = e.target.closest('.zadd button[data-newws]'); if (add) { onNewIn?.(add.dataset.newws, add.dataset.newagent); return; }
+    const el = e.target.closest('.emp[data-id], .lrow[data-id]'); if (el) onSelect(el.dataset.id);
+  });
+  root.addEventListener('contextmenu', (e) => { const el = e.target.closest('.emp[data-id]'); if (el && onCtx) { e.preventDefault(); onCtx(el.dataset.id, e.clientX, e.clientY); } });
 
   // ---------- keyboard: arrows move between desks by on-screen position ----------
   root.addEventListener('keydown', (e) => {
