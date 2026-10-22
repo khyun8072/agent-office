@@ -1,4 +1,6 @@
-# Agent Office
+# 야근없는회사 (Agent Office)
+
+(제품 이름은 「야근없는회사」, 폴더·저장소·패키지 이름은 그대로 `agent-office`.)
 
 Superset에서 돌고 있는 Claude Code·Codex 세션을 픽셀 직원으로 보여주는 로컬 웹앱. 의존성 없음(Node 26 내장 모듈만).
 
@@ -56,7 +58,7 @@ npm start              # 또는 node server.js
 
 ## 중단 · 문맥 사용량
 
-- **■ 중단** (작업 중인 직원의 입력창 옆 + 상세 헤더) — `POST /api/interrupt {employeeId}` → Superset 호스트 서비스의 `terminal.writeInput`(raw pty 쓰기, CLI 가 쓰는 같은 서비스. `~/.superset/host/*/manifest.json` 의 127.0.0.1 endpoint·토큰을 읽기만 함)으로 ESC 한 글자. throwaway 터미널 실측: Claude Code 「Interrupted · What should Claude do instead?」, Codex 「■ Conversation interrupted」. 대상은 스냅샷에서만 찾고 체험·퇴근·작업 중 아님은 거부, `sent.log` 에 `action=interrupt`. 진행 중인 도구가 있을 때만 확인창. 같은 경로로 화면 탭의 Esc/↑/↓ 키 버튼도 동작(`action=key-esc` 등).
+- **■ 중단** (작업 중인 직원의 입력창 옆 + 상세 헤더) — `POST /api/interrupt {employeeId}` → Superset 호스트 서비스의 `terminal.writeInput`(raw pty 쓰기, CLI 가 쓰는 같은 서비스. `~/.superset/host/*/manifest.json` 의 127.0.0.1 endpoint·토큰을 읽기만 함)으로 ESC 한 글자. throwaway 터미널 실측: Claude Code 「Interrupted · What should Claude do instead?」, Codex 「■ Conversation interrupted」. 대상은 스냅샷에서만 찾고 체험·퇴근·작업 중 아님은 거부, `sent.log` 에 `action=interrupt`. 진행 중인 도구가 있을 때만 확인창. 입력창에서 Esc 만 눌러도 같은 중단(작업 중일 때만, 확인창 없음 · ↑ 이력 보는 중이면 첫 Esc 는 글 복원). 같은 경로로 화면 탭의 Esc/↑/↓ 키 버튼도 동작(`action=key-esc` 등).
 - **문맥 게이지** — `employee.context = {usedTokens, windowTokens, pct, source, estimated, at}`. Codex: rollout `token_count` 의 `last_token_usage.total_tokens - reasoning_output_tokens` 와 `model_context_window`, Codex 와 같은 공식(12k 기준선)으로 %. Claude: 마지막 assistant `message.usage` 의 input+cache_read+cache_creation+output, 창 크기는 추정(기본 200k, 사용량이 200k 를 넘은 적이 있거나 모델/설정에 `[1m]` 이면 1M, `estimated:true`), `/clear`·compact 경계에서 초기화. 화면(`/api/screen` 응답 `context`)에서 `ctx … NN%` / `Context NN% used` 를 읽으면 그 값을 우선. 상세 헤더에 `ctx ▮▮▯▯▯ 31%`(60% 미만 초록·60~80 호박·80↑ 빨강, 툴팁에 토큰), 책상 이름표 밑 3칸 막대(60%↑만), 80%↑ 이면 입력창에 「문맥이 거의 찼어요」.
 
 ## 새 일 시키기 · 알림
@@ -84,3 +86,6 @@ npm start              # 또는 node server.js
 ## 캐릭터 교체
 
 `public/sprites/claude.png`, `codex.png` 를 Codex 펫 시트 규격(칸 192×208, 8열 × 9행: idle · run-right · run-left · waving · jumping · failed · waiting · running · review)의 PNG 로 덮어쓰면 바로 바뀜. 지금 파일은 `tools/make-placeholder-sprites.js` 로 만든 임시 그림.
+
+- **책상 배지** — 상태별 하나: Needs you!(결재) > 확인 필요 > 작업 중(30분+ 무이벤트면 작업 중?, Esc 후 중단됨) > 완료!(안 본 최신 Stop 보고) > 대기. 완료! 는 상세 「대화」 탭을 보면 봤음 처리(메신저식), 보고함에서 「안 봄」으로 되돌리면 복귀. HUD 「작업 중 N」「완료 N」 클릭 = 해당 직원 순회.
+- **완료 보고함** — 줄마다 체크박스 + 「안 봄/봤음」 칩(클릭 토글), 고정 툴바(전체 선택·선택 항목 봤음/안 봄·모두 봤음·오늘 이전 모두 봤음·필터 N·직원별 묶기), 키보드 j/k·↑↓·x·e·Enter, 일괄 처리 뒤 「되돌리기」 토스트. 상태는 localStorage `ao.acks.v1`(직원별 묶기 선택은 `ao.rgroup.v1`).

@@ -16,15 +16,15 @@ const S = {
   seqs: new Map(), played: new Set(),
   detail: { id: null, key: '', recent: null, error: null, loading: false },
   editors: new Map(),
-  reportUI: new Map(), reportCache: new Map(), reportFilter: 'all',
-  screenCtx: new Map(), sending: new Set(), notify: { on: false, beep: false, hintOpen: false, base: false, seen: new Set(), last: new Map() }, newWait: null,
+  reportUI: new Map(), reportCache: new Map(), reportFilter: 'all', reportSel: new Set(), reportCollapsed: new Set(), reportGroup: false, reportFocus: null,
+  screenCtx: new Map(), sending: new Set(), interrupted: new Map(), notify: { on: false, beep: false, hintOpen: false, base: false, seen: new Set(), last: new Map() }, newWait: null,
 };
 const lsKey = (k) => (S.demo ? k + '.demo' : k);
 function lsGet(k) { try { return localStorage.getItem(lsKey(k)); } catch { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(lsKey(k), v); } catch { /* ignore */ } }
 function loadPrefs() {
   try { S.acks = JSON.parse(lsGet('ao.acks.v1') || '{}') || {}; } catch { S.acks = {}; }
-  S.acceptMode = lsGet('ao.accept.v1') === 'manual' ? 'manual' : 'auto';
+  S.acceptMode = lsGet('ao.accept.v1') === 'manual' ? 'manual' : 'auto'; S.reportGroup = lsGet('ao.rgroup.v1') === '1';
 }
 function saveAcks() {
   const cut = Date.now() - 3 * 864e5;
@@ -142,6 +142,8 @@ function deptIndex() { // employee id -> department
 }
 const deptCustom = (d) => d.nameSource === 'custom';
 let office;
+// the latest finished turn (Stop with a report in the 24h inbox) that the user has not marked 봤음
+const hasUnread = (e) => e.state !== 'offline' && e.lastEventType === 'Stop' && reportsList().some((r) => r.id === `${e.id}:${e.lastEventAt}`) && !isAcked(`${e.id}:${e.lastEventAt}`);
 function buildModel() {
   const idx = deptIndex(); const leads = new Set(depts().flatMap(leadIdsOf));
   const items = visibleEmployees().map((e) => {
@@ -149,7 +151,7 @@ function buildModel() {
     return {
       id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: MODEL_LABEL[e.model] || e.model, state: e.state, pose: ef.pose,
       badge: ef.badge, badgeKind: ef.badgeKind, activity: e.activity || null, activityLabel: e.activityLabel || '',
-      sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0,
+      sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0, lastEventType: e.lastEventType || '', interrupted: S.interrupted.get(e.id) === e.lastEventAt, unread: hasUnread(e),
       ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
     };
   });
@@ -186,7 +188,7 @@ function renderSidebar() {
   const n = { claude: 0, codex: 0 };
   for (const e of allEmployees()) if ((e.state !== 'offline' || S.recent) && n[e.model] != null) n[e.model]++;
   $('#nClaude').textContent = n.claude; $('#nCodex').textContent = n.codex;
-  const un = unackedCount(); const b = $('#unackBadge'); b.hidden = !un; b.textContent = un; b.setAttribute('aria-label', `미확인 ${un}건`);
+  const un = unackedCount(); const b = $('#unackBadge'); b.hidden = !un; b.textContent = un; b.setAttribute('aria-label', `안 본 보고 ${un}건`);
   const cnt = new Map(); for (const e of base) cnt.set(e.floorKey, (cnt.get(e.floorKey) || 0) + 1);
   const fl = S.data?.floors || [];
   const sig = [S.floor, base.length, fl.map((f) => [f.key, f.name, cnt.get(f.key) || 0])];
@@ -224,7 +226,7 @@ function renderBelow() {
     ['작업 중', vis.filter((e) => e.state === 'working').length, 'work', '코드를 고치고 있어요'],
     ['결재 대기', w.filter((x) => x.kind === 'approval').length, 'approval', '권한 승인이 필요해요'],
     ['응답 대기', w.filter((x) => x.kind === 'answer').length, 'answer', '답변을 기다려요'],
-    ['완료 보고', unackedCount(), 'report', '미확인 보고'],
+    ['완료 보고', unackedCount(), 'report', '안 본 보고'],
     ['확인 필요', vis.filter((e) => e.state === 'unknown' || e.stateSource === 'inferred').length, 'unknown', '상태가 불확실해요'],
   ];
   if (changed('summary', cards)) $('#summary').innerHTML = cards.map(([l, n, k, s]) => `<div class="card sum" data-k="${k}"><span>${esc(l)}</span><b>${n}</b><small>${esc(s)}</small></div>`).join('');
@@ -436,7 +438,7 @@ function buildPanel(e) {
   P.comps = { panel: wireComposer(q('comp'), () => P.empId) };
   q('screen').addEventListener('scroll', () => { if (q('screen').clientHeight) P.screenTop = q('screen').scrollTop; });
   el.addEventListener('click', (ev) => {
-    const t = ev.target.closest('[data-tab]'); if (t) { P.tab = t.dataset.tab; syncTabs(); if (P.tab === 'screen') fetchScreen(); return; }
+    const t = ev.target.closest('[data-tab]'); if (t) { P.tab = t.dataset.tab; P.readKey = null; syncTabs(); if (P.tab === 'screen') fetchScreen(); return; }
     if (ev.target.closest('[data-p=big]')) { openBig(); return; }
     if (chatAction(ev)) return;
     if (ev.target.closest('[data-p=refresh]')) { fetchScreen(); return; }
@@ -452,8 +454,16 @@ function syncTabs() {
   P.el.querySelectorAll('[data-tab]').forEach((b) => { b.setAttribute('aria-selected', b.dataset.tab === P.tab); b.classList.toggle('on', b.dataset.tab === P.tab); });
   P.q('chatwrap').hidden = P.tab !== 'chat'; P.q('comp').hidden = P.tab !== 'chat'; P.q('screenv').hidden = P.tab !== 'screen'; P.q('info').hidden = P.tab !== 'info';
   syncDisabled(); renderChat(false); renderScreen(true);
-  if (P.tab === 'chat') { restoreScroll(P.views.panel); P.comps.panel.grow(); }
+  if (P.tab === 'chat') { restoreScroll(P.views.panel); P.comps.panel.grow(); markReadIfViewing(); }
   if (P.tab === 'screen') P.q('screen').scrollTop = P.screenTop;
+}
+// messenger-style: looking at the 대화 tab of a finished employee marks the latest report 봤음 (the inbox can set it back to 안 봄)
+function markReadIfViewing() {
+  const P = S.panel; if (!P || P.demo || P.tab !== 'chat' || document.visibilityState !== 'visible') return;
+  const e = empById(P.empId); if (!e || !hasUnread(e) || P.readKey === `${e.id}:${e.lastEventAt}`) return;
+  P.readKey = `${e.id}:${e.lastEventAt}`; // once per report: marking it 안 봄 again in the inbox must stick while this panel stays open
+  S.acks[`${e.id}:${e.lastEventAt}`] = Date.now(); saveAcks();
+  setTimeout(() => { renderAll(true); renderChat(true, 'bottom'); }, 0);
 }
 function syncDisabled() {
   const P = S.panel; if (!P) return; const off = P.busy || P.demo;
@@ -467,7 +477,7 @@ function mountPanel(e, hadFocus, infoHtml) {
   const P = S.panel; const host = $('#sendHost'); if (!host) return;
   host.appendChild(P.el); P.q('info').innerHTML = infoHtml || ''; syncTabs(); renderApproval(P);
   for (const c of Object.values(P.comps)) { if (c.text !== document.activeElement) c.load(); c.render(); }
-  if (hadFocus && P.el.contains(hadFocus.el)) hadFocus.el.focus();
+  if (hadFocus && P.el.contains(hadFocus.el)) { hadFocus.el.focus(); if (hadFocus.s != null) try { hadFocus.el.setSelectionRange(hadFocus.s, hadFocus.e); } catch { /* not a text field */ } }
 }
 const empById = (id) => allEmployees().find((x) => x.id === id);
 // context usage: a reading parsed from the terminal footer (exact, only while the screen is being polled) beats the transcript estimate
@@ -496,7 +506,7 @@ function msgHtml(P, m, i, latest, extra = '') {
   const key = `${m.role}:${m.at || i}`;
   const collapsible = !latest && lines > COLLAPSE_LINES; const open = !collapsible || P.expanded.has(key);
   const more = collapsible ? `<button type="button" class="more" data-more="${esc(key)}">${open ? '접기' : `더 보기 (${lines}줄)`}</button>` : '';
-  if (m.role === 'user') return `<div class="msg me"><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${extra}</small></div>`;
+  if (m.role === 'user') return `<div class="msg me"><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
   return `<article class="msg ai"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
 }
 // mode: undefined = normal refresh, 'bottom' = user just sent (always jump to bottom), 'keep' = re-render in place (expand/collapse)
@@ -509,14 +519,14 @@ function renderChatView(P, v, force, mode) {
   const box = v.box; const id = P.empId; const e = empById(id);
   if (P.demo) { box.innerHTML = '<p class="muted pad">체험 모드에서는 실제 대화를 읽지 않아요.</p>'; return; }
   const msgs = (P.chat || []).slice();
-  // optimistic bubbles: drop the ones already visible in the transcript
+  // optimistic bubbles stay until the transcript has the same text within ±60s of the send (queued prompts show up late), or 2 minutes
   let pend = S.pending.get(id) || [];
-  pend = pend.filter((p) => !msgs.some((m) => m.role === 'user' && m.text.trim() === p.text.trim() && (m.at || 0) >= p.at - 10000));
+  pend = pend.filter((p) => Date.now() - p.at < 120000 && !msgs.some((m) => m.role === 'user' && m.text.trim() === p.text.trim() && Math.abs((m.at || 0) - p.at) <= 60000));
   if (pend.length) S.pending.set(id, pend); else S.pending.delete(id);
   const sentAt = S.awaiting.get(id);
   if (sentAt && (msgs.some((m) => m.role === 'assistant' && (m.at || 0) > sentAt) || (e && e.lastEventType === 'Stop' && e.lastEventAt > sentAt))) S.awaiting.delete(id);
   const working = S.awaiting.has(id) || e?.state === 'working';
-  const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded]]);
+  const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length, !!m.queued]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded]]);
   if (mode === 'bottom') v.stick = true;
   if (!force && sig === v.sig) return;
   const count = msgs.length + pend.length; const grew = v.sig !== '' && (count > v.count || sig !== v.sig);
@@ -525,7 +535,7 @@ function renderChatView(P, v, force, mode) {
   const stick = mode === 'keep' ? false : v.stick; const top = mode === 'keep' && live ? box.scrollTop : v.top;
   box.innerHTML = (P.chatErr ? `<p class="errtxt">대화를 읽지 못했어요: ${esc(P.chatErr)}</p>` : '') +
     (P.chat == null && !P.chatErr ? '<p class="muted pad">불러오는 중…</p>' : !msgs.length && !pend.length ? '<p class="muted pad">표시할 대화가 없어요.</p>' : '') +
-    msgs.map((m, i) => msgHtml(P, m, i, i === msgs.length - 1)).join('') + pend.map((p, i) => msgHtml(P, p, -1 - i, true, ' · 전송됨')).join('') +
+    msgs.map((m, i) => msgHtml(P, m, i, i === msgs.length - 1)).join('') + pend.map((p, i) => msgHtml(P, p, -1 - i, true, p.queued ? ' · 전송됨 · 대기열에 들어가요 — 지금 작업이 끝나면 읽어요' : ' · 전송됨')).join('') +
     (working ? '<div class="msg ai"><div class="bub typing" aria-label="작업 중">작업 중<span>.</span><span>.</span><span>.</span></div></div>' : '');
   if (!live) return; // hidden: restoreScroll() runs when it is shown again
   if (stick) { box.scrollTop = box.scrollHeight; v.stick = true; if (v.pill) v.pill.hidden = true; }
@@ -731,17 +741,18 @@ const compHtml = () => `<div class="comp"><textarea data-c="text" rows="1" maxle
   <div class="comprow"><label class="nosub"><input type="checkbox" data-c="nosub"> Enter 없이 입력만</label><span class="errtxt" data-c="err" role="alert"></span><span class="sp"></span><span class="ctxhint" data-c="hint" hidden>문맥이 거의 찼어요</span>
   <span class="mwrap"><button type="button" class="btn ghost small" data-c="hbtn" title="이전에 보낸 지시 10개">↑ 이전 지시</button><div class="compmenu histmenu" data-c="hmenu" role="menu" hidden></div></span>
   <span class="mwrap"><button type="button" class="btn ghost small" data-c="more" aria-haspopup="menu" aria-label="더 보기" title="더 보기">⋯</button><div class="compmenu" data-c="menu" role="menu" hidden><button type="button" role="menuitem" data-c="clear" title="먼저 /clear 로 대화 문맥을 비운 뒤 보내요">/clear 후 보내기…</button></div></span>
-  <button type="button" class="btn danger" data-c="stop" title="지금 하던 일을 멈춰요 (Esc 한 번)" hidden>■ 중단</button><button type="button" class="btn" data-c="send">보내기</button></div></div>`;
+  <button type="button" class="btn danger" data-c="stop" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요" hidden>■ 중단</button><button type="button" class="btn" data-c="send">보내기</button></div></div>`;
 function wireComposer(root, getId) {
   const f = (n) => root.querySelector(`[data-c=${n}]`);
   const c = { root, getId, hist: { idx: -1, draft: '' }, hbtn: f('hbtn'), hmenu: f('hmenu'), stop: f('stop'), text: f('text'), send: f('send'), nosub: f('nosub'), err: f('err'), menu: f('menu'), more: f('more'), clear: f('clear') };
   c.grow = () => { c.text.style.height = 'auto'; c.text.style.height = Math.min(c.text.scrollHeight + 2, 150) + 'px'; c.text.style.overflowY = c.text.scrollHeight > 150 ? 'auto' : 'hidden'; };
   c.load = () => { const v = S.drafts.get('bar:' + getId()) || ''; if (c.text.value !== v) c.text.value = v; c.grow(); };
   c.render = () => {
-    const id = getId(); const e = empById(id); const off = !e || S.demo || e.state === 'offline' || S.sending.has(id);
-    c.text.disabled = c.send.disabled = c.more.disabled = c.nosub.disabled = c.hbtn.disabled = off; c.stop.hidden = !(canStop(e));
+    const id = getId(); const e = empById(id); const dead = !e || S.demo || e.state === 'offline'; const off = dead || S.sending.has(id);
+    // the textarea stays enabled while sending: disabling a focused element blurs it and the user could not keep typing
+    c.text.disabled = dead; c.send.disabled = c.more.disabled = c.nosub.disabled = c.hbtn.disabled = off; c.stop.hidden = !(canStop(e));
     { const h = f('hint'); const cx = ctxOf(e); h.hidden = !(cx && cx.pct >= 80); }
-    c.text.placeholder = e?.state === 'offline' ? '퇴근한 세션에는 보낼 수 없어요' : '이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시';
+    c.text.placeholder = e?.state === 'offline' ? '퇴근한 세션에는 보낼 수 없어요' : `이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시${canStop(e) ? ' · Esc 중단' : ''}`;
   };
   c.text.addEventListener('input', () => {
     const id = getId(); S.drafts.set('bar:' + id, c.text.value); c.grow(); if (!c.histSet) c.hist.idx = -1;
@@ -749,6 +760,8 @@ function wireComposer(root, getId) {
   });
   c.text.addEventListener('keydown', (ev) => {
     if (histKey(ev, c.text, c.hist, () => histList(getId()))) return;
+    // plain Esc = interrupt (like the terminal), only while the target is working; otherwise it falls through to the usual rules
+    if (ev.key === 'Escape' && !ev.isComposing && ev.keyCode !== 229 && canStop(empById(getId()))) { ev.preventDefault(); ev.stopPropagation(); interruptSession(getId(), true); return; }
     if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) { ev.preventDefault(); composerSend(c, false); return; }
     if (isEnterSend(ev)) { ev.preventDefault(); if (c.text.value.trim()) composerSend(c, false); }
   });
@@ -767,11 +780,14 @@ function wireComposer(root, getId) {
   c.load(); c.render();
   return c;
 }
-async function interruptSession(id) {
-  const e = empById(id); if (!e || S.demo || e.state === 'offline') return;
-  if (e.activity?.tool && !(await askConfirm({ title: '중단', lines: [`<b>${esc(e.title || e.workspaceName)}</b>`, '진행 중인 작업을 멈출까요?'], ok: '중단', danger: true }))) return;
+const stopping = new Set();
+async function interruptSession(id, viaEsc) {
+  const e = empById(id); if (!e || S.demo || e.state === 'offline' || stopping.has(id)) return;
+  if (!viaEsc && e.activity?.tool && !(await askConfirm({ title: '중단', lines: [`<b>${esc(e.title || e.workspaceName)}</b>`, '진행 중인 작업을 멈출까요?'], ok: '중단', danger: true }))) return;
+  stopping.add(id);
   try { await post('/api/interrupt', { employeeId: id }); S.interrupted.set(id, e.lastEventAt); toast('중단 신호(Esc)를 보냈어요'); renderComposers(); renderDetail(true); }
   catch (err) { toast(`중단하지 못했어요: ${err.message} — Superset 터미널에서 Esc 를 눌러 주세요`); }
+  stopping.delete(id);
   setTimeout(() => { if (S.panel?.empId === id) { fetchChat(); fetchScreen(); } }, 900);
 }
 async function composerSend(c, clearFirst) {
@@ -784,10 +800,10 @@ async function composerSend(c, clearFirst) {
   const sentAt = Date.now();
   try {
     await post('/api/send', clearFirst ? { employeeId: id, text, clearFirst: true } : { employeeId: id, text, submit });
-    c.err.textContent = ''; S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
-    for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id) { o.text.value = ''; o.grow(); }
+    c.err.textContent = ''; if (S.drafts.get('bar:' + id) === text) S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
+    for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id && o.text.value === text) { o.text.value = ''; o.grow(); } // keep anything typed while the send was in flight
     if (submit) {
-      S.pending.set(id, [...(S.pending.get(id) || []), { role: 'user', text, at: sentAt }]); S.awaiting.set(id, sentAt);
+      S.pending.set(id, [...(S.pending.get(id) || []), { role: 'user', text, at: sentAt, queued: e.state === 'working' }]); S.awaiting.set(id, sentAt);
       S.panel?.empId === id && renderChat(true, 'bottom');
     } else toast('입력만 해 두었어요 (Enter 는 보내지 않음)');
     setTimeout(() => { if (S.panel?.empId === id) { fetchChat(); if (S.panel.tab === 'screen') fetchScreen(); } }, 800);
@@ -937,7 +953,7 @@ function notifyDiff(prev, next) {
 }
 function updateTabTitle() {
   const n = (S.data?.waiting || []).filter((w) => w.kind === 'approval').length + unackedCount();
-  document.title = (S.demo ? '[체험] ' : '') + (n > 0 ? `(${n}) ` : '') + 'agentoffice';
+  document.title = (S.demo ? '[체험] ' : '') + (n > 0 ? `(${n}) ` : '') + '야근없는회사';
 }
 
 // ================= 새 일 시키기 =================
@@ -1005,8 +1021,8 @@ function initNew() {
 function guideHtml() {
   const ws = depts().slice().sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const cmdText = '~/.superset/bin/superset browser open --workspace <워크스페이스ID> --url http://127.0.0.1:4777/ --target new-tab';
-  return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 각자 자기 부서(워크스페이스) 카펫의 책상에 앉아 있어요. 방을 옮기지 않고 자리에서 노트북을 열면 작업 중, 빨간 「Needs you!」 표지판이 뜨면 결재 대기예요.</p><p>책상 위 이름표는 지금 쓰는 도구(예: <code>Edit lib/org.js</code>), 아래 줄은 「제목 · typing / reading / running / thinking / delegating / waiting」이에요. 오른쪽 휴게실에는 24시간 안에 퇴근한 직원이 앉아요(「최근 기록 포함」을 켰을 때).</p><p>점선 화살표는 부서 간 지시(위 → 아래)이고 숫자는 마지막 지시 시각과 횟수예요. 책상 옆에 서 있는 작은 직원은 인턴(서브에이전트)이에요.</p></div>
-  <div class="gsec"><h3>일 시키기</h3><p>직원을 누르면 상세 아래쪽 입력창이 그 세션에 연결돼요. <b>Enter 보내기 · Shift+Enter 줄바꿈</b>(⌘/Ctrl+Enter 도 보내기, 한글 조합 중에는 보내지 않아요). ↑ 를 누르면 이전에 보낸 지시를 불러오고(보내지는 않아요), Esc 로 쓰던 글로 돌아와요.</p><p>작업 중이면 「■ 중단」 으로 Esc 를 한 번 보내 하던 일을 멈출 수 있어요(진행 중인 도구가 있으면 한 번 물어요).</p><p>지도에서 직원을 누르면 받는 세션이 자동으로 정해져요. ⌘K 로 세션을 검색하고, 입력 중 <code>@이름</code> 으로도 고를 수 있어요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
+  return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 각자 자기 부서(워크스페이스) 카펫의 책상에 앉아 있어요. 방을 옮기지 않고 자리에서 노트북을 열면 작업 중, 빨간 「Needs you!」 표지판이 뜨면 결재 대기예요.</p><p>책상 위 이름표는 지금 쓰는 도구(예: <code>Edit lib/org.js</code>), 아래 줄은 「제목 · typing / reading / running / thinking / delegating / waiting」이에요. 오른쪽 휴게실에는 24시간 안에 퇴근한 직원이 앉아요(「최근 기록 포함」을 켰을 때).</p><p>책상 위 배지: 빨간 <b>Needs you!</b>(결재) &gt; <b>확인 필요</b> &gt; 파란 <b>작업 중</b>(30분 넘게 조용하면 <b>작업 중?</b>, Esc 로 멈추면 <b>중단됨</b>) &gt; 초록 <b>완료!</b>(안 본 보고) &gt; 회색 <b>대기</b>. <b>완료!</b> 는 그 직원의 상세 「대화」 탭을 열어 보는 순간 봤음 처리돼 사라지고(메신저처럼), 「완료 보고」 화면에서 「안 봄」으로 되돌리면 다시 떠요. 아래 HUD 의 「작업 중 N」 「완료 N」 을 누르면 해당 직원으로 차례로 이동해요.</p><p>점선 화살표는 부서 간 지시(위 → 아래)이고 숫자는 마지막 지시 시각과 횟수예요. 책상 옆에 서 있는 작은 직원은 인턴(서브에이전트)이에요.</p></div>
+  <div class="gsec"><h3>일 시키기</h3><p>직원을 누르면 상세 아래쪽 입력창이 그 세션에 연결돼요. <b>Enter 보내기 · Shift+Enter 줄바꿈</b>(⌘/Ctrl+Enter 도 보내기, 한글 조합 중에는 보내지 않아요). ↑ 를 누르면 이전에 보낸 지시를 불러오고(보내지는 않아요), Esc 로 쓰던 글로 돌아와요.</p><p>작업 중인 세션의 입력창에서 <b>Esc</b> 만 눌러도 터미널처럼 바로 중단돼요(확인창 없음). ↑ 로 이전 지시를 보는 중이면 첫 Esc 는 쓰던 글로 돌아와요. 「■ 중단」 버튼은 진행 중인 도구가 있을 때만 한 번 물어요.</p><p>지도에서 직원을 누르면 받는 세션이 자동으로 정해져요. ⌘K 로 세션을 검색하고, 입력 중 <code>@이름</code> 으로도 고를 수 있어요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
   <div class="gsec"><h3>새 일 시키기</h3><p>아래 HUD 또는 위쪽의 「+ 새 일 시키기」를 누르면 새 세션을 만들 수 있어요. 부서(워크스페이스)와 에이전트(Claude / Codex)를 고르고 지시문을 적은 뒤 「만들기」(또는 Enter, 줄바꿈은 Shift+Enter)를 누르세요.</p><p>세션 제목은 지시를 보고 에이전트가 자동으로 지어요. 만들어지면 곧 사무실에 출근하고, 출근하면 자동으로 선택돼 상세가 열려요(최대 30초 기다려요).</p><p>지시문은 최대 8000자이고 기록에는 글자 수만 남아요. 체험 모드에서는 쓸 수 없어요.</p></div>
   <div class="gsec"><h3>알림</h3><p>위쪽 「🔔 알림 켜기」를 누르면 브라우저가 허용 여부를 물어요(누르기 전에는 묻지 않아요). 켜 두면 결재 요청 · 완료 · 확인 필요 때 알림이 떠요. 알림을 누르면 그 직원의 상세가 열려요.</p><p>같은 직원은 30초에 한 번만 알려요. 처음 연결된 순간의 상태는 알리지 않아요. 탭 제목의 <code>(N)</code> 은 결재 대기 + 미확인 보고 수이고 알림이 꺼져 있어도 표시돼요.</p><p>「결재 소리」를 켜면 결재 요청에만 짧은 소리가 나요. 차단돼 있으면 주소창 왼쪽 자물쇠 → 사이트 설정에서 「알림」을 허용으로 바꾸세요. Superset 안 브라우저 창은 알림을 지원하지 않을 수 있어 크롬에서 열어야 해요.</p></div>
   <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 대기 창)에 「선택지」가 나와요. 화면에서 읽은 내용을 보고 번호 버튼을 누르세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
@@ -1056,7 +1072,7 @@ function renderDetail(force) {
   <section class="closezone"><button type="button" class="btn danger small" id="closeSession" ${S.demo || e.state === 'offline' ? 'disabled' : ''} title="${S.demo ? '체험 모드에서는 닫을 수 없어요' : '이 터미널 세션 닫기'}">세션 닫기</button></section>`;
   box.innerHTML = `<div class="dresize" id="dresize" title="드래그해서 너비 조절" role="separator" aria-orientation="vertical"></div>
   <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}">${esc(MODEL_LABEL[e.model] || e.model)}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
-  <div class="dhbtns">${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 (Esc 한 번)">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc)">✕</button></div></header>
+  <div class="dhbtns">${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc, 입력창 밖에서)">✕</button></div></header>
   <section class="sendbox" id="sendHost"></section>
 `;
   mountPanel(e, hadFocus, info);
@@ -1098,25 +1114,63 @@ async function fetchReport(id) {
   } catch (err) { if (gen !== S.gen) return; S.reportCache.set(id, { status: 'err', error: err.message, hint: 'Superset에서 원래 터미널을 열어 확인하세요' }); }
   renderReports(true);
 }
+// 봤음/안 봄: S.acks[id] = time marked seen (absent = 안 봄). Every bulk action keeps the previous set for 「되돌리기」.
+function toastUndo(msg, undo) {
+  const t = $('#toast'); t.textContent = msg + ' '; const b = document.createElement('button'); b.type = 'button'; b.className = 'toastbtn'; b.textContent = '되돌리기';
+  b.addEventListener('click', () => { undo(); t.hidden = true; clearTimeout(toast._t); }); t.appendChild(b); t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, 9000);
+}
+function setSeen(ids, seen, label) {
+  const prev = { ...S.acks }; const now = Date.now(); let n = 0;
+  for (const id of ids) { if (seen && !S.acks[id]) { S.acks[id] = now; n++; } else if (!seen && S.acks[id]) { delete S.acks[id]; n++; } }
+  if (!n) return;
+  saveAcks(); renderAll(true);
+  if (label) toastUndo(`${label} (${n}개)`, () => { S.acks = prev; saveAcks(); renderAll(true); });
+}
+const reportsShown = () => { const f = S.reportFilter; return reportsList().filter((r) => f === 'all' || (f === 'unacked' ? !isAcked(r.id) : isAcked(r.id))); };
 function renderReports(force) {
   if (S.view !== 'reports') return;
   const list = reportsList();
   const un = list.filter((r) => !isAcked(r.id)).length;
-  const sig = [list, S.acks, S.reportFilter, S.acceptMode, [...S.reportUI], [...S.reportCache].map(([k, v]) => [k, v.status]), S.demo, Math.floor(Date.now() / 30000)];
+  const sig = [list, S.acks, S.reportFilter, S.acceptMode, [...S.reportUI], [...S.reportCache].map(([k, v]) => [k, v.status]), S.demo, Math.floor(Date.now() / 30000), [...S.reportSel], S.reportGroup, [...S.reportCollapsed], S.reportFocus];
   if (!force && !changed('reports', sig)) return;
   changed('reports', sig);
   const f = S.reportFilter;
-  const shown = list.filter((r) => f === 'all' || (f === 'unacked' ? !isAcked(r.id) : isAcked(r.id)));
+  const shown = reportsShown();
+  const ids = new Set(shown.map((r) => r.id)); for (const id of [...S.reportSel]) if (!ids.has(id)) S.reportSel.delete(id);
   const emps = new Map(allEmployees().map((e) => [e.id, e]));
   const box = $('#viewReports');
-  const keep = box.scrollTop;
-  box.innerHTML = `<div class="rhead"><div><h1>완료 보고함</h1><p class="muted">최근 24시간 동안 끝난 작업의 최종 답변이에요. 본문은 열 때만 읽어와요.</p></div>
+  const keep = window.scrollY; const keepBox = box.scrollTop;
+  const nSel = S.reportSel.size; const shownUn = shown.filter((r) => !isAcked(r.id)).length;
+  const today0 = new Date().setHours(0, 0, 0, 0); const beforeToday = shown.filter((r) => !isAcked(r.id) && r.at < today0).length;
+  let body;
+  if (!shown.length) body = `<p class="muted pad">${list.length ? '이 필터에 해당하는 보고가 없어요.' : '최근 24시간 동안 완료 보고가 없어요.'}</p>`;
+  else if (!S.reportGroup) body = shown.map((r) => reportItemHtml(r, emps.get(r.employeeId))).join('');
+  else {
+    const groups = new Map(); for (const r of shown) { if (!groups.has(r.employeeId)) groups.set(r.employeeId, []); groups.get(r.employeeId).push(r); }
+    body = [...groups].map(([eid, rs]) => {
+      const e = emps.get(eid); const gu = rs.filter((r) => !isAcked(r.id)).length; const col = S.reportCollapsed.has(eid);
+      return `<section class="rgroup"><header class="rghead"><button type="button" class="rgtoggle" data-rgc="${esc(eid)}" aria-expanded="${!col}"><span class="car">${col ? '▸' : '▾'}</span><span class="dot ${esc(rs[0].model)}"></span><b>${esc(e?.title || rs[0].title || '(제목 없음)')}</b><small>안 봄 ${gu} / ${rs.length}</small></button><button type="button" class="btn ghost small" data-rgall="${esc(eid)}" ${gu ? '' : 'disabled'}>이 직원 모두 봤음</button></header>${col ? '' : `<div class="rgbody">${rs.map((r) => reportItemHtml(r, e)).join('')}</div>`}</section>`;
+    }).join('');
+  }
+  box.innerHTML = `<div class="rhead"><div><h1>완료 보고함</h1><p class="muted">최근 24시간 동안 끝난 작업의 최종 답변이에요. 본문을 열어도 자동으로 「봤음」이 되지 않아요 — 줄의 「안 봄/봤음」 칩을 눌러 바꿔요.</p></div>
     <div class="accept" role="radiogroup" aria-label="보고 접수 방식"><label><input type="radio" name="accept" value="auto" ${S.acceptMode === 'auto' ? 'checked' : ''}> 자동 접수</label><label><input type="radio" name="accept" value="manual" ${S.acceptMode === 'manual' ? 'checked' : ''}> 수동 접수</label>
-    <small>${S.acceptMode === 'auto' ? '완료되면 자리에서 보고 동작을 한 번 하고 원래대로 돌아가요. (자동 접수 ≠ 확인 완료)' : '확인할 때까지 직원이 자리에서 클립보드를 들고 기다려요.'}</small></div></div>
-    <div class="rtools"><div class="seg" role="group" aria-label="보고 필터">${[['all', '전체', list.length], ['unacked', '미확인', un], ['acked', '확인 완료', list.length - un]].map(([k, l, n]) => `<button type="button" data-rf="${k}" aria-pressed="${f === k}">${l} <i>${n}</i></button>`).join('')}</div>
-    <button type="button" class="btn ghost" data-ra="all" ${un ? '' : 'disabled'}>전체 확인</button></div>
-    <div class="rlist">${shown.length ? shown.map((r) => reportItemHtml(r, emps.get(r.employeeId))).join('') : `<p class="muted pad">${list.length ? '이 필터에 해당하는 보고가 없어요.' : '최근 24시간 동안 완료 보고가 없어요.'}</p>`}</div>`;
-  box.scrollTop = keep;
+    <small>${S.acceptMode === 'auto' ? '완료되면 자리에서 보고 동작을 한 번 하고 원래대로 돌아가요. (자동 접수 ≠ 봤음)' : '봤음 처리할 때까지 직원이 자리에서 클립보드를 들고 기다려요.'}</small></div></div>
+    <div class="rbar" role="toolbar" aria-label="보고 일괄 처리">
+      <label class="rall"><input type="checkbox" data-rselall ${shown.length && nSel === shown.length ? 'checked' : ''} ${shown.length ? '' : 'disabled'}> 전체 선택${nSel ? ` <b>${nSel}</b>` : ''}</label>
+      <button type="button" class="btn small" data-rbulk="seen" ${nSel ? '' : 'disabled'}>선택 항목 봤음</button>
+      <button type="button" class="btn ghost small" data-rbulk="unseen" ${nSel ? '' : 'disabled'}>선택 항목 안 봄</button>
+      <button type="button" class="btn small" data-rbulk="all" ${shownUn ? '' : 'disabled'}>모두 봤음</button>
+      <button type="button" class="btn ghost small" data-rbulk="old" ${beforeToday ? '' : 'disabled'} title="오늘 0시 이전에 끝난 안 본 보고">오늘 이전 모두 봤음</button>
+      <span class="sp"></span>
+      <label class="rgrp"><input type="checkbox" data-rgroup ${S.reportGroup ? 'checked' : ''}> 직원별 묶기</label>
+      <div class="seg" role="group" aria-label="보고 필터">${[['all', '전체', list.length], ['unacked', '안 봄', un], ['acked', '봤음', list.length - un]].map(([k, l, n]) => `<button type="button" data-rf="${k}" aria-pressed="${f === k}">${l} <i>${n}</i></button>`).join('')}</div>
+      <small class="muted rkeys">j/k·↑↓ 이동 · x 선택 · e 봤음/안 봄 · Enter 열기</small>
+    </div>
+    <div class="rlist">${body}</div>`;
+  const sa = box.querySelector('[data-rselall]'); if (sa) sa.indeterminate = nSel > 0 && nSel < shown.length;
+  window.scrollTo(0, keep); box.scrollTop = keepBox;
+  const kf = S.reportFocus && box.querySelector(`.ritem[data-id="${CSS.escape(S.reportFocus)}"]`); if (kf) kf.classList.add('kf');
 }
 function reportItemHtml(r, e) {
   const ui = S.reportUI.get(r.id) || {}; const ack = isAcked(r.id);
@@ -1132,10 +1186,30 @@ function reportItemHtml(r, e) {
     }
   }
   const lk = e ? linkHtml('원래 채팅 열기', e.links?.superset || e.links?.codex) : '';
-  return `<article class="ritem ${ack ? 'acked' : ''}" data-id="${esc(r.id)}"><header><span class="dot ${esc(r.model)}"></span><h3>${esc(r.title || '(제목 없음)')}</h3>${ack ? '<span class="pill ok">확인 완료</span>' : '<span class="pill new">미확인</span>'}</header>
+  return `<article class="ritem ${ack ? 'acked' : 'unseen'}" data-id="${esc(r.id)}"><header><input type="checkbox" class="rsel" data-rsel="${esc(r.id)}" aria-label="이 보고 선택" ${S.reportSel.has(r.id) ? 'checked' : ''}><span class="dot ${esc(r.model)}"></span><h3>${esc(r.title || '(제목 없음)')}</h3>
+  <button type="button" class="rchip ${ack ? 'seen' : 'new'}" data-rtog="${esc(r.id)}" title="${ack ? '눌러서 안 봄으로 되돌리기' : '눌러서 봤음으로 표시'}">${ack ? '봤음' : '안 봄'}</button></header>
   <p class="meta">${esc(MODEL_LABEL[r.model] || r.model)} · ${esc(floorName(r.floorKey))} · ${fmtTime(r.at)} (${rel(r.at)})</p>
-  <div class="ract"><button type="button" class="btn ghost" data-ro="${esc(r.id)}" aria-expanded="${!!ui.open}">${ui.open ? '접기' : '본문 열기'}</button>${ack ? '' : `<button type="button" class="btn" data-rack="${esc(r.id)}">보고 확인</button>`}${lk}</div>
+  <div class="ract"><button type="button" class="btn ghost" data-ro="${esc(r.id)}" aria-expanded="${!!ui.open}">${ui.open ? '접기' : '본문 열기'}</button>${lk}</div>
   ${ui.open ? `<div class="rbody">${body}</div>` : ''}</article>`;
+}
+function reportsKey(ev) {
+  if (S.view !== 'reports' || ev.metaKey || ev.ctrlKey || ev.altKey || S.modalOpen || !$('#guide').hidden || !$('#chatModal').hidden || !$('#newDlg').hidden || $('#confirmDlg')) return;
+  const tag = document.activeElement?.tagName; if (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(tag) && !(tag === 'INPUT' && document.activeElement.type === 'checkbox' && ev.key !== ' ')) { if (tag !== 'INPUT') return; }
+  const k = ev.key; if (!['j', 'k', 'ArrowDown', 'ArrowUp', 'x', 'e', 'Enter'].includes(k)) return;
+  const rows = [...$('#viewReports').querySelectorAll('.ritem[data-id]')]; if (!rows.length) return;
+  let i = rows.findIndex((r) => r.dataset.id === S.reportFocus);
+  if (i < 0) i = S.reportFocusIdx != null ? Math.min(S.reportFocusIdx, rows.length - 1) : -1;
+  ev.preventDefault();
+  if (k === 'j' || k === 'ArrowDown' || k === 'k' || k === 'ArrowUp') i = k === 'j' || k === 'ArrowDown' ? Math.min(i + 1, rows.length - 1) : Math.max(i - 1, 0);
+  else if (i < 0) i = 0;
+  const id = rows[i].dataset.id; S.reportFocus = id; S.reportFocusIdx = i;
+  if (k === 'x') { if (S.reportSel.has(id)) S.reportSel.delete(id); else S.reportSel.add(id); }
+  else if (k === 'e') {
+    const wasSeen = isAcked(id); const nextRow = rows[i + 1] || rows[i - 1]; if (S.reportFilter !== 'all' && nextRow) { S.reportFocus = nextRow.dataset.id; S.reportFocusIdx = Math.min(i, rows.length - 2); }
+    return setSeen([id], !wasSeen, null);
+  } else if (k === 'Enter') { const ui = S.reportUI.get(id) || {}; ui.open = !ui.open; S.reportUI.set(id, ui); if (ui.open) fetchReport(id); }
+  renderReports(true);
+  $('#viewReports').querySelector('.ritem.kf')?.scrollIntoView({ block: 'nearest' });
 }
 
 // ================= view switching =================
@@ -1214,7 +1288,7 @@ function setDemo(on) {
 // ================= wiring =================
 function init() {
   loadPrefs(); loadNotifyPrefs(); initBar(); initGuide(); initNew(); renderNotify();
-  const onPick = (id) => (S.selectedId === id ? renderDetail(true) : openDetail(id));
+  const onPick = (id, o) => { if (S.selectedId === id) { if (o?.badge && S.panel) { S.panel.tab = 'chat'; S.panel.readKey = null; } renderDetail(true); } else openDetail(id); };
   office = createOffice($('#map'), { onSelect: onPick, onWaiting: openModal, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => openNew({ ws, agent }), onBoard: (k) => { if (k === 'approval') openModal(); else if (k === 'done') setView('reports'); }, onCtx: (id, x, y) => showCtx(id, x, y) });
   $('#map').appendChild($('#cmdbar'));
   const pickEmp = (id) => { if (!visibleEmployees().some((x) => x.id === id)) { toast('지금 필터에서 보이지 않는 직원이에요'); return; } openDetail(id); };
@@ -1256,12 +1330,24 @@ function init() {
   $('#viewReports').addEventListener('click', (e) => {
     const t = e.target;
     const rf = t.closest('[data-rf]'); if (rf) { S.reportFilter = rf.dataset.rf; return renderReports(true); }
-    if (t.closest('[data-ra]')) { const now = Date.now(); reportsList().forEach((r) => { S.acks[r.id] ||= now; }); saveAcks(); return renderAll(true); }
-    const ro = t.closest('[data-ro]'); if (ro) { const id = ro.dataset.ro; const ui = S.reportUI.get(id) || {}; ui.open = !ui.open; S.reportUI.set(id, ui); if (ui.open) fetchReport(id); return renderReports(true); }
-    const ak = t.closest('[data-rack]'); if (ak) { S.acks[ak.dataset.rack] = Date.now(); saveAcks(); return renderAll(true); }
+    const sel = t.closest('[data-rsel]'); if (sel) { const id = sel.dataset.rsel; if (sel.checked) S.reportSel.add(id); else S.reportSel.delete(id); S.reportFocus = id; return renderReports(true); }
+    if (t.closest('[data-rselall]')) { const all = reportsShown(); if (S.reportSel.size === all.length) S.reportSel.clear(); else all.forEach((r) => S.reportSel.add(r.id)); return renderReports(true); }
+    const tg = t.closest('[data-rtog]'); if (tg) { S.reportFocus = tg.dataset.rtog; return setSeen([tg.dataset.rtog], !isAcked(tg.dataset.rtog), null); }
+    const bk = t.closest('[data-rbulk]');
+    if (bk) {
+      const kind = bk.dataset.rbulk; const shown = reportsShown();
+      if (kind === 'seen' || kind === 'unseen') { const ids = [...S.reportSel]; S.reportSel.clear(); return setSeen(ids, kind === 'seen', kind === 'seen' ? '선택 항목을 봤음으로 표시' : '선택 항목을 안 봄으로 표시'); }
+      if (kind === 'old') { const t0 = new Date().setHours(0, 0, 0, 0); return setSeen(shown.filter((r) => r.at < t0).map((r) => r.id), true, '오늘 이전 보고를 봤음으로 표시'); }
+      const ids = shown.filter((r) => !isAcked(r.id)).map((r) => r.id);
+      return askConfirm({ title: '모두 봤음', lines: [`${ids.length}개를 모두 봤음으로 표시할까요?`], ok: '모두 봤음' }).then((ok) => { if (ok) setSeen(ids, true, '모두 봤음으로 표시'); });
+    }
+    const gc = t.closest('[data-rgc]'); if (gc) { const id = gc.dataset.rgc; if (S.reportCollapsed.has(id)) S.reportCollapsed.delete(id); else S.reportCollapsed.add(id); return renderReports(true); }
+    const ga = t.closest('[data-rgall]'); if (ga) { const id = ga.dataset.rgall; return setSeen(reportsShown().filter((r) => r.employeeId === id).map((r) => r.id), true, '이 직원 보고를 봤음으로 표시'); }
+    const ro = t.closest('[data-ro]'); if (ro) { const id = ro.dataset.ro; S.reportFocus = id; const ui = S.reportUI.get(id) || {}; ui.open = !ui.open; S.reportUI.set(id, ui); if (ui.open) fetchReport(id); return renderReports(true); }
     const rm = t.closest('[data-rm]'); if (rm) { const ui = S.reportUI.get(rm.dataset.id) || {}; ui.mode = rm.dataset.rm; S.reportUI.set(rm.dataset.id, ui); return renderReports(true); }
   });
-  $('#viewReports').addEventListener('change', (e) => { if (e.target.name === 'accept') { S.acceptMode = e.target.value; lsSet('ao.accept.v1', S.acceptMode); renderAll(true); } });
+  $('#viewReports').addEventListener('change', (e) => { if (e.target.matches('[data-rgroup]')) { S.reportGroup = e.target.checked; lsSet('ao.rgroup.v1', S.reportGroup ? '1' : '0'); return renderReports(true); } if (e.target.name === 'accept') { S.acceptMode = e.target.value; lsSet('ao.accept.v1', S.acceptMode); renderAll(true); } });
+  document.addEventListener('keydown', reportsKey);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!$('#chatModal').hidden) return closeBig();
