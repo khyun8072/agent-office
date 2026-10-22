@@ -56,8 +56,7 @@ Phase 1 only uses 개발실/회의실/대표실 from events; other rooms exist v
     "floorKey":"", "model":"claude|codex|unknown", "agentId":"claude",
     "title":"session title or workspace name", "state":"working|approval|reporting|idle|unknown|offline",
     "stateSource":"event|inferred", "lastEventType":"Start", "lastEventAt":0, "startedAt":0,
-    "room":"dev|meeting|ceo|library|server|search|lobby", "action":"laptop|memo|present|wave|think|joy|clipboard|explain",
-    "activity":"코드 수정 중 / 응답 대기 / ...", "reportSeq": "<id or null>",
+    "activityLabel":"작업 중 / 응답 대기 / ...", "activity":{"tool":"Edit","target":"lib/org.js","verb":"typing|reading|running|thinking|delegating|waiting","at":0}, "reportSeq": "<id or null>",
     "links": {"superset": "superset://... or null", "codex": "codex://threads/<uuid> or null"}
   }],
   "waiting": [{"id":"terminal_id:last_event_at", "employeeId":"", "kind":"approval|answer", "since":0, "title":"", "floorKey":""}],
