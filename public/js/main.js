@@ -8,8 +8,9 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const MODEL_LABEL = { claude: 'Claude', codex: 'Codex', unknown: '알 수 없음' };
 const S = {
   demo: new URLSearchParams(location.search).get('demo') === '1',
+  panel: null, drafts: new Map(), pending: new Map(), awaiting: new Map(), screens: new Map(), target: null,
   data: null, conn: 'connecting', connErr: null, gen: 0,
-  models: { claude: true, codex: true }, floor: null, recent: false, q: '',
+  models: { claude: true, codex: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
   selectedId: null, view: 'office', mapMode: 'activity',
   waitFilter: 'all', modalOpen: false,
   acceptMode: 'auto', acks: {},
@@ -211,6 +212,7 @@ function renderTop() {
   $('#crumbView').textContent = S.view === 'reports' ? '완료 보고' : '오피스';
   $('#crumbFloor').textContent = S.view === 'reports' ? '최근 24시간' : (S.floor ? floorName(S.floor) : '전체 오피스');
   $('#banner').hidden = !S.demo;
+
   const eb = $('#errbar'); const msgs = [];
   if (S.conn === 'error') msgs.push(`서버와 연결이 끊겼어요${S.connErr ? ` (${S.connErr})` : ''}. 마지막으로 받은 상태를 보여주고 자동으로 다시 연결해요.`);
   if (d && d.source && d.source.ok === false) msgs.push(`관측 소스를 읽지 못했어요: ${d.source.error || '알 수 없는 오류'}. 마지막 상태를 보여줘요.`);
@@ -362,15 +364,15 @@ async function saveDeptEditor(key) {
 
 // ================= detail =================
 function openDetail(id, fromKeyboard) {
-  S.selectedId = id; S.lastFocus = id;
+  S.selectedId = id; S.lastFocus = id; setTarget(id);
   S.detail = { id, key: '', recent: null, error: null, loading: false };
-  layout(); renderOffice(); renderDetail(true); loadDetail();
+  layout(); renderOffice(); renderDetail(true); loadDetail(); syncScreen();
   $('#detail h2')?.focus({ preventScroll: false });
   void fromKeyboard;
 }
 function closeDetail(focusBack = true) {
   const id = S.selectedId; S.selectedId = null; S.detail = { id: null, key: '', recent: null, error: null, loading: false };
-  layout(); renderOffice(); renderDetail(true);
+  layout(); renderOffice(); renderDetail(true); syncScreen();
   if (focusBack && id) focusEmp(id);
 }
 function layout() {
@@ -411,6 +413,283 @@ function orgHtml(e) {
     <dt>마지막 지시</dt><dd>${o.lastInstructionAt ? `${fmtTime(o.lastInstructionAt)} (${rel(o.lastInstructionAt)})${o.lastInstructionPreview ? `<p class="preview">${esc(trunc(o.lastInstructionPreview, 200))}</p>` : ''}` : '<span class="muted">기록 없음</span>'}</dd>
     <dt>인턴</dt><dd>${interns.length ? `<ul class="interns">${interns.map((i) => `<li><b>${esc(i.description || '(설명 없음)')}</b>${i.subagentType ? ` <code>${esc(i.subagentType)}</code>` : ''}${i.startedAt ? ` <small>${rel(i.startedAt)} 시작</small>` : ''}</li>`).join('')}</ul>` : '<span class="muted">실행 중인 인턴 없음</span>'}</dd></dl></section>`;
 }
+// ---- chat / screen panel (persistent element: re-rendering the detail must not wipe scroll or focus)
+const KEYS = [['enter', 'Enter'], ['esc', 'Esc', 'x'], ['up', '↑', 'x'], ['down', '↓', 'x'], ['1', '1'], ['2', '2'], ['3', '3'], ['ctrl-c', 'Ctrl+C']];
+const STATE_TXT = { working: '작업 중이라 끼어들게 돼요', approval: '결재 대기 중', idle: '응답 대기', reporting: '완료 보고 중', unknown: '상태 확인 필요', offline: '퇴근' };
+function destroyPanel() { stopPolling(); S.panel = null; }
+function buildPanel(e) {
+  const el = document.createElement('div');
+  el.innerHTML = `<div data-p="approval" hidden></div>
+  <div class="tabs" role="tablist" aria-label="상세 보기"><button type="button" role="tab" data-tab="chat">대화</button><button type="button" role="tab" data-tab="screen">화면</button></div>
+  <div class="chat" data-p="chat" aria-live="polite"></div>
+  <div data-p="screenv" hidden><div class="scrhead"><h3>현재 화면</h3><button type="button" class="refresh" data-p="refresh" aria-label="화면 새로고침" title="새로고침">↻</button></div>
+  <pre class="screen" data-p="screen" tabindex="0" aria-label="터미널 현재 화면"></pre>
+  <div class="keys" data-p="keys" role="group" aria-label="특수 키">${KEYS.map(([k, l, off]) => `<button type="button" data-key="${k}" ${off ? 'disabled title="Superset 입력 방식(붙여넣기) 한계로 전달되지 않아요"' : ''}>${l}</button>`).join('')}</div></div>
+  <p class="errtxt" data-p="err" role="alert" hidden></p>`;
+  const q = (n) => el.querySelector(`[data-p=${n}]`);
+  const P = { el, empId: e.id, demo: S.demo, q, busy: false, timer: null, lines: null, loading: false, chat: null, chatErr: null, chatLoading: false, tab: 'chat', sig: '' };
+  el.addEventListener('click', (ev) => {
+    const t = ev.target.closest('[data-tab]'); if (t) { P.tab = t.dataset.tab; syncTabs(); if (P.tab === 'screen') fetchScreen(); return; }
+    if (ev.target.closest('[data-p=refresh]')) { fetchScreen(); return; }
+    const a = ev.target.closest('[data-akey]'); if (a) { answerKey(P.empId, a.dataset.akey); return; }
+    const b = ev.target.closest('[data-key]'); if (!b || b.disabled) return;
+    if (b.dataset.key === 'ctrl-c' && !confirm('이 세션에 Ctrl+C 를 보낼까요? 실행 중인 작업이 중단될 수 있어요.')) return;
+    answerKey(P.empId, b.dataset.key);
+  });
+  return P;
+}
+function syncTabs() {
+  const P = S.panel; if (!P) return;
+  P.el.querySelectorAll('[data-tab]').forEach((b) => { b.setAttribute('aria-selected', b.dataset.tab === P.tab); b.classList.toggle('on', b.dataset.tab === P.tab); });
+  P.q('chat').hidden = P.tab !== 'chat'; P.q('screenv').hidden = P.tab !== 'screen';
+  syncDisabled(); renderChat(true); renderScreen(true);
+}
+function syncDisabled() {
+  const P = S.panel; if (!P) return; const off = P.busy || P.demo;
+  P.el.querySelectorAll('[data-key],[data-akey]').forEach((b) => { b.disabled = off || KEYS.find((k) => k[0] === b.dataset.key)?.[2] === 'x'; });
+  P.q('refresh').disabled = P.demo;
+}
+function mountPanel(e, hadFocus) {
+  if (!S.panel || S.panel.empId !== e.id || S.panel.demo !== S.demo) { destroyPanel(); S.panel = buildPanel(e); }
+  const P = S.panel; const host = $('#sendHost'); if (!host) return;
+  const scr = P.q('screen'); const top = scr.scrollTop; const ch = P.q('chat'); const ctop = ch.scrollTop;
+  host.appendChild(P.el); scr.scrollTop = top; ch.scrollTop = ctop; syncTabs(); renderApproval(P);
+  if (hadFocus && P.el.contains(hadFocus.el)) hadFocus.el.focus();
+}
+const empById = (id) => allEmployees().find((x) => x.id === id);
+function renderChat(force) {
+  const P = S.panel; if (!P || P.tab !== 'chat') return;
+  const box = P.q('chat'); const id = P.empId; const e = empById(id);
+  if (P.demo) { box.innerHTML = '<p class="muted pad">체험 모드에서는 실제 대화를 읽지 않아요.</p>'; return; }
+  const msgs = (P.chat || []).slice();
+  // optimistic bubbles: drop the ones already visible in the transcript
+  let pend = S.pending.get(id) || [];
+  pend = pend.filter((p) => !msgs.some((m) => m.role === 'user' && m.text.trim() === p.text.trim() && (m.at || 0) >= p.at - 10000));
+  if (pend.length) S.pending.set(id, pend); else S.pending.delete(id);
+  const sentAt = S.awaiting.get(id);
+  if (sentAt && (msgs.some((m) => m.role === 'assistant' && (m.at || 0) > sentAt) || (e && e.lastEventType === 'Stop' && e.lastEventAt > sentAt))) S.awaiting.delete(id);
+  const working = S.awaiting.has(id) || e?.state === 'working';
+  const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length]), pend.map((p) => p.at), working, P.chatErr, P.chat == null]);
+  if (!force && sig === P.sig) return; P.sig = sig;
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 60 || !P.chatShown;
+  const bub = (m, extra = '') => m.role === 'user'
+    ? `<div class="msg me"><div class="bub">${esc(m.text).replace(/\n/g, '<br>')}</div><small>${fmtTime(m.at)}${extra}</small></div>`
+    : `<div class="msg ai"><div class="bub md">${renderMarkdown(m.text)}</div><small>${fmtTime(m.at)}</small></div>`;
+  box.innerHTML = (P.chatErr ? `<p class="errtxt">대화를 읽지 못했어요: ${esc(P.chatErr)}</p>` : '') +
+    (P.chat == null && !P.chatErr ? '<p class="muted pad">불러오는 중…</p>' : !msgs.length && !pend.length ? '<p class="muted pad">표시할 대화가 없어요.</p>' : '') +
+    msgs.map((m) => bub(m)).join('') + pend.map((p) => bub(p, ' · 전송됨')).join('') +
+    (working ? '<div class="msg ai"><div class="bub typing" aria-label="작업 중">작업 중<span>.</span><span>.</span><span>.</span></div></div>' : '');
+  if (near) { box.scrollTop = box.scrollHeight; P.chatShown = true; }
+}
+async function fetchChat() {
+  const P = S.panel; if (!P || P.demo || !S.selectedId || P.chatLoading) return;
+  P.chatLoading = true;
+  try {
+    const res = await fetch(api('/api/chat', { id: P.empId })); const b = await res.json().catch(() => ({}));
+    if (S.panel !== P) return;
+    if (!res.ok || b.ok === false) P.chatErr = b.error || res.status; else { P.chatErr = null; P.chat = b.messages || []; }
+  } catch (err) { if (S.panel !== P) return; P.chatErr = err.message; }
+  finally { P.chatLoading = false; }
+  renderChat(false);
+}
+function renderScreen(keepPos) {
+  const P = S.panel; if (!P || P.tab !== 'screen') return; const scr = P.q('screen');
+  if (P.demo) { scr.innerHTML = '<span class="muted">체험 모드에서는 실제 화면을 읽지 않아요.</span>'; return; }
+  const near = !keepPos && scr.scrollHeight - scr.scrollTop - scr.clientHeight < 40;
+  const txt = P.screenErr ? `화면을 읽지 못했어요: ${P.screenErr}` : P.lines == null ? '불러오는 중…' : P.lines.join('\n') || '(빈 화면)';
+  if (scr.textContent !== txt) { scr.textContent = txt; if (near || P.first !== true) { scr.scrollTop = scr.scrollHeight; P.first = true; } }
+}
+async function fetchScreen() {
+  const P = S.panel; if (!P || P.demo || !S.selectedId || P.loading) return;
+  P.loading = true;
+  try {
+    const res = await fetch(api('/api/screen', { id: P.empId })); const b = await res.json().catch(() => ({}));
+    if (S.panel !== P) return;
+    if (!res.ok || b.ok === false) { P.screenErr = b.error || res.status; } else { P.screenErr = null; P.lines = b.lines || []; S.screens.set(P.empId, { lines: P.lines, at: Date.now() }); }
+  } catch (err) { if (S.panel !== P) return; P.screenErr = err.message; }
+  finally { P.loading = false; }
+  renderScreen(false); renderApproval(P);
+}
+function stopPolling() { if (S.panel?.timer) { clearInterval(S.panel.timer); S.panel.timer = null; } }
+function syncScreen() {
+  const P = S.panel;
+  if (!P || !S.selectedId || S.view !== 'office' || S.demo) { stopPolling(); return; }
+  if (!P.timer) {
+    const tick = () => { fetchChat(); if (P.tab === 'screen' || empById(P.empId)?.state === 'approval') fetchScreen(); };
+    tick(); P.timer = setInterval(() => { if (document.visibilityState === 'visible') tick(); }, 3000);
+  }
+  renderApproval(P);
+}
+
+// ---- approval choices (parsed from the screen text)
+function parseChoices(lines) {
+  const tail = (lines || []).slice(-30); const found = new Map();
+  for (const l of tail) {
+    const m = /^\s*([›>❯▶●○◉*]?)\s*(\d)[.)]\s+(.{1,120})$/.exec(l);
+    if (m) found.set(m[2], { n: m[2], label: m[3].trim(), selected: !!m[1] && m[1] !== '*' });
+  }
+  const arr = [...found.values()].sort((a, b) => a.n - b.n);
+  return arr.length >= 2 || (arr.length === 1 && arr[0].n === '1') ? arr : [];
+}
+function approvalHtml(id, lines, attrs) {
+  const ch = parseChoices(lines);
+  const raw = (lines || []).slice(-12).join('\n');
+  return `<div class="appr"><b>선택지</b> <small>— 화면에서 읽은 내용이에요. 맞는지 보고 누르세요.</small>
+    <pre class="apprraw">${raw ? esc(raw) : '화면을 불러오는 중…'}</pre>
+    <div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost" data-akey="${esc(c.n)}" ${attrs}>${esc(c.n)}. ${esc(trunc(c.label, 40))}${c.selected ? ' ›' : ''}</button>`).join('') || '<span class="muted">번호 선택지를 찾지 못했어요. 화면 탭을 확인하세요.</span>'}
+    <button type="button" class="btn" data-akey="enter" ${attrs}>Enter 보내기</button></div>
+    <small class="muted">숫자만 눌러서 바로 선택되지 않으면 Enter 를 한 번 더 눌러야 해요. 두 번 누르면 다음 질문까지 답해질 수 있으니 화면을 보고 누르세요.</small></div>`;
+}
+function renderApproval(P) {
+  const box = P.q('approval'); const e = empById(P.empId);
+  const on = !P.demo && e?.state === 'approval';
+  box.hidden = !on; if (!on) { box.innerHTML = ''; return; }
+  const html = approvalHtml(P.empId, P.lines, '');
+  if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+  syncDisabled();
+}
+async function answerKey(id, key) {
+  if (S.demo) return;
+  const P = S.panel; if (P && P.empId === id) { P.busy = true; syncDisabled(); showErr(''); }
+  try { await post('/api/key', { employeeId: id, key }); toast('보냈어요'); }
+  catch (err) { if (S.panel && S.panel.empId === id) showErr(`키를 보내지 못했어요: ${err.message}`); else toast(`키를 보내지 못했어요: ${err.message}`); }
+  if (P && S.panel === P) { P.busy = false; syncDisabled(); }
+  setTimeout(() => { if (S.panel?.empId === id) fetchScreen(); refreshModalScreens(); }, 700);
+}
+function showErr(msg) { const P = S.panel; if (!P) return; const x = P.q('err'); x.hidden = !msg; x.textContent = msg || ''; }
+async function post(path, body) {
+  const res = await fetch(api(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const b = await res.json().catch(() => ({}));
+  if (!res.ok || b.ok === false) throw new Error(b.error || `HTTP ${res.status}`);
+  return b;
+}
+
+// ---- waiting modal: approval choices for each waiting item
+async function refreshModalScreens() {
+  if (!S.modalOpen || S.demo) return;
+  const ids = (S.data?.waiting || []).filter((w) => w.kind === 'approval').map((w) => w.employeeId);
+  await Promise.all(ids.map(async (id) => {
+    try { const r = await fetch(api('/api/screen', { id })); const b = await r.json(); if (r.ok && b.ok !== false) S.screens.set(id, { lines: b.lines || [], at: Date.now() }); } catch { /* ignore */ }
+  }));
+  if (S.modalOpen) renderModal();
+}
+
+// ---- bottom command bar
+const cmd = {};
+function stateTxt(e) { return STATE_TXT[e.state] || e.activity || ''; }
+function targetable() { return allEmployees().filter((e) => e.state !== 'offline'); }
+function setTarget(id) {
+  if (cmd.text) S.drafts.set('bar:' + S.target, cmd.text.value);
+  S.target = id || null;
+  if (cmd.text) cmd.text.value = S.drafts.get('bar:' + S.target) || '';
+  renderBar();
+}
+function renderBar() {
+  const bar = $('#cmdbar'); bar.hidden = S.demo; if (S.demo) return;
+  if (S.target && !targetable().some((e) => e.id === S.target)) S.target = null;
+  const e = S.target ? empById(S.target) : null;
+  cmd.pick.innerHTML = e ? `<i class="dot ${esc(e.model)}"></i> ${esc(trunc(e.title, 28))} ▾` : '받는 세션 ▾';
+  cmd.info.innerHTML = e ? `<span class="st" data-st="${esc(e.state)}">${esc(stateTxt(e))}</span> <small>${esc(MODEL_LABEL[e.model] || '')} · ${esc(e.workspaceName || '')}</small>` : '<small class="muted">지도에서 직원을 고르거나 ⌘K / @이름 으로 받는 세션을 정하세요</small>';
+  cmd.head.textContent = e ? `→ ${e.title || e.workspaceName} 에게 보내기` : '받는 세션을 먼저 고르세요';
+  cmd.text.disabled = cmd.send.disabled = cmd.nosub.disabled = cmd.busy || !e;
+}
+function matchEmps(qs) {
+  const q = qs.trim().toLowerCase();
+  return targetable().filter((e) => !q || `${e.title} ${e.workspaceName} ${e.branch}`.toLowerCase().includes(q)).slice(0, 30);
+}
+function menuRows(list, sel) {
+  return list.length ? list.map((e, i) => `<button type="button" role="option" class="mrow ${i === sel ? 'on' : ''}" data-pickt="${esc(e.id)}" aria-selected="${i === sel}"><i class="dot ${esc(e.model)}"></i><span>${esc(trunc(e.title, 48))}</span><small>${esc(stateTxt(e))}</small></button>`).join('') : '<p class="muted pad">일치하는 세션이 없어요.</p>';
+}
+function openMenu() { cmd.menu.hidden = false; cmd.search.value = ''; cmd.sel = 0; renderMenu(); cmd.search.focus(); }
+function closeMenu() { cmd.menu.hidden = true; }
+function renderMenu() { cmd.list = matchEmps(cmd.search.value); cmd.sel = Math.min(cmd.sel, Math.max(0, cmd.list.length - 1)); $('#cmdList').innerHTML = menuRows(cmd.list, cmd.sel); }
+function renderAt() {
+  const t = cmd.text; const pos = t.selectionStart; const m = /(^|\s)@([^\s@]*)$/.exec(t.value.slice(0, pos));
+  if (!m) { cmd.at.hidden = true; return; }
+  cmd.atFrag = m[2]; cmd.atList = matchEmps(m[2]).slice(0, 6); cmd.atSel = Math.min(cmd.atSel || 0, Math.max(0, cmd.atList.length - 1));
+  cmd.at.innerHTML = menuRows(cmd.atList, cmd.atSel); cmd.at.hidden = false;
+}
+function pickAt(id) {
+  const t = cmd.text; const pos = t.selectionStart; const before = t.value.slice(0, pos).replace(/@[^\s@]*$/, '');
+  t.value = before + t.value.slice(pos); t.setSelectionRange(before.length, before.length);
+  cmd.at.hidden = true; S.drafts.set('bar:' + S.target, '');
+  const txt = t.value; setTarget(id); cmd.text.value = txt; t.focus();
+}
+async function barSend() {
+  const e = S.target && empById(S.target); const text = cmd.text.value;
+  if (!e || cmd.busy || S.demo) return;
+  if (!text.trim()) { cmd.err.textContent = '보낼 내용을 입력하세요'; return; }
+  const submit = !cmd.nosub.checked; cmd.err.textContent = ''; cmd.busy = true; renderBar();
+  const sentAt = Date.now();
+  try {
+    await post('/api/send', { employeeId: e.id, text, submit });
+    if (S.target === e.id) cmd.text.value = ''; S.drafts.delete('bar:' + e.id);
+    if (submit) {
+      S.pending.set(e.id, [...(S.pending.get(e.id) || []), { role: 'user', text, at: sentAt }]); S.awaiting.set(e.id, sentAt);
+      S.panel?.empId === e.id && renderChat(true);
+    } else toast('입력만 해 두었어요 (Enter 는 보내지 않음)');
+    setTimeout(() => { if (S.panel?.empId === e.id) { fetchChat(); if (S.panel.tab === 'screen') fetchScreen(); } }, 800);
+  } catch (err) { cmd.err.textContent = `보내지 못했어요: ${err.message}`; }
+  cmd.busy = false; renderBar();
+}
+function initBar() {
+  Object.assign(cmd, { pick: $('#cmdPick'), info: $('#cmdInfo'), text: $('#cmdText'), send: $('#cmdSend'), nosub: $('#cmdNoSub'), menu: $('#cmdMenu'), search: $('#cmdSearch'), at: $('#atMenu'), err: $('#cmdErr'), head: $('#cmdHead'), sel: 0, busy: false });
+  cmd.pick.addEventListener('click', () => (cmd.menu.hidden ? openMenu() : closeMenu()));
+  cmd.search.addEventListener('input', () => { cmd.sel = 0; renderMenu(); });
+  cmd.search.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); cmd.sel = Math.min(cmd.sel + 1, cmd.list.length - 1); $('#cmdList').innerHTML = menuRows(cmd.list, cmd.sel); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); cmd.sel = Math.max(cmd.sel - 1, 0); $('#cmdList').innerHTML = menuRows(cmd.list, cmd.sel); }
+    else if (ev.key === 'Enter') { ev.preventDefault(); const e = cmd.list[cmd.sel]; if (e) { setTarget(e.id); closeMenu(); cmd.text.focus(); } }
+    else if (ev.key === 'Escape') { ev.stopPropagation(); closeMenu(); cmd.text.focus(); }
+  });
+  $('#cmdList').addEventListener('click', (ev) => { const b = ev.target.closest('[data-pickt]'); if (b) { setTarget(b.dataset.pickt); closeMenu(); cmd.text.focus(); } });
+  cmd.at.addEventListener('mousedown', (ev) => { const b = ev.target.closest('[data-pickt]'); if (b) { ev.preventDefault(); pickAt(b.dataset.pickt); } });
+  cmd.text.addEventListener('input', () => { S.drafts.set('bar:' + S.target, cmd.text.value); renderAt(); });
+  cmd.text.addEventListener('keydown', (ev) => {
+    if (!cmd.at.hidden && cmd.atList?.length) {
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); cmd.atSel = Math.min((cmd.atSel || 0) + 1, cmd.atList.length - 1); cmd.at.innerHTML = menuRows(cmd.atList, cmd.atSel); return; }
+      if (ev.key === 'ArrowUp') { ev.preventDefault(); cmd.atSel = Math.max((cmd.atSel || 0) - 1, 0); cmd.at.innerHTML = menuRows(cmd.atList, cmd.atSel); return; }
+      if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); pickAt(cmd.atList[cmd.atSel || 0].id); return; }
+    }
+    if (ev.key === 'Escape' && !cmd.at.hidden) { ev.stopPropagation(); cmd.at.hidden = true; return; }
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); barSend(); }
+  });
+  cmd.text.addEventListener('blur', () => setTimeout(() => { cmd.at.hidden = true; }, 150));
+  cmd.send.addEventListener('click', barSend);
+  document.addEventListener('keydown', (ev) => { if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k' && !S.demo) { ev.preventDefault(); openMenu(); } });
+  document.addEventListener('mousedown', (ev) => { if (!cmd.menu.hidden && !ev.target.closest('#cmdMenu,#cmdPick')) closeMenu(); });
+}
+
+// ---- guide (사용법)
+function guideHtml() {
+  const ws = depts().slice().sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const cmdText = '~/.superset/bin/superset browser open --workspace <워크스페이스ID> --url http://127.0.0.1:4777/ --target new-tab';
+  return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 개발실은 작업 중, 대표실은 결재·완료 보고, 휴게실은 대기예요.</p><p>말풍선 색: 「결재」는 승인 대기, 「확인 필요」는 상태를 알 수 없음이에요.</p></div>
+  <div class="gsec"><h3>일 시키기</h3><p>아래 입력창에서 받는 세션을 고르고 ⌘Enter(또는 Ctrl+Enter)로 보내요. Enter 는 줄바꿈이에요.</p><p>지도에서 직원을 누르면 받는 세션이 자동으로 정해져요. ⌘K 로 세션을 검색하고, 입력 중 <code>@이름</code> 으로도 고를 수 있어요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
+  <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 대기 창)에 「선택지」가 나와요. 화면에서 읽은 내용을 보고 번호 버튼을 누르세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
+  <div class="gsec"><h3>무엇이 실제로 전송되나요</h3><p>입력한 글은 고른 그 터미널에만, 직접 타이핑한 것처럼 들어가요. 이 앱은 인터넷으로 아무것도 보내지 않아요.</p><p>보낸 기록은 시각·글자 수만 <code>data/sent.log</code> 에 남고 내용은 저장하지 않아요.</p></div>
+  <div class="gsec"><h3>Superset 안에서 열기</h3><p>워크스페이스의 새 브라우저 탭에 이 앱(포트 4777)을 열어 둘 수 있어요. 서버는 로그인할 때 launchd 로 자동 시작돼요.</p>
+  <div class="gws">${ws.length ? ws.map((d) => `<div class="gwrow"><span title="${esc(d.worktreePath || '')}">${esc(d.name)}${d.branch ? ` <code>${esc(d.branch)}</code>` : ''}</span><button type="button" class="btn ghost" data-openpane="${esc(d.id)}">이 워크스페이스 탭에 열기</button></div>`).join('') : '<p class="muted">워크스페이스 정보를 아직 받지 못했어요.</p>'}</div>
+  <p class="muted">직접 열려면 터미널에서:</p><div class="gcmd"><code class="wrap">${esc(cmdText)}</code><button type="button" class="btn ghost" data-copy="${esc(cmdText)}">복사</button></div></div>`;
+}
+function openGuide() { $('#guideBody').innerHTML = guideHtml(); $('#guide').hidden = false; $('#guideClose').focus(); }
+function closeGuide() { $('#guide').hidden = true; try { localStorage.setItem('ao.guide.v1', '1'); } catch { /* ignore */ } }
+function initGuide() {
+  $('#helpBtn').addEventListener('click', openGuide);
+  $('#guideClose').addEventListener('click', closeGuide);
+  $('#guide').addEventListener('click', async (ev) => {
+    if (ev.target.id === 'guide') return closeGuide();
+    const c = ev.target.closest('[data-copy]');
+    if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('복사했어요'); } catch { toast('복사하지 못했어요 — 직접 선택해서 복사하세요'); } return; }
+    const o = ev.target.closest('[data-openpane]'); if (!o) return;
+    o.disabled = true;
+    try { await post('/api/open-pane', { workspaceId: o.dataset.openpane }); toast('Superset 워크스페이스에 새 탭을 열었어요'); } catch (err) { toast(`열지 못했어요: ${err.message}`); }
+    o.disabled = false;
+  });
+  let seen = false; try { seen = localStorage.getItem('ao.guide.v1') === '1'; } catch { /* ignore */ }
+  if (!seen) { const t = setInterval(() => { if (S.data) { clearInterval(t); openGuide(); } }, 300); }
+}
+
 function renderDetail(force) {
   const box = $('#detail');
   const e = allEmployees().find((x) => x.id === S.selectedId);
@@ -425,15 +704,18 @@ function renderDetail(force) {
     : S.detail.recent == null ? '<p class="muted">불러오는 중…</p>'
     : S.detail.recent.length === 0 ? '<p class="muted">표시할 기록이 없어요.</p>'
     : `<ol class="recs">${S.detail.recent.map((r) => `<li data-k="${esc(r.kind)}"><span class="rk">${{ user: '요청', assistant: '답변', tool: '도구' }[r.kind] || esc(r.kind)}</span><time>${fmtTime(r.at)}</time><p>${esc(String(r.text || '').slice(0, 300))}</p></li>`).join('')}</ol>`;
+  const hadFocus = S.panel && S.panel.el.contains(document.activeElement) ? { el: document.activeElement, s: document.activeElement.selectionStart, e: document.activeElement.selectionEnd } : null;
   box.innerHTML = `
   <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}">${esc(MODEL_LABEL[e.model] || e.model)}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(ROOMS[ef.room]?.name || '')}</span></div></div>
   <button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc)">✕</button></header>
+  <section class="sendbox" id="sendHost"></section>
   <section><h3>현재 활동</h3><p class="act">${esc(e.activity || '—')}</p><p class="srcline"><span class="src" data-src="${ef.src.kind}">${esc(ef.src.text)}</span><small>마지막 이벤트 ${esc(e.lastEventType || '—')} · ${fmtTime(e.lastEventAt)} (${rel(e.lastEventAt)})</small></p></section>
   <section><h3>실행 환경</h3><dl class="kv"><dt>워크스페이스</dt><dd>${esc(e.workspaceName || '—')}</dd><dt>브랜치</dt><dd><code>${esc(e.branch || '—')}</code></dd><dt>워크트리 경로</dt><dd><code class="wrap">${esc(e.worktreePath || '—')}</code></dd><dt>에이전트 ID</dt><dd><code>${esc(e.agentId || '—')}</code></dd></dl></section>
   ${orgHtml(e)}
   <section><h3>원래 채팅으로 이동</h3><div class="links">${links.join('') || '<p class="muted">연결된 링크 정보가 없어요. Superset 앱에서 직접 열어주세요.</p>'}${S.demo ? '' : '<button type="button" class="btn" id="openSuperset">Superset에서 열기</button>'}</div></section>
   <section><h3>최근 기록</h3>${rec}</section>
-  <section><h3>메시지 보내기 (준비 중)</h3><textarea disabled rows="2" aria-label="메시지 보내기 (준비 중)" placeholder="다음 버전에서 지원할 예정이에요"></textarea></section>`;
+`;
+  mountPanel(e, hadFocus);
 }
 
 // ================= waiting modal =================
@@ -452,11 +734,12 @@ function renderModal() {
     const inView = visibleEmployees().some((x) => x.id === w.employeeId);
     return `<article class="witem" data-kind="${esc(w.kind)}"><header><span class="kindchip" data-kind="${esc(w.kind)}">${w.kind === 'approval' ? '결재' : '응답'}</span><h3>${esc(w.title || e?.title || '(제목 없음)')}</h3></header>
       <dl><dt>요청 시각</dt><dd>${fmtTime(w.since)} · ${rel(w.since)}</dd><dt>층</dt><dd>${esc(floorName(w.floorKey))}</dd></dl>
-      <div class="links">${lk || '<span class="muted">원래 링크 정보 없음</span>'}${inView ? `<button type="button" class="btn ghost" data-pick="${esc(w.employeeId)}">직원 보기</button>` : ''}</div></article>`;
+      ${w.kind === 'approval' && !S.demo ? approvalHtml(w.employeeId, S.screens.get(w.employeeId)?.lines, `data-emp="${esc(w.employeeId)}"`) : ''}
+      <div class="links">${lk || '<span class="muted">원래 링크 정보 없음</span>'}${inView ? `<button type="button" class="btn ${w.kind === 'approval' ? '' : 'ghost'}" data-pick="${esc(w.employeeId)}">${w.kind === 'approval' ? '상세 열기' : '직원 보기'}</button>` : ''}</div></article>`;
   }).join('') : '<p class="muted pad">대기 중인 항목이 없어요.</p>';
 }
-function openModal() { S.modalOpen = true; S.modalFrom = document.activeElement; renderModal(); $('#modalClose').focus(); }
-function closeModal() { S.modalOpen = false; $('#modal').hidden = true; $('#waitChip').focus(); }
+function openModal() { S.modalOpen = true; refreshModalScreens(); clearInterval(S.modalTimer); S.modalTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshModalScreens(); }, 3000); S.modalFrom = document.activeElement; renderModal(); $('#modalClose').focus(); }
+function closeModal() { S.modalOpen = false; clearInterval(S.modalTimer); $('#modal').hidden = true; $('#waitChip').focus(); }
 
 // ================= reports view =================
 async function fetchReport(id) {
@@ -526,12 +809,14 @@ function renderAll(force) {
   if (S.view === 'office') { renderBelow(); if (S.selectedId) renderDetail(force); }
   renderReports(force);
   if (S.modalOpen) renderModal();
+  syncScreen(); renderBar(); if (S.panel) renderChat(false);
 }
 
 // ================= data / SSE =================
 let es = null, retryT = null, retryN = 0;
 function applyState(d) {
   const prev = S.data; S.data = d; S.conn = 'live'; S.connErr = null;
+  if (S.floor && !(d.floors || []).some((f) => f.key === S.floor)) S.floor = null;
   checkSequences();
   // refresh detail records when the selected employee got a new event
   const sel = S.selectedId && allEmployees().find((e) => e.id === S.selectedId);
@@ -575,6 +860,7 @@ function setDemo(on) {
   S.modalOpen = false; S.q = ''; $('#q').value = ''; S.floor = null; S.reportUI.clear(); S.reportCache.clear(); S.waitFilter = 'all'; S.reportFilter = 'all';
   clearSequences(); office.closePop(); office.hideBubble(); deptView.hideBubble();
   for (const k of Object.keys(sigCache)) delete sigCache[k];
+  S.drafts.clear(); S.pending.clear(); S.awaiting.clear(); S.screens.clear(); destroyPanel(); S.target = null; if (cmd.text) cmd.text.value = '';
   S.data = null; loadPrefs(); layout(); $('#modal').hidden = true;
   $('#detail').innerHTML = ''; $('#floorCards').innerHTML = ''; $('#summary').innerHTML = '';
   connect();
@@ -582,7 +868,7 @@ function setDemo(on) {
 
 // ================= wiring =================
 function init() {
-  loadPrefs();
+  loadPrefs(); initBar(); initGuide();
   const onPick = (id) => (S.selectedId === id ? renderDetail(true) : openDetail(id));
   office = createOffice($('#map'), { onSelect: onPick });
   deptView = createDeptView($('#deptmap'), { onSelect: onPick });
@@ -604,9 +890,9 @@ function init() {
   $('#backReal').addEventListener('click', () => setDemo(false));
   $('#waitChip').addEventListener('click', openModal);
   $('#modalClose').addEventListener('click', closeModal);
-  $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); const wf = e.target.closest('[data-wf]'); if (wf) { S.waitFilter = wf.dataset.wf; renderModal(); } const p = e.target.closest('[data-pick]'); if (p) { closeModal(); setView('office'); openDetail(p.dataset.pick); } });
+  $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); const wf = e.target.closest('[data-wf]'); if (wf) { S.waitFilter = wf.dataset.wf; renderModal(); } const ak = e.target.closest('[data-akey]'); if (ak) answerKey(ak.dataset.emp, ak.dataset.akey); const p = e.target.closest('[data-pick]'); if (p) { closeModal(); setView('office'); openDetail(p.dataset.pick); } });
   $('#sideToggle').addEventListener('click', (e) => { const o = document.body.classList.toggle('side-open'); e.currentTarget.setAttribute('aria-expanded', o); });
-  $('#floorList').addEventListener('click', (e) => { const b = e.target.closest('[data-floor]'); if (!b) return; S.floor = b.dataset.floor || null; changed('floors', 'x'); setView('office'); });
+  $('#floorList').addEventListener('click', (e) => { const b = e.target.closest('[data-floor]'); if (!b) return; S.floor = b.dataset.floor || null; try { if (S.floor) localStorage.setItem('ao.floor.v1', S.floor); else localStorage.removeItem('ao.floor.v1'); } catch { /* ignore */ } changed('floors', 'x'); setView('office'); });
   $$('.navbtn[data-nav]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.nav)));
   $('#detail').addEventListener('click', async (e) => {
     if (e.target.closest('#detailClose')) return closeDetail();
@@ -634,12 +920,14 @@ function init() {
   $('#viewReports').addEventListener('change', (e) => { if (e.target.name === 'accept') { S.acceptMode = e.target.value; lsSet('ao.accept.v1', S.acceptMode); renderAll(true); } });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!$('#guide').hidden) return closeGuide();
     if (S.modalOpen) return closeModal();
     if (office.isPopOpen()) return office.closePop();
     if (S.selectedId && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) closeDetail();
     else if (S.selectedId && document.activeElement?.id === 'q') closeDetail(false);
   });
   window.addEventListener('resize', () => office.relayout());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchScreen(); });
   let rz = 0; new ResizeObserver(() => { if (S.mapMode !== 'dept' || !S.data) return; cancelAnimationFrame(rz); rz = requestAnimationFrame(renderOffice); }).observe($('.mapscroll'));
   setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.modalOpen) renderModal(); if (S.selectedId) renderDetail(false); renderBelow(); } }, 30000);
   $('#demoToggle').checked = S.demo;

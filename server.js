@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { PUBLIC_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
+import { PUBLIC_DIR, DATA_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
 import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
-import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry } from './lib/observer.js';
+import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists } from './lib/observer.js';
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
-import { readReport, readRecent } from './lib/transcript.js';
+import { readReport, readRecent, readChat } from './lib/transcript.js';
 
 const PORT = Number(process.env.PORT) || 4777;
 const HOST = '127.0.0.1';
@@ -177,6 +177,94 @@ function handleOpen(res, body) {
   });
 }
 
+// ---------- phase 2: send input / read screen (ids resolved ONLY from the current snapshot) ----------
+const MAX_TEXT = 8000;
+const SENT_LOG = path.join(DATA_DIR, 'sent.log');
+const KEY_MAP = { enter: null, esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 'ctrl-c': '\x03' };
+// Measured on a throwaway terminal: `terminals send --no-submit` pastes text, so ESC/Tab/arrows never act as keys
+// (ESC is stripped). Enter works as an empty submit; digits and Ctrl-C (running foreground process) pass through.
+const KEY_UNSUPPORTED = new Set(['esc', 'up', 'down', 'tab']);
+
+function run(args, timeout) {
+  return new Promise((resolve) => {
+    execFile(SUPERSET_BIN, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (err, out, errOut) => {
+      if (err) return resolve({ ok: false, error: clip((errOut || err.message || '').trim(), 300) });
+      try { resolve({ ok: true, result: JSON.parse(out) }); } catch { resolve({ ok: true, result: { raw: clip(out, 500) } }); }
+    });
+  });
+}
+// -> { emp } | { status, error }
+function resolveTarget(id, demoFlag) {
+  if (demoFlag || String(id).startsWith('demo-')) return { status: 403, error: '체험 모드에서는 보낼 수 없어요' };
+  if (!EMPLOYEE_ID_RE.test(String(id))) return { status: 400, error: 'id 형식 오류' };
+  const emp = buildSnapshot({ recent: false }).employees.find((e) => e.id === id);
+  if (!emp) return { status: 404, error: '직원을 찾을 수 없음' };
+  if (emp.state === 'offline') return { status: 409, error: '퇴근한 직원에게는 보낼 수 없어요' };
+  if (!emp.workspaceId || !/^[A-Za-z0-9_-]{1,64}$/.test(emp.workspaceId)) return { status: 404, error: '워크스페이스를 찾을 수 없음' };
+  return { emp };
+}
+function logSent(emp, len, ok) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${emp.id}\t${clip(emp.title, 80).replace(/[\t\r\n]+/g, ' ')}\t${len}\t${ok ? 'ok' : 'fail'}\n`);
+  } catch (e) { console.error('sent.log failed:', e.message); }
+}
+async function deliver(res, emp, text, submit) {
+  const args = ['terminals', 'send', '--local', '--workspace', emp.workspaceId, '--terminal', emp.id, '--text', text, ...(submit ? [] : ['--no-submit']), '--json'];
+  const r = await run(args, 15000);
+  logSent(emp, text.length, r.ok);
+  sendJson(res, 200, r);
+}
+async function handleSend(req, res, q) {
+  const body = await readBody(req, 64 * 1024);
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  if (typeof body.text !== 'string' || !body.text.length) return sendJson(res, 400, { ok: false, error: '보낼 내용이 비어 있어요' });
+  if (body.text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `내용이 너무 길어요 (최대 ${MAX_TEXT}자)` });
+  await deliver(res, t.emp, body.text, body.submit !== false);
+}
+async function handleKey(req, res, q) {
+  const body = await readBody(req, 4 * 1024);
+  const key = String(body.key ?? '');
+  if (!Object.hasOwn(KEY_MAP, key)) return sendJson(res, 400, { ok: false, error: '지원하지 않는 키' });
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  if (KEY_UNSUPPORTED.has(key)) return sendJson(res, 422, { ok: false, error: '이 키는 terminals send 로 전달되지 않아요 (붙여넣기로 처리됨)' });
+  if (key === 'enter') return deliver(res, t.emp, '', true); // empty submit = Enter
+  await deliver(res, t.emp, KEY_MAP[key], false);
+}
+async function handleChat(res, q) {
+  const id = q.get('id') || '';
+  if (!EMPLOYEE_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
+  if (q.get('demo') === '1' || id.startsWith('demo-')) {
+    const m = (demoRecent(id) || []).filter((r) => r.kind !== 'tool').map((r) => ({ role: r.kind, at: r.at, text: r.text }));
+    return sendJson(res, 200, { ok: true, messages: m, at: Date.now() });
+  }
+  const emp = findEmployeeInternal(id);
+  if (!emp) return sendJson(res, 404, { ok: false, error: '직원을 찾을 수 없음' });
+  try {
+    const r = await readChat({ agentId: emp.agentId, transcriptPath: emp.transcriptPath });
+    sendJson(res, 200, { ok: true, messages: r.messages, truncated: r.truncated, at: Date.now() });
+  } catch (e) { sendJson(res, 200, { ok: false, error: String(e.message || e) }); }
+}
+// Opens this app (port 4777, the launchd one) in a new browser tab of a Superset workspace. Workspace id must exist in host.db.
+const PANE_URL = 'http://127.0.0.1:4777/';
+async function handleOpenPane(res, body) {
+  const ws = String(body.workspaceId || '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(ws) || !workspaceExists(ws)) return sendJson(res, 404, { ok: false, error: '워크스페이스를 찾을 수 없음' });
+  const r = await run(['browser', 'open', '--workspace', ws, '--url', PANE_URL, '--target', 'new-tab', '--json'], 15000);
+  sendJson(res, 200, r);
+}
+async function handleScreen(res, q) {
+  const id = q.get('id') || '';
+  const t = resolveTarget(id, q.get('demo') === '1');
+  if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  const r = await run(['terminals', 'read', '--local', '--workspace', t.emp.workspaceId, '--terminal', t.emp.id, '--json'], 10000);
+  if (!r.ok) return sendJson(res, 200, r);
+  const lines = String(r.result?.text ?? '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.length);
+  sendJson(res, 200, { ok: true, lines: lines.slice(-60), at: Date.now() });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
@@ -189,6 +277,11 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/employee') return await handleEmployee(res, q);
       if (p === '/api/projects/info' && (req.method === 'GET' || req.method === 'PUT')) return await handleProjects(req, res, q);
       if (p === '/api/departments/info' && (req.method === 'GET' || req.method === 'PUT')) return await handleDepartments(req, res, q);
+      if (req.method === 'GET' && p === '/api/chat') return await handleChat(res, q);
+      if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
+      if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
+      if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
+      if (req.method === 'POST' && p === '/api/key') return await handleKey(req, res, q);
       if (req.method === 'POST' && p === '/api/open') return handleOpen(res, await readBody(req));
       return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });
     }
