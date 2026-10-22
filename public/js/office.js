@@ -40,7 +40,7 @@ function spriteStyle(pose, id) {
 }
 
 export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoard, onNewIn, onCtx }) {
-  root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo w" data-bo="working" title="작업 중인 직원 강조"><span>작업 중</span><b id="bdWork">0</b></button><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기"><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo d" data-bo="done" title="완료 보고함 열기"><span>완료(24h)</span><b id="bdDone">0</b></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
+  root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo w" data-bo="working" title="작업 중인 직원 강조"><span>작업 중</span><b id="bdWork">0</b></button><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기"><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo d" data-bo="done" title="완료 보고함 열기"><span>완료 보고(24h)</span><b id="bdDone">0</b></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
   const wall = root.querySelector('.wall'), world = root.querySelector('.world'), scaler = root.querySelector('.scaler'), hud = root.querySelector('.hud');
   root.style.setProperty('--plank', url(plankTile())); root.style.setProperty('--wallt', url(wallTile()));
   let model = null, selectedId = null, lastSig = '', hoverEl = null, focusEl = null, bubble = null;
@@ -90,7 +90,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
   function zoneHtml(zn, z) {
     let h = `<section class="zone" data-pal="${zn.pal % 6}" style="left:${zn.x}px;top:${zn.y}px;width:${zn.w}px;height:${zn.h}px;--carpet:${url(carpetTile(zn.pal))}" aria-label="${esc(`${zn.title} 부서, ${zn.count}명`)}">
       <div class="carpet"></div>
-      <div class="sign${zn.w < 150 ? ' tight' : ''}" title="${esc(`${zn.title}${zn.branch ? ' · ' + zn.branch : ''}`)}"><b>${esc(zn.title)}</b>${zn.custom ? '<em class="ed" title="직접 지은 이름">✎</em>' : ''}${zn.branch ? `${zn.w >= 240 ? `<code>${esc(zn.branch)}</code>` : ''}` : ''}<i>${zn.count}</i><span class="zadd">${['claude', 'codex'].map((a) => `<button type="button" data-newws="${esc(zn.id)}" data-newagent="${a}" data-model="${a}" title="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션 만들기" aria-label="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션"><span class="pl">+</span><span class="lg"> ${a === 'claude' ? 'Claude' : 'Codex'}</span></button>`).join('')}</span></div>`;
+      <div class="sign${zn.w < 150 ? ' tight' : ''}${zn.w < 130 ? ' tiny' : ''}" title="${esc(`${zn.title}${zn.branch ? ' · ' + zn.branch : ''}`)}"><b title="${esc(zn.title)}">${esc(zn.title)}</b>${zn.custom ? '<em class="ed" title="직접 지은 이름">✎</em>' : ''}${zn.branch ? `${zn.w >= 240 ? `<code>${esc(zn.branch)}</code>` : ''}` : ''}<i>${zn.count}</i><span class="zadd">${zn.w >= 330 ? ['claude', 'codex'].map((a) => `<button type="button" data-newws="${esc(zn.id)}" data-newagent="${a}" data-model="${a}" title="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션 만들기" aria-label="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션"><span class="pl">+</span><span class="lg"> ${a === 'claude' ? 'Claude' : 'Codex'}</span></button>`).join('') : `<button type="button" class="zplus" data-zmenu="${esc(zn.id)}" aria-haspopup="menu" title="${esc(zn.title)} 에 새 세션 만들기" aria-label="${esc(zn.title)} 에 새 세션 만들기">+</button>`}</span></div>`;
     if (zn.plan.empty) h += '<p class="zempty">출근자 없음</p>';
     for (const c of zn.plan.cells) h += cellHtml({ ...c, y: c.y + SIGN_H + ZPADT }, zn, z);
     return h + '</section>';
@@ -142,7 +142,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
     updateBoard(m.stats);
     if (W < 40 || rootH < 80) return;
     const wallH = Math.round(Math.min(104, Math.max(72, rootH * 0.1)));
-    const sig = JSON.stringify([m, selId, W, rootH, Math.floor(Date.now() / 30000)]);
+    const sig = JSON.stringify([m, selId, W, rootH, Math.floor(world.clientHeight), Math.floor(Date.now() / 30000)]);
     if (sig === lastSig) return; lastSig = sig;
     const zoom = wallH / 156;
     wall.style.height = wallH + 'px'; wallrow.style.zoom = zoom.toFixed(3);
@@ -182,7 +182,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
     const html = `<span class="hi" title="지금 보이는 직원"><i class="ic e"></i>직원 <b>${s.employees}</b></span>
       <span class="hi" title="서브에이전트(인턴)"><i class="ic i"></i>인턴 <b>${s.interns}</b></span>
       <button type="button" class="hi cyc" data-cyc="work" title="작업 중인 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic w"></i>작업 중 <b>${s.working}</b></button>
-      <button type="button" class="hi cyc done${s.unread ? ' has' : ''}" data-cyc="done" title="안 본 완료 보고가 있는 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic d"></i>완료 <b>${s.unread}</b></button>
+      <button type="button" class="hi cyc done${s.unread ? ' has' : ''}" data-cyc="done" title="안 본 완료 보고가 있는 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic d"></i>안 본 완료 <b>${s.unread}</b></button>
       <button type="button" class="hi wait${s.approval ? ' has' : ''}" id="hudWait" aria-haspopup="dialog" aria-label="결재 대기 ${s.approval}건, 목록 열기">결재 대기 <b>${s.approval}</b></button>
       ${s.demo ? '<span class="hi demo">DEMO</span>' : '<button type="button" class="hi newjob" id="hudNew" title="새 세션을 만들어 일을 시켜요">+ 새 일 시키기</button>'}<span class="sp"></span>
       <button type="button" class="hi help" id="hudHelp" aria-label="사용법" title="사용법">?</button>`;
@@ -239,9 +239,23 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
   root.addEventListener('focusin', (e) => { const el = pick(e.target); if (el) { focusEl = el; showBubble(el); } });
   root.addEventListener('focusout', (e) => { if (pick(e.target) === focusEl) { focusEl = null; if (!hoverEl) hideBubble(); } });
   root.addEventListener('click', (e) => {
-    const add = e.target.closest('.zadd button[data-newws]'); if (add) { onNewIn?.(add.dataset.newws, add.dataset.newagent); return; }
+    const zm = e.target.closest('[data-zmenu]');
+    if (zm) { openZMenu(zm); return; }
+    const add = e.target.closest('.zadd button[data-newws], .zmenu button[data-newws]'); if (add) { closeZMenu(); onNewIn?.(add.dataset.newws, add.dataset.newagent); return; }
     const el = e.target.closest('.emp[data-id], .lrow[data-id]'); if (el) onSelect(el.dataset.id, { badge: !!e.target.closest('.otag') });
   });
+  // narrow zones: one compact + that opens a tiny Claude/Codex menu (lives in root, so the scaled floor cannot clip it)
+  const zmenu = document.createElement('div'); zmenu.className = 'zmenu'; zmenu.setAttribute('role', 'menu'); zmenu.hidden = true; root.appendChild(zmenu);
+  function closeZMenu() { zmenu.hidden = true; }
+  function openZMenu(btn) {
+    if (!zmenu.hidden && zmenu.dataset.for === btn.dataset.zmenu) { closeZMenu(); return; }
+    const ws = btn.dataset.zmenu; zmenu.dataset.for = ws;
+    zmenu.innerHTML = ['claude', 'codex'].map((a) => `<button type="button" role="menuitem" data-newws="${esc(ws)}" data-newagent="${a}" data-model="${a}">+ ${a === 'claude' ? 'Claude' : 'Codex'}</button>`).join('');
+    const rr = root.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    zmenu.hidden = false; zmenu.style.left = Math.max(4, Math.min(br.left - rr.left, rr.width - zmenu.offsetWidth - 4)) + 'px'; zmenu.style.top = Math.round(br.bottom - rr.top + 4) + 'px';
+  }
+  document.addEventListener('mousedown', (e) => { if (!zmenu.hidden && !e.target.closest?.('.zmenu, [data-zmenu]')) closeZMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !zmenu.hidden) { closeZMenu(); e.stopPropagation(); } }, true);
   root.addEventListener('contextmenu', (e) => { const el = e.target.closest('.emp[data-id]'); if (el && onCtx) { e.preventDefault(); onCtx(el.dataset.id, e.clientX, e.clientY); } });
 
   // ---------- keyboard: arrows move between desks by on-screen position ----------
@@ -258,6 +272,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
   });
 
   new ResizeObserver(() => { if (model) render(model, selectedId); }).observe(root);
+  new ResizeObserver(() => { if (model) render(model, selectedId); }).observe(world); // the docked composer appearing/growing changes the floor height
   return {
     render, hideBubble,
     relayout: () => { lastSig = ''; if (model) render(model, selectedId); },
