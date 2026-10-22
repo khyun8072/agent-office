@@ -598,3 +598,7 @@ body.resizing{user-select:none;cursor:col-resize}
 .cmdwrap textarea:focus{min-height:38px}
 .sign.tight .zadd .zplus{font-size:14px;padding:0 6px;min-width:24px}
 .sign.tiny>i:not(.mdot){display:none}.sign.tiny{padding:0 3px}
+/* message from another session (cross-session): left, muted, so it reads as neither me nor the answer */
+.msg.peer{align-self:flex-start;max-width:88%}
+.peer .bub{background:#2a2f45;color:#c9cde0;border:1px dashed #5a6286;border-bottom-left-radius:4px;font-size:.88rem}
+.comp.dropping{outline:2px dashed var(--amber);outline-offset:2px}

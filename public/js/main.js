@@ -506,6 +506,7 @@ function msgHtml(P, m, i, latest, extra = '') {
   const key = `${m.role}:${m.at || i}`;
   const collapsible = !latest && lines > COLLAPSE_LINES; const open = !collapsible || P.expanded.has(key);
   const more = collapsible ? `<button type="button" class="more" data-more="${esc(key)}">${open ? '접기' : `더 보기 (${lines}줄)`}</button>` : '';
+  if (m.role === 'peer') return `<div class="msg peer"><small>↘ ${esc(m.from || '다른 세션')} 세션이 보낸 메시지</small><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}</small></div>`;
   if (m.role === 'user') return `<div class="msg me"><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
   return `<article class="msg ai"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
 }
@@ -739,7 +740,7 @@ function histKey(ev, ta, h, list) {
 }
 const compHtml = () => `<div class="comp"><textarea data-c="text" rows="1" maxlength="8000" aria-label="이 세션에 보내기" placeholder="이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시"></textarea>
   <div class="comprow"><label class="nosub"><input type="checkbox" data-c="nosub"> Enter 없이 입력만</label><span class="errtxt" data-c="err" role="alert"></span><span class="sp"></span><span class="ctxhint" data-c="hint" hidden>문맥이 거의 찼어요</span>
-  <span class="mwrap"><button type="button" class="btn ghost small" data-c="hbtn" title="이전에 보낸 지시 10개">↑ 이전 지시</button><div class="compmenu histmenu" data-c="hmenu" role="menu" hidden></div></span>
+  <span class="mwrap"><button type="button" class="btn ghost small" data-c="attach" title="파일을 올려 경로를 넣어요 — 입력창에 끌어다 놓거나 붙여넣어도 돼요">📎 파일</button><input type="file" data-c="file" multiple hidden><button type="button" class="btn ghost small" data-c="hbtn" title="이전에 보낸 지시 10개">↑ 이전 지시</button><div class="compmenu histmenu" data-c="hmenu" role="menu" hidden></div></span>
   <span class="mwrap"><button type="button" class="btn ghost small" data-c="more" aria-haspopup="menu" aria-label="더 보기" title="더 보기">⋯</button><div class="compmenu" data-c="menu" role="menu" hidden><button type="button" role="menuitem" data-c="clear" title="먼저 /clear 로 대화 문맥을 비운 뒤 보내요">/clear 후 보내기…</button></div></span>
   <button type="button" class="btn danger" data-c="stop" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요" hidden>■ 중단</button><button type="button" class="btn" data-c="send">보내기</button></div></div>`;
 function wireComposer(root, getId) {
@@ -750,7 +751,7 @@ function wireComposer(root, getId) {
   c.render = () => {
     const id = getId(); const e = empById(id); const dead = !e || S.demo || e.state === 'offline'; const off = dead || S.sending.has(id);
     // the textarea stays enabled while sending: disabling a focused element blurs it and the user could not keep typing
-    c.text.disabled = dead; c.send.disabled = c.more.disabled = c.nosub.disabled = c.hbtn.disabled = off; c.stop.hidden = !(canStop(e));
+    c.text.disabled = dead; c.send.disabled = c.more.disabled = c.nosub.disabled = c.hbtn.disabled = f('attach').disabled = off; c.stop.hidden = !(canStop(e));
     { const h = f('hint'); const cx = ctxOf(e); h.hidden = !(cx && cx.pct >= 80); }
     c.text.placeholder = e?.state === 'offline' ? '퇴근한 세션에는 보낼 수 없어요' : `이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시${canStop(e) ? ' · Esc 중단' : ''}`;
   };
@@ -772,6 +773,31 @@ function wireComposer(root, getId) {
     c.hmenu.hidden = false; c.hmenu._l = l;
   });
   c.hmenu.addEventListener('click', (ev) => { const b = ev.target.closest('[data-h]'); if (!b) return; c.text.value = c.hmenu._l[Number(b.dataset.h)] || ''; c.hmenu.hidden = true; c.text.dispatchEvent(new Event('input', { bubbles: true })); c.text.focus(); });
+  // files: picked, dropped or pasted -> server keeps a copy (browsers hide the real path) -> its absolute path goes in at the cursor
+  const insertPath = (p) => {
+    const t = (/\s/.test(p) ? `"${p}"` : p) + ' '; const a = c.text.selectionStart, b = c.text.selectionEnd, v = c.text.value;
+    const pre = a > 0 && !/\s$/.test(v.slice(0, a)) ? ' ' : '';
+    c.text.value = v.slice(0, a) + pre + t + v.slice(b); c.text.selectionStart = c.text.selectionEnd = a + pre.length + t.length;
+    c.text.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const addFiles = async (files) => {
+    for (const fl of files) {
+      c.err.textContent = `「${trunc(fl.name, 30)}」 올리는 중…`;
+      try {
+        const res = await fetch(api('/api/upload?name=' + encodeURIComponent(fl.name)), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fl });
+        const b = await res.json().catch(() => ({}));
+        if (!res.ok || !b.ok) throw new Error(b.error || `HTTP ${res.status}`);
+        insertPath(b.path); c.err.textContent = '';
+      } catch (err) { c.err.textContent = `파일을 올리지 못했어요: ${err.message}`; return; }
+    }
+    c.text.focus();
+  };
+  f('attach').addEventListener('click', () => f('file').click());
+  f('file').addEventListener('change', () => { const l = [...f('file').files]; f('file').value = ''; if (l.length) addFiles(l); });
+  root.addEventListener('dragover', (ev) => { if ([...(ev.dataTransfer?.types || [])].includes('Files')) { ev.preventDefault(); root.classList.add('dropping'); } });
+  root.addEventListener('dragleave', (ev) => { if (!root.contains(ev.relatedTarget)) root.classList.remove('dropping'); });
+  root.addEventListener('drop', (ev) => { const l = [...(ev.dataTransfer?.files || [])]; root.classList.remove('dropping'); if (!l.length) return; ev.preventDefault(); addFiles(l); });
+  c.text.addEventListener('paste', (ev) => { const l = [...(ev.clipboardData?.files || [])]; if (!l.length) return; ev.preventDefault(); addFiles(l); });
   c.stop.addEventListener('click', () => interruptSession(getId()));
   c.send.addEventListener('click', () => composerSend(c, false));
   c.more.addEventListener('click', () => { c.menu.hidden = !c.menu.hidden; });
@@ -799,7 +825,8 @@ async function composerSend(c, clearFirst) {
   if (clearFirst) c.err.textContent = '/clear 보내는 중… 비워질 때까지 기다려요 (최대 10초)';
   const sentAt = Date.now();
   try {
-    await post('/api/send', clearFirst ? { employeeId: id, text, clearFirst: true } : { employeeId: id, text, submit });
+    const r = await post('/api/send', clearFirst ? { employeeId: id, text, clearFirst: true } : { employeeId: id, text, submit });
+    if (r.clearedLine) toast(`터미널 입력줄에 있던 「${trunc(r.clearedLine, 40)}」(남은 글 또는 추천 문구)를 비우고 보냈어요`);
     c.err.textContent = ''; if (S.drafts.get('bar:' + id) === text) S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
     for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id && o.text.value === text) { o.text.value = ''; o.grow(); } // keep anything typed while the send was in flight
     if (submit) {

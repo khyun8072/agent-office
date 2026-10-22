@@ -234,11 +234,24 @@ function logSent(emp, len, ok, action = 'send') {
     fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${emp.id}\t${clip(emp.title, 80).replace(/[\t\r\n]+/g, ' ')}\t${len}\t${ok ? 'ok' : 'fail'}\taction=${action}\n`);
   } catch (e) { console.error('sent.log failed:', e.message); }
 }
+// Text left on Claude's input line (typed in the terminal, never submitted) would be glued to ours and submitted together.
+// The screen text cannot tell it from Claude's grey suggestion text, so when anything is there we clear the line (Ctrl+U)
+// and report what was there, so the user can still see it.
+async function clearInputLine(emp) {
+  if (emp.model !== 'claude') return null;
+  const s = await readScreen(emp);
+  if (!s || s.promptIdx < 0 || !s.rest) return null;
+  const w = await rawWrite(emp.workspaceId, emp.id, '\x15');
+  if (!w.ok) return null;
+  await new Promise((r) => setTimeout(r, 150));
+  return s.rest;
+}
 async function deliver(res, emp, text, submit) {
+  const cleared = submit ? await clearInputLine(emp) : null;
   const args = ['terminals', 'send', '--local', '--workspace', emp.workspaceId, '--terminal', emp.id, '--text', text, ...(submit ? [] : ['--no-submit']), '--json'];
   const r = await run(args, 15000);
   logSent(emp, text.length, r.ok);
-  sendJson(res, 200, r);
+  sendJson(res, 200, cleared ? { ...r, clearedLine: clip(cleared, 200) } : r);
 }
 async function handleSend(req, res, q) {
   const body = await readBody(req, 64 * 1024);
@@ -367,6 +380,26 @@ async function handleScreen(res, q) {
   sendJson(res, 200, { ok: true, lines: lines.slice(-60), at: Date.now(), context: screenContext(lines) });
 }
 
+// A file dropped/picked in the composer: the browser never reveals its original path, so we keep a copy in
+// data/uploads/ and hand back that absolute path for the composer to insert. Only same-origin pages may upload.
+const UPLOAD_MAX = 50 * 1024 * 1024, UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+async function handleUpload(req, res, q) {
+  const o = req.headers.origin;
+  if (o && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(o)) return sendJson(res, 403, { ok: false, error: 'forbidden origin' });
+  const base = path.basename(String(q.get('name') || '')).replace(/[\x00-\x1f\/\\:*?"<>|]/g, '_').slice(-120).trim() || 'file';
+  const chunks = []; let size = 0;
+  await new Promise((resolve, reject) => {
+    req.on('data', (c) => { size += c.length; if (size > UPLOAD_MAX) { reject(Object.assign(new Error('파일이 너무 커요 (최대 50MB)'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', resolve); req.on('error', reject);
+  });
+  const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  const dest = path.join(UPLOAD_DIR, `${stamp}-${base}`);
+  fs.writeFileSync(dest, Buffer.concat(chunks), { flag: 'wx' });
+  sendJson(res, 200, { ok: true, path: dest, size });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
@@ -383,6 +416,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
+      if (req.method === 'POST' && p === '/api/upload') return await handleUpload(req, res, q);
       if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);
       if (req.method === 'POST' && p === '/api/create') return await handleCreate(req, res, q);
       if (req.method === 'POST' && p === '/api/interrupt') return await handleInterrupt(req, res, q);
