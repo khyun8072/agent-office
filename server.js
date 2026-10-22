@@ -9,6 +9,7 @@ import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
 import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists } from './lib/observer.js';
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
 import { readReport, readRecent, readChat } from './lib/transcript.js';
+import { analyzeScreen, clearDone } from './lib/screen.js';
 
 const PORT = Number(process.env.PORT) || 4777;
 const HOST = '127.0.0.1';
@@ -203,10 +204,10 @@ function resolveTarget(id, demoFlag) {
   if (!emp.workspaceId || !/^[A-Za-z0-9_-]{1,64}$/.test(emp.workspaceId)) return { status: 404, error: '워크스페이스를 찾을 수 없음' };
   return { emp };
 }
-function logSent(emp, len, ok) {
+function logSent(emp, len, ok, action = 'send') {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${emp.id}\t${clip(emp.title, 80).replace(/[\t\r\n]+/g, ' ')}\t${len}\t${ok ? 'ok' : 'fail'}\n`);
+    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${emp.id}\t${clip(emp.title, 80).replace(/[\t\r\n]+/g, ' ')}\t${len}\t${ok ? 'ok' : 'fail'}\taction=${action}\n`);
   } catch (e) { console.error('sent.log failed:', e.message); }
 }
 async function deliver(res, emp, text, submit) {
@@ -221,7 +222,42 @@ async function handleSend(req, res, q) {
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
   if (typeof body.text !== 'string' || !body.text.length) return sendJson(res, 400, { ok: false, error: '보낼 내용이 비어 있어요' });
   if (body.text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `내용이 너무 길어요 (최대 ${MAX_TEXT}자)` });
+  if (body.clearFirst === true) return await clearAndSend(res, t.emp, body.text);
   await deliver(res, t.emp, body.text, body.submit !== false);
+}
+// /clear -> wait until the agent prompt is idle and empty again (poll 500ms, max 10s) -> send the text. Never sends the text if the clear is unconfirmed.
+const CLEAR_WAIT_MS = 10000, CLEAR_POLL_MS = 500;
+const termArgs = (emp) => ['--local', '--workspace', emp.workspaceId, '--terminal', emp.id];
+const readScreen = async (emp) => { const r = await run(['terminals', 'read', ...termArgs(emp), '--json'], 8000); return r.ok ? analyzeScreen(r.result?.text, emp.model) : null; };
+async function clearAndSend(res, emp, text) {
+  const steps = [];
+  const fail = (error) => { logSent(emp, text.length, false, 'clear+send'); sendJson(res, 200, { ok: false, error, steps }); };
+  const before = await readScreen(emp);
+  if (!before) { steps.push({ step: 'read-before', ok: false }); return fail('화면을 읽지 못해 /clear 를 보내지 않았어요'); }
+  const c = await run(['terminals', 'send', ...termArgs(emp), '--text', '/clear', '--json'], 15000);
+  steps.push({ step: 'clear', ok: c.ok, ...(c.ok ? {} : { error: c.error }) });
+  if (!c.ok) return fail(`/clear 를 보내지 못했어요: ${c.error}`);
+  const t0 = Date.now(); let polls = 0, done = false;
+  while (Date.now() - t0 < CLEAR_WAIT_MS) {
+    await new Promise((r) => setTimeout(r, CLEAR_POLL_MS));
+    polls++; const now = await readScreen(emp);
+    if (now && clearDone(before, now)) { done = true; break; }
+  }
+  steps.push({ step: 'wait-idle', ok: done, ms: Date.now() - t0, polls });
+  if (!done) return fail('/clear 완료를 확인하지 못해 지시는 보내지 않았어요');
+  const s = await run(['terminals', 'send', ...termArgs(emp), '--text', text, '--json'], 15000);
+  steps.push({ step: 'send', ok: s.ok, ...(s.ok ? {} : { error: s.error }) });
+  logSent(emp, text.length, s.ok, 'clear+send');
+  sendJson(res, 200, s.ok ? { ok: true, steps } : { ok: false, error: s.error, steps });
+}
+// Closes the terminal (dispose). Target comes only from the snapshot; demo/offline are refused by resolveTarget.
+async function handleClose(req, res, q) {
+  const body = await readBody(req, 4 * 1024);
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  const r = await run(['terminals', 'close', ...termArgs(t.emp), '--json'], 15000);
+  logSent(t.emp, 0, r.ok, 'close');
+  sendJson(res, 200, r);
 }
 async function handleKey(req, res, q) {
   const body = await readBody(req, 4 * 1024);
@@ -281,6 +317,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
+      if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);
       if (req.method === 'POST' && p === '/api/key') return await handleKey(req, res, q);
       if (req.method === 'POST' && p === '/api/open') return handleOpen(res, await readBody(req));
       return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });

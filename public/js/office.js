@@ -74,14 +74,14 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
         ${it.state === 'approval' ? `<span class="alert" style="left:${sprX + Math.round(z.sprW * 0.5)}px;top:${z.sprTop + Math.round(z.u * 2)}px;width:${aw}px;height:${ah}px;background-image:${url(alertArt())}"></span>` : ''}
         <span class="spr" style="--cw:${z.sprW}px;--ch:${z.sprH}px;left:${sprX}px;top:${z.sprTop}px;${spriteStyle(it.pose, it.id)}"></span>
         <span class="desk" style="width:${deskW}px;height:${deskH}px;left:${deskX}px;top:${deskTop}px;background-image:${url(dk)}"></span>
-        <span class="stat" style="top:${statTop}px" data-k="${esc(d.kind)}"><i class="mdot" data-model="${esc(it.model)}"></i>${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}<b>${esc(it.title)}</b><em>${esc(d.verb)}</em></span>
+        <span class="stat${z.sl >= 2 ? ' two' : ''}${z.colw >= 120 ? ' dot' : ''}${z.colw >= 170 && z.sl === 1 ? ' verb' : ''}" style="top:${statTop}px;height:${z.statH}px;--lines:${z.sl}" data-k="${esc(d.kind)}"><i class="mdot" data-model="${esc(it.model)}"></i>${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}<b>${esc(it.title)}</b><em>${esc(d.verb)}</em></span>
         ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:${z.sprTop + 10}px">${esc(it.badge)}</span>` : ''}
       </button>${ihtml}</div>`;
   }
   function zoneHtml(zn, z) {
     let h = `<section class="zone" data-pal="${zn.pal % 6}" style="left:${zn.x}px;top:${zn.y}px;width:${zn.w}px;height:${zn.h}px;--carpet:${url(carpetTile(zn.pal))}" aria-label="${esc(`${zn.title} 부서, ${zn.count}명`)}">
       <div class="carpet"></div>
-      <div class="sign" title="${esc(`${zn.title}${zn.branch ? ' · ' + zn.branch : ''}`)}"><b>${esc(zn.title)}</b>${zn.custom ? '<em class="ed" title="직접 지은 이름">✎</em>' : ''}${zn.branch ? `<code>${esc(zn.branch)}</code>` : ''}<i>${zn.count}</i></div>`;
+      <div class="sign" title="${esc(`${zn.title}${zn.branch ? ' · ' + zn.branch : ''}`)}"><b>${esc(zn.title)}</b>${zn.custom ? '<em class="ed" title="직접 지은 이름">✎</em>' : ''}${zn.branch ? `${zn.w >= 240 ? `<code>${esc(zn.branch)}</code>` : ''}` : ''}<i>${zn.count}</i></div>`;
     if (zn.plan.empty) h += '<p class="zempty">출근자 없음</p>';
     for (const c of zn.plan.cells) h += cellHtml({ ...c, y: c.y + SIGN_H + ZPADT }, zn, z);
     return h + '</section>';
@@ -132,7 +132,7 @@ export function createOffice(root, { onSelect, onWaiting, onGuide }) {
     const W = Math.floor(root.clientWidth), rootH = Math.floor(root.clientHeight);
     updateBoard(m.stats);
     if (W < 40 || rootH < 80) return;
-    const wallH = Math.round(Math.min(156, Math.max(84, rootH * 0.2)));
+    const wallH = Math.round(Math.min(104, Math.max(52, rootH * 0.1)));
     const sig = JSON.stringify([m, selId, W, rootH, Math.floor(Date.now() / 30000)]);
     if (sig === lastSig) return; lastSig = sig;
     wall.style.height = wallH + 'px'; wallrow.style.zoom = (wallH / 156).toFixed(3);
