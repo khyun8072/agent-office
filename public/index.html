@@ -43,6 +43,7 @@
     <header class="top">
       <nav class="crumb" aria-label="현재 위치"><span>agentoffice</span><i>/</i><span id="crumbView">오피스</span><i>/</i><b id="crumbFloor">전체 오피스</b></nav>
       <div class="chips">
+        <button type="button" class="chip help" id="helpBtn" aria-label="사용법" title="사용법">?</button>
         <span class="chip on-device" title="모든 데이터는 이 기기 안에서만 처리돼요">ON YOUR DEVICE</span>
         <span class="chip calls" id="callsChip" title="관측을 위해 모델을 호출한 횟수">관측 모델 호출 0회</span>
         <button type="button" class="chip wait" id="waitChip" aria-haspopup="dialog">대기 <b id="waitCount">0</b></button>
@@ -76,6 +77,13 @@
       </section>
       <section id="viewReports" aria-label="완료 보고함" hidden></section>
     </main>
+    <div id="cmdbar" class="cmdbar" role="region" aria-label="세션에 보내기">
+      <div class="cmdtop"><button type="button" id="cmdPick" class="cmdpick" aria-haspopup="listbox">받는 세션 ▾</button><span id="cmdInfo" class="cmdinfo"></span><kbd>⌘K</kbd></div>
+      <div id="cmdMenu" class="cmdmenu" hidden><input type="search" id="cmdSearch" placeholder="세션 이름·워크스페이스 검색" autocomplete="off" aria-label="받는 세션 검색"><div id="cmdList" role="listbox"></div></div>
+      <div class="cmdrow"><div class="cmdwrap"><textarea id="cmdText" rows="2" maxlength="8000" aria-labelledby="cmdHead" placeholder="일 시키기 — ⌘Enter(Ctrl+Enter)로 보내기, Enter 는 줄바꿈, @이름 으로 세션 지정"></textarea><div id="atMenu" class="cmdmenu at" role="listbox" hidden></div></div>
+      <div class="cmdside"><button type="button" id="cmdSend" class="btn">보내기</button><label><input type="checkbox" id="cmdNoSub"> Enter 없이 입력만</label></div></div>
+      <div class="cmdfoot"><span id="cmdHead"></span><span id="cmdErr" class="errtxt" role="alert"></span></div>
+    </div>
   </div>
 </div>
 
@@ -84,7 +92,13 @@
     <div class="mhead"><h2 id="modalTitle">대기 중인 항목</h2><button type="button" id="modalClose" aria-label="닫기">✕</button></div>
     <div class="seg" id="waitSeg" role="group" aria-label="대기 종류"></div>
     <div id="waitList" class="waitlist"></div>
-    <p class="mnote">필터·검색과 관계없이 모든 층의 대기를 보여줘요. 답변·승인은 원래 도구에서 해주세요.</p>
+    <p class="mnote" id="waitNote">필터·검색과 관계없이 모든 층의 대기를 보여줘요. 결재는 「상세 열기」에서 답할 수 있어요.</p>
+  </div>
+</div>
+<div id="guide" class="modal" hidden>
+  <div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="mhead"><h2 id="guideTitle">사용법</h2><button type="button" id="guideClose" aria-label="닫기">✕</button></div>
+    <div id="guideBody" class="guide"></div>
   </div>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
