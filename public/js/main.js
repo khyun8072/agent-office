@@ -170,7 +170,8 @@ function fitOfficeBox() {
   const box = $('#map'); if (!box || $('#viewOffice').hidden) return;
   const hint = $('.maphint');
   const top = box.getBoundingClientRect().top + window.scrollY;
-  const h = Math.max(260, window.innerHeight - top - (hint ? hint.offsetHeight + 8 : 0) - 16);
+  const padB = parseFloat(getComputedStyle($('.main')).paddingBottom) || 0; // .main's bottom padding also counts, or the page scrolls by it
+  const h = Math.max(260, window.innerHeight - top - (hint ? hint.offsetHeight + 8 : 0) - padB - 4);
   if (box.style.height !== h + 'px') box.style.height = h + 'px';
   fitDetail();
 }
