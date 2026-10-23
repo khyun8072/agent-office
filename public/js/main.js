@@ -506,7 +506,7 @@ function orgHtml(e) {
     <dt>인턴</dt><dd>${interns.length ? `<ul class="interns">${interns.map((i) => `<li><b>${esc(i.description || '(설명 없음)')}</b>${i.subagentType ? ` <code>${esc(i.subagentType)}</code>` : ''}${i.startedAt ? ` <small>${rel(i.startedAt)} 시작</small>` : ''}</li>`).join('')}</ul>` : '<span class="muted">실행 중인 인턴 없음</span>'}</dd></dl></section>`;
 }
 // ---- chat / screen panel (persistent element: re-rendering the detail must not wipe scroll or focus)
-const KEYS = [['enter', 'Enter'], ['esc', 'Esc'], ['up', '↑'], ['down', '↓'], ['1', '1'], ['2', '2'], ['3', '3'], ['ctrl-c', 'Ctrl+C']];
+const KEYS = [['enter', 'Enter'], ['esc', 'Esc'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['tab', 'Tab'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['ctrl-c', 'Ctrl+C']];
 function destroyPanel() { stopPolling(); S.panel = null; }
 const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 60;
 function makeView(box, pill) {
@@ -688,7 +688,7 @@ function syncScreen() {
   const P = S.panel;
   if (!P || !S.selectedId || S.view !== 'office' || S.demo) { stopPolling(); return; }
   if (!P.timer) {
-    const tick = () => { fetchChat(); if (P.tab === 'screen' || empById(P.empId)?.state === 'approval') fetchScreen(); };
+    const tick = () => { fetchChat(); if (P.tab === 'screen' || empById(P.empId)?.state === 'approval' || P.menuUntil > Date.now() || menuOpen(P.lines)) fetchScreen(); };
     tick(); P.timer = setInterval(() => { if (document.visibilityState === 'visible') tick(); }, 3000);
   }
   renderApproval(P);
@@ -699,7 +699,7 @@ function parseChoices(lines) {
   const tail = (lines || []).slice(-30); const found = new Map(); let last = null;
   for (const l of tail) {
     const m = /^(\s*)([›>❯▶●○◉*]?)\s*(\d)[.)]\s+(.{1,120})$/.exec(l);
-    if (m) { last = { n: m[3], label: m[4].trim(), selected: !!m[2] && m[2] !== '*', indent: l.indexOf(m[4]) }; found.set(m[3], last); continue; }
+    if (m) { last = { n: m[3], label: m[4].trim().replace(/\s{2,}/g, ' — '), selected: !!m[2] && m[2] !== '*', indent: l.indexOf(m[4]) }; found.set(m[3], last); continue; }
     // an option wrapped onto the next line(s): indented at least as far as its label
     if (last && l.trim() && l.search(/\S/) >= last.indent && !/Esc to|Tab to/i.test(l)) last.label += ' ' + l.trim(); else last = null;
   }
@@ -722,12 +722,15 @@ function approvalHtml(id, lines, attrs) {
     <pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>
     ${v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
     <div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost" data-akey="${esc(c.n)}" title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${esc(trunc(c.label, 60))}</button>`).join('') || '<span class="muted">번호 선택지를 찾지 못했어요. 화면 탭을 확인하세요.</span>'}
-    <button type="button" class="btn" data-akey="enter" ${attrs}>Enter 보내기</button></div>
+    <button type="button" class="btn" data-akey="enter" ${attrs}>Enter 보내기</button><button type="button" class="btn ghost" data-akey="esc" title="메뉴를 닫아요(바꾸지 않음)" ${attrs}>Esc 취소</button></div>
     <small class="muted">숫자만 눌러서 바로 선택되지 않으면 Enter 를 한 번 더 눌러야 해요. 두 번 누르면 다음 질문까지 답해질 수 있으니 화면을 보고 누르세요.</small></div>`;
 }
+// a numbered picker is on screen: its footer says how to leave it, and option lines are there
+const menuOpen = (lines) => { const t = (lines || []).slice(-8).join('\n'); return /Esc to (cancel|go back|exit|close)/i.test(t) && parseChoices(lines).length > 0; };
 function renderApproval(P) {
   const box = P.q('approval'); const e = empById(P.empId);
-  const on = !P.demo && e?.state === 'approval';
+  // a permission request, or any numbered menu a slash command opened (/model, /resume, ...)
+  const on = !P.demo && (e?.state === 'approval' || menuOpen(P.lines));
   box.hidden = !on; if (!on) { box.innerHTML = ''; return; }
   const html = approvalHtml(P.empId, P.lines, '');
   if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; const pre = box.querySelector('.apprraw'); if (pre) pre.scrollTop = pre.scrollHeight; }
@@ -832,7 +835,12 @@ function histKey(ev, ta, h, list) {
   }
   return false;
 }
-const compHtml = () => `<div class="comp"><textarea data-c="text" rows="1" maxlength="8000" aria-label="이 세션에 보내기" placeholder="이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시"></textarea>
+// slash commands offered in the composer (the agent itself does the work; menus it opens show up as 「선택지」)
+const SLASH = {
+  claude: [['/model', '모델 바꾸기 (메뉴)'], ['/effort', 'effort 바꾸기'], ['/clear', '대화 문맥 비우기'], ['/compact', '대화 요약해서 문맥 줄이기'], ['/context', '문맥 사용량 보기'], ['/usage', '사용 한도 보기'], ['/cost', '이 세션 비용 보기'], ['/status', '상태 보기'], ['/resume', '이전 대화 이어가기 (메뉴)'], ['/rewind', '이전 시점으로 되돌리기 (메뉴)'], ['/fast', 'Fast 모드 켜기/끄기'], ['/memory', '메모리 파일 편집'], ['/mcp', 'MCP 서버 보기'], ['/permissions', '권한 규칙 보기'], ['/config', '설정 (메뉴)'], ['/init', 'CLAUDE.md 만들기'], ['/review', '변경 리뷰'], ['/help', '도움말']],
+  codex: [['/model', '모델·effort 바꾸기 (메뉴)'], ['/approvals', '승인 방식 바꾸기 (메뉴)'], ['/status', '상태·사용량 보기'], ['/compact', '대화 요약해서 문맥 줄이기'], ['/new', '새 대화 시작'], ['/diff', '변경 내용 보기'], ['/review', '변경 리뷰'], ['/init', 'AGENTS.md 만들기'], ['/mcp', 'MCP 서버 보기'], ['/mention', '파일 언급'], ['/quit', '종료']],
+};
+const compHtml = () => `<div class="comp"><div class="compmenu slashmenu" data-c="slash" role="listbox" hidden></div><textarea data-c="text" rows="1" maxlength="8000" aria-label="이 세션에 보내기" placeholder="이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시"></textarea>
   <div class="comprow"><label class="nosub"><input type="checkbox" data-c="nosub"> Enter 없이 입력만</label><span class="errtxt" data-c="err" role="alert"></span><span class="sp"></span><span class="ctxhint" data-c="hint" hidden>문맥이 거의 찼어요</span>
   <span class="mwrap"><button type="button" class="btn ghost small" data-c="attach" title="파일을 올려 경로를 넣어요 — 입력창에 끌어다 놓거나 붙여넣어도 돼요">📎 파일</button><input type="file" data-c="file" multiple hidden><button type="button" class="btn ghost small" data-c="hbtn" title="이전에 보낸 지시 10개">↑ 이전 지시</button><div class="compmenu histmenu" data-c="hmenu" role="menu" hidden></div></span>
   <span class="mwrap"><button type="button" class="btn ghost small" data-c="more" aria-haspopup="menu" aria-label="더 보기" title="더 보기">⋯</button><div class="compmenu" data-c="menu" role="menu" hidden><button type="button" role="menuitem" data-c="clear" title="먼저 /clear 로 대화 문맥을 비운 뒤 보내요">/clear 후 보내기…</button></div></span>
@@ -840,6 +848,16 @@ const compHtml = () => `<div class="comp"><textarea data-c="text" rows="1" maxle
 function wireComposer(root, getId) {
   const f = (n) => root.querySelector(`[data-c=${n}]`);
   const c = { root, getId, hist: { idx: -1, draft: '' }, hbtn: f('hbtn'), hmenu: f('hmenu'), stop: f('stop'), text: f('text'), send: f('send'), nosub: f('nosub'), err: f('err'), menu: f('menu'), more: f('more'), clear: f('clear') };
+  // "/" at the start: suggest the agent's slash commands (Tab or click fills it in; Enter still sends what is typed)
+  c.slash = f('slash');
+  c.slashRender = () => {
+    const m = /^\/(\S*)$/.exec(c.text.value); const e = empById(getId());
+    if (!m || !e) { c.slash.hidden = true; return; }
+    const list = (SLASH[e.model] || SLASH.claude).filter(([n]) => n.slice(1).startsWith(m[1].toLowerCase())).slice(0, 8);
+    c.slash.hidden = !list.length; c.slash._l = list;
+    c.slash.innerHTML = list.map(([n, d], i) => `<button type="button" role="option" data-sl="${i}"><code>${esc(n)}</code><small>${esc(d)}</small></button>`).join('');
+  };
+  c.slash.addEventListener('mousedown', (ev) => { const b = ev.target.closest('[data-sl]'); if (!b) return; ev.preventDefault(); c.text.value = c.slash._l[Number(b.dataset.sl)][0] + ' '; c.slash.hidden = true; c.text.dispatchEvent(new Event('input', { bubbles: true })); c.text.focus(); });
   c.grow = () => {
     // the chat above shrinks as the box grows: keep its bottom edge where it was in the same frame (no jump, no jitter)
     const views = Object.values(S.panel?.views || {}).filter((v) => v.box.clientHeight); const keep = views.map((v) => v.box.scrollHeight - v.box.scrollTop - v.box.clientHeight);
@@ -855,10 +873,12 @@ function wireComposer(root, getId) {
     c.text.placeholder = e?.state === 'offline' ? '퇴근한 세션에는 보낼 수 없어요' : `이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시${canStop(e) ? ' · Esc 중단' : ''}`;
   };
   c.text.addEventListener('input', () => {
-    const id = getId(); S.drafts.set('bar:' + id, c.text.value); c.grow(); if (!c.histSet) c.hist.idx = -1;
+    const id = getId(); S.drafts.set('bar:' + id, c.text.value); c.grow(); if (!c.histSet) c.hist.idx = -1; c.slashRender();
     for (const o of Object.values(S.panel?.comps || {})) if (o !== c && o.getId() === id) { o.text.value = c.text.value; o.grow(); }
   });
   c.text.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Tab' && !c.slash.hidden && c.slash._l?.length) { ev.preventDefault(); c.text.value = c.slash._l[0][0] + ' '; c.slash.hidden = true; c.text.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    if (ev.key === 'Escape' && !c.slash.hidden) { ev.preventDefault(); ev.stopPropagation(); c.slash.hidden = true; return; }
     if (histKey(ev, c.text, c.hist, () => histList(getId()))) return;
     // plain Esc = interrupt (like the terminal), only while the target is working; otherwise it falls through to the usual rules
     if (ev.key === 'Escape' && !ev.isComposing && ev.keyCode !== 229 && canStop(empById(getId()))) { ev.preventDefault(); ev.stopPropagation(); interruptSession(getId(), true); return; }
@@ -940,6 +960,7 @@ async function composerSend(c, clearFirst) {
     if (r.clearedLine) toast(`터미널 입력줄에 있던 「${trunc(r.clearedLine, 40)}」(남은 글 또는 추천 문구)를 비우고 보냈어요`);
     c.err.textContent = ''; if (S.drafts.get('bar:' + id) === text) S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
     for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id && o.text.value === text) { o.text.value = ''; o.grow(); } // keep anything typed while the send was in flight
+    if (S.panel?.empId === id && /^\s*\//.test(text)) { S.panel.menuUntil = Date.now() + 60000; setTimeout(fetchScreen, 900); } // a slash command may open a picker
     if (submit) {
       S.pending.set(id, [...(S.pending.get(id) || []), { role: 'user', text, at: sentAt, queued: e.state === 'working' }]); S.awaiting.set(id, sentAt);
       S.panel?.empId === id && renderChat(true, 'bottom');

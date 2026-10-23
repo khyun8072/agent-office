@@ -190,13 +190,13 @@ function handleOpen(res, body) {
 // ---------- phase 2: send input / read screen (ids resolved ONLY from the current snapshot) ----------
 const MAX_TEXT = 8000;
 const SENT_LOG = path.join(DATA_DIR, 'sent.log');
-const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 'ctrl-c': '\x03' };
+const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 'ctrl-c': '\x03' };
 // Measured on a throwaway terminal: `terminals send --no-submit` pastes text, so ESC/Tab/arrows never act as keys
 // (ESC is stripped). Enter works as an empty submit; digits and Ctrl-C (running foreground process) pass through.
 // Esc/arrows/Tab therefore go through the host-service's raw pty write (tRPC terminal.writeInput — the same service the CLI talks to;
 // measured on throwaway Claude Code + Codex terminals: a single ESC interrupts the turn, ESC[A recalls history).
 // digits and Enter too: a pasted "1" is not a key press for Claude's numbered menu, so it needed an extra Enter
-const RAW_KEYS = new Set(['esc', 'up', 'down', 'tab', 'enter', '1', '2', '3', '4']);
+const RAW_KEYS = new Set(['esc', 'up', 'down', 'left', 'right', 'tab', 'enter', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 function hostManifest() {
   try {
     const dir = path.join(HOME, '.superset', 'host');
