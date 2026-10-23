@@ -190,13 +190,13 @@ function handleOpen(res, body) {
 // ---------- phase 2: send input / read screen (ids resolved ONLY from the current snapshot) ----------
 const MAX_TEXT = 8000;
 const SENT_LOG = path.join(DATA_DIR, 'sent.log');
-const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 'ctrl-c': '\x03' };
+const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', s: 's', space: ' ', 'ctrl-c': '\x03' };
 // Measured on a throwaway terminal: `terminals send --no-submit` pastes text, so ESC/Tab/arrows never act as keys
 // (ESC is stripped). Enter works as an empty submit; digits and Ctrl-C (running foreground process) pass through.
 // Esc/arrows/Tab therefore go through the host-service's raw pty write (tRPC terminal.writeInput — the same service the CLI talks to;
 // measured on throwaway Claude Code + Codex terminals: a single ESC interrupts the turn, ESC[A recalls history).
 // digits and Enter too: a pasted "1" is not a key press for Claude's numbered menu, so it needed an extra Enter
-const RAW_KEYS = new Set(['esc', 'up', 'down', 'left', 'right', 'tab', 'enter', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+const RAW_KEYS = new Set(['esc', 'up', 'down', 'left', 'right', 'tab', 'enter', '1', '2', '3', '4', '5', '6', '7', '8', '9', 's', 'space']);
 function hostManifest() {
   try {
     const dir = path.join(HOME, '.superset', 'host');
@@ -567,6 +567,55 @@ async function handleWsCreate(req, res) {
   sendJson(res, 200, { ok: true, workspace: { id: ws.id, name: ws.name, branch: ws.branch, type: ws.type } });
 }
 
+// Slash suggestions beyond the built-ins: the user's and the project's skills/commands, enabled plugins' skills (Claude),
+// custom prompts (Codex). Names + one-line descriptions only, read from the first 3KB of each file. Cached 60s.
+const slashCache = new Map();
+function claudeConfigDirs() {
+  let home = []; try { home = fs.readdirSync(HOME).filter((n) => n.startsWith('.claude')).map((n) => path.join(HOME, n)); } catch { /* none */ }
+  return [...new Set([process.env.CLAUDE_CONFIG_DIR, ...home].filter(Boolean))].filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+}
+function describeMd(file) {
+  try {
+    const fd = fs.openSync(file, 'r'); const b = Buffer.alloc(3072); const n = fs.readSync(fd, b, 0, 3072, 0); fs.closeSync(fd);
+    const t = b.toString('utf8', 0, n); const m = /^description:[ \t]*(.*)$/m.exec(t); if (!m) return '';
+    let v = m[1].trim();
+    if (/^[|>][-+]?$/.test(v)) { // YAML block scalar: the indented lines below it
+      const rest = t.slice(m.index + m[0].length + 1).split('\n'); const body = [];
+      for (const l of rest) { if (l.trim() && !/^\s/.test(l)) break; body.push(l.trim()); }
+      v = body.join(' ').trim();
+    }
+    return clip(v.replace(/^["']|["']$/g, ''), 90);
+  } catch { return ''; }
+}
+function listDirs(d) { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^[._]/.test(e.name)).map((e) => e.name); } catch { return []; } }
+function listMd(d) { try { return fs.readdirSync(d).filter((n) => n.endsWith('.md') && !n.startsWith('.')); } catch { return []; } }
+function slashFor(emp) {
+  const key = `${emp.model}|${emp.worktreePath || ''}`; const hit = slashCache.get(key);
+  if (hit && Date.now() - hit.at < 60000) return hit.list;
+  const out = new Map(); const add = (name, desc, src) => { if (!out.has(name)) out.set(name, [name, desc || src, src]); };
+  if (emp.model === 'codex') {
+    const pd = path.join(HOME, '.codex', 'prompts'); for (const f of listMd(pd)) add(`/prompts:${f.slice(0, -3)}`, describeMd(path.join(pd, f)), 'Codex 프롬프트');
+  } else {
+    const roots = [...claudeConfigDirs().map((d) => [d, '내 스킬']), ...(emp.worktreePath ? [[path.join(emp.worktreePath, '.claude'), '프로젝트']] : [])];
+    for (const [r, src] of roots) {
+      for (const n of listDirs(path.join(r, 'skills'))) { const f = path.join(r, 'skills', n, 'SKILL.md'); if (fs.existsSync(f)) add(`/${n}`, describeMd(f), src); }
+      for (const f of listMd(path.join(r, 'commands'))) add(`/${f.slice(0, -3)}`, describeMd(path.join(r, 'commands', f)), src);
+    }
+    for (const d of claudeConfigDirs()) { // enabled plugins: /plugin:skill
+      let inst = {}, enabled = {};
+      try { inst = JSON.parse(fs.readFileSync(path.join(d, 'plugins', 'installed_plugins.json'), 'utf8')); inst = inst.plugins || inst; } catch { continue; }
+      try { enabled = JSON.parse(fs.readFileSync(path.join(d, 'settings.json'), 'utf8')).enabledPlugins || {}; } catch { /* none */ }
+      for (const [id, v] of Object.entries(inst)) {
+        if (enabled[id] !== true) continue; const ip = (Array.isArray(v) ? v[0] : v)?.installPath; if (!ip) continue; const pn = id.split('@')[0];
+        for (const n of listDirs(path.join(ip, 'skills'))) { const f = path.join(ip, 'skills', n, 'SKILL.md'); if (fs.existsSync(f)) add(`/${pn}:${n}`, describeMd(f), pn); }
+        for (const f of listMd(path.join(ip, 'commands'))) add(`/${pn}:${f.slice(0, -3)}`, describeMd(path.join(ip, 'commands', f)), pn);
+      }
+    }
+  }
+  const list = [...out.values()].sort((a, b) => a[0].localeCompare(b[0]));
+  slashCache.set(key, { at: Date.now(), list }); return list;
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
@@ -583,6 +632,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'GET' && p === '/api/usage') return await handleUsage(res);
+      if (req.method === 'GET' && p === '/api/slash') { const t = resolveTarget(q.get('id') || '', q.get('demo') === '1'); if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error }); return sendJson(res, 200, { ok: true, list: slashFor(t.emp) }); }
       if (req.method === 'POST' && p === '/api/workspaces/create') { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 만들 수 없어요' }); return await handleWsCreate(req, res); }
       if (p === '/api/shells' || p.startsWith('/api/shells/')) { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 쓸 수 없어요' }); return await handleShells(req, res, p); }
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);

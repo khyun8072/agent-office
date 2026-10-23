@@ -615,3 +615,7 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .slashmenu{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;max-height:260px;overflow:auto;z-index:30}
 .slashmenu button{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left}
 .slashmenu code{color:#5fb882;font-weight:700;min-width:7em}.slashmenu small{color:var(--mut)}
+.apprbtns .btn.cur{border-color:#5fb882}
+.apprbtns.keysrow{margin-top:6px}
+.slashmenu small i{font-style:normal;color:#8b93b5;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-right:4px}
+.slashmenu{max-height:320px}

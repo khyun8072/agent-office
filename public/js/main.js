@@ -538,6 +538,7 @@ function buildPanel(e) {
     if (chatAction(ev)) return;
     if (ev.target.closest('[data-p=refresh]')) { fetchScreen(); return; }
     const a = ev.target.closest('[data-akey]'); if (a) { answerKey(P.empId, a.dataset.akey); return; }
+    const mv = ev.target.closest('[data-amove]'); if (mv) { moveCursor(P.empId, Number(mv.dataset.amove)); return; }
     const b = ev.target.closest('[data-key]'); if (!b || b.disabled) return;
     if (b.dataset.key === 'ctrl-c' && !confirm('이 세션에 Ctrl+C 를 보낼까요? 실행 중인 작업이 중단될 수 있어요.')) return;
     answerKey(P.empId, b.dataset.key);
@@ -562,7 +563,7 @@ function markReadIfViewing() {
 }
 function syncDisabled() {
   const P = S.panel; if (!P) return; const off = P.busy || P.demo;
-  P.el.querySelectorAll('[data-key],[data-akey]').forEach((b) => { b.disabled = off || KEYS.find((k) => k[0] === b.dataset.key)?.[2] === 'x'; });
+  P.el.querySelectorAll('[data-key],[data-akey],[data-amove]').forEach((b) => { b.disabled = off || KEYS.find((k) => k[0] === b.dataset.key)?.[2] === 'x'; });
   P.q('refresh').disabled = P.demo;
 }
 // renderDetail replaces #detail's innerHTML, which detaches this element and resets every scrollTop to 0,
@@ -698,8 +699,8 @@ function syncScreen() {
 function parseChoices(lines) {
   const tail = (lines || []).slice(-30); const found = new Map(); let last = null;
   for (const l of tail) {
-    const m = /^(\s*)([›>❯▶●○◉*]?)\s*(\d)[.)]\s+(.{1,120})$/.exec(l);
-    if (m) { last = { n: m[3], label: m[4].trim().replace(/\s{2,}/g, ' — '), selected: !!m[2] && m[2] !== '*', indent: l.indexOf(m[4]) }; found.set(m[3], last); continue; }
+    const m = /^(\s*)([›>❯▶●○◉*↑↓]?)\s*(\d{1,2})[.)]\s+(.{1,120})$/.exec(l);
+    if (m) { last = { n: m[3], label: m[4].trim().replace(/\s{2,}/g, ' — '), selected: !!m[2] && !'*↑↓'.includes(m[2]), indent: l.indexOf(m[4]) }; found.set(m[3], last); continue; }
     // an option wrapped onto the next line(s): indented at least as far as its label
     if (last && l.trim() && l.search(/\S/) >= last.indent && !/Esc to|Tab to/i.test(l)) last.label += ' ' + l.trim(); else last = null;
   }
@@ -717,16 +718,39 @@ function approvalView(lines) {
   return { raw: L.slice(start).join('\n'), question };
 }
 function approvalHtml(id, lines, attrs) {
-  const ch = parseChoices(lines); const v = approvalView(lines);
+  const ch = parseChoices(lines); const v = approvalView(lines); const hints = parseHints(lines);
+  const rich = hints.some((h) => ['s', 'left', 'right', 'space'].includes(h.key));
+  // always offer ↑ ↓ Enter Esc; the footer adds the menu's own keys with their meaning
+  const keys = [...hints]; for (const k of ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: 'Esc 취소' }[k] });
   return `<div class="appr"><b>선택지</b> <small>— 화면에서 읽은 내용이에요. 맞는지 보고 누르세요.</small>
     <pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>
     ${v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
-    <div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost" data-akey="${esc(c.n)}" title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${esc(trunc(c.label, 60))}</button>`).join('') || '<span class="muted">번호 선택지를 찾지 못했어요. 화면 탭을 확인하세요.</span>'}
-    <button type="button" class="btn" data-akey="enter" ${attrs}>Enter 보내기</button><button type="button" class="btn ghost" data-akey="esc" title="메뉴를 닫아요(바꾸지 않음)" ${attrs}>Esc 취소</button></div>
-    <small class="muted">숫자만 눌러서 바로 선택되지 않으면 Enter 를 한 번 더 눌러야 해요. 두 번 누르면 다음 질문까지 답해질 수 있으니 화면을 보고 누르세요.</small></div>`;
+    ${ch.length ? `<div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${esc(trunc(c.label, 60))}</button>`).join('')}</div>` : ''}
+    <div class="apprbtns keysrow">${keys.map((h) => `<button type="button" class="btn${h.key === 'enter' ? '' : ' ghost'}" data-akey="${h.key}" ${attrs}>${esc(h.label)}</button>`).join('')}</div>
+    <small class="muted">${rich ? '항목을 누르면 커서만 옮겨요. 아래 버튼(예: 「이 세션에만」, 「기본값으로」)으로 확정하세요.' : ch.length ? '번호를 누르면 그 항목이 바로 선택돼요.' : '↑/↓ 로 고르고 Enter 로 확정해요.'}</small></div>`;
 }
 // a numbered picker is on screen: its footer says how to leave it, and option lines are there
-const menuOpen = (lines) => { const t = (lines || []).slice(-8).join('\n'); return /Esc to (cancel|go back|exit|close)/i.test(t) && parseChoices(lines).length > 0; };
+// a picker is open: its footer says how to leave it, or numbered options sit at the very bottom with no input prompt after them
+// (confirm dialogs like "Switch model?" have no footer; a numbered list in a reply is always followed by the ❯/› prompt)
+const menuOpen = (lines) => {
+  const L = lines || []; if (/\besc to (cancel|go back|exit|close|clear)\b/i.test(L.slice(-8).join('\n'))) return true;
+  const o = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*↑↓]?\s*\d{1,2}[.)]\s+\S/.test(l));
+  return o >= 0 && o >= L.length - 8 && !L.slice(o + 1).some((l) => /^\s*[❯›]\s*(?!\d)/.test(l) || /^\s*─{8,}/.test(l));
+};
+// the menu's own footer ("←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel") -> buttons
+const HINT_KO = { cancel: '취소', confirm: '확인', adjust: '조절', 'set as default': '기본값으로', 'use this session only': '이 세션에만', 'this session only': '이 세션에만', select: '선택', continue: '계속', toggle: '켜기/끄기', switch: '탭 바꾸기', preview: '미리보기', 'go back': '뒤로', back: '뒤로', default: '기본값으로', session: '이 세션에만', clear: '지우기', amend: '고쳐 쓰기' };
+const HINT_KEYS = { enter: ['enter'], 'enter/↓': ['enter'], esc: ['esc'], tab: ['tab'], space: ['space'], s: ['s'], '←/→': ['left', 'right'], '↑/↓': ['up', 'down'], '↑': ['up'], '↓': ['down'] };
+const KEY_GLYPH = { enter: 'Enter', esc: 'Esc', tab: 'Tab', space: 'Space', s: 's', left: '←', right: '→', up: '↑', down: '↓' };
+function parseHints(lines) {
+  const out = []; const seen = new Set();
+  for (const l of (lines || []).slice(-6)) for (const seg of l.split('·')) {
+    const m = /^\s*(enter\/↓|enter|esc|tab|space|←\/→|↑\/↓|↑|↓|s)\s+(?:(?:to|for)\s+)?([a-z][a-z /]{1,40}?)\s*$/i.exec(seg); if (!m) continue; // Codex writes "enter select · esc back"
+    const act = m[2].toLowerCase(); const ko = HINT_KO[act] || act;
+    for (const k of HINT_KEYS[m[1].toLowerCase()] || []) if (!seen.has(k)) { seen.add(k); out.push({ key: k, label: HINT_KEYS[m[1].toLowerCase()].length > 1 ? KEY_GLYPH[k] : `${KEY_GLYPH[k]} ${ko}` }); }
+  }
+  return out;
+}
+
 function renderApproval(P) {
   const box = P.q('approval'); const e = empById(P.empId);
   // a permission request, or any numbered menu a slash command opened (/model, /resume, ...)
@@ -735,6 +759,16 @@ function renderApproval(P) {
   const html = approvalHtml(P.empId, P.lines, '');
   if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; const pre = box.querySelector('.apprraw'); if (pre) pre.scrollTop = pre.scrollHeight; }
   syncDisabled();
+}
+// rich menus: walk the cursor (↑/↓) from the highlighted option to option n, without confirming
+async function moveCursor(id, n) {
+  const P = S.panel; if (!P || P.empId !== id || S.demo) return;
+  const cur = parseChoices(P.lines).find((c) => c.selected); if (!cur) { toast('지금 선택된 항목을 찾지 못했어요. ↑/↓ 를 쓰세요'); return; }
+  const d = n - Number(cur.n); if (!d) return;
+  P.busy = true; syncDisabled();
+  try { for (let i = 0; i < Math.abs(d); i++) await post('/api/key', { employeeId: id, key: d > 0 ? 'down' : 'up' }); }
+  catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); }
+  P.busy = false; syncDisabled(); setTimeout(fetchScreen, 400);
 }
 async function answerKey(id, key) {
   if (S.demo) return;
@@ -835,6 +869,12 @@ function histKey(ev, ta, h, list) {
   }
   return false;
 }
+// skills / custom commands per session, from GET /api/slash (fetched once per session when "/" is first typed)
+const slashLists = new Map(); const slashLoading = new Set();
+function loadSlash(id) {
+  if (slashLists.has(id) || slashLoading.has(id) || S.demo) return; slashLoading.add(id);
+  fetch(api('/api/slash', { id })).then((r) => r.json()).then((b) => { if (b.ok) { slashLists.set(id, b.list); for (const c of Object.values(S.panel?.comps || {})) c.slashRender?.(); } }).catch(() => {}).finally(() => slashLoading.delete(id));
+}
 // slash commands offered in the composer (the agent itself does the work; menus it opens show up as 「선택지」)
 const SLASH = {
   claude: [['/model', '모델 바꾸기 (메뉴)'], ['/effort', 'effort 바꾸기'], ['/clear', '대화 문맥 비우기'], ['/compact', '대화 요약해서 문맥 줄이기'], ['/context', '문맥 사용량 보기'], ['/usage', '사용 한도 보기'], ['/cost', '이 세션 비용 보기'], ['/status', '상태 보기'], ['/resume', '이전 대화 이어가기 (메뉴)'], ['/rewind', '이전 시점으로 되돌리기 (메뉴)'], ['/fast', 'Fast 모드 켜기/끄기'], ['/memory', '메모리 파일 편집'], ['/mcp', 'MCP 서버 보기'], ['/permissions', '권한 규칙 보기'], ['/config', '설정 (메뉴)'], ['/init', 'CLAUDE.md 만들기'], ['/review', '변경 리뷰'], ['/help', '도움말']],
@@ -853,9 +893,12 @@ function wireComposer(root, getId) {
   c.slashRender = () => {
     const m = /^\/(\S*)$/.exec(c.text.value); const e = empById(getId());
     if (!m || !e) { c.slash.hidden = true; return; }
-    const list = (SLASH[e.model] || SLASH.claude).filter(([n]) => n.slice(1).startsWith(m[1].toLowerCase())).slice(0, 8);
+    const q = m[1].toLowerCase(); loadSlash(e.id);
+    // built-ins first (prefix match), then skills/commands from disk (anywhere in the name)
+    const extra = (slashLists.get(e.id) || []).filter(([n]) => !(SLASH[e.model] || SLASH.claude).some(([b]) => b === n));
+    const list = [...(SLASH[e.model] || SLASH.claude).filter(([n]) => n.slice(1).startsWith(q)), ...extra.filter(([n]) => n.slice(1).toLowerCase().includes(q))].slice(0, 30);
     c.slash.hidden = !list.length; c.slash._l = list;
-    c.slash.innerHTML = list.map(([n, d], i) => `<button type="button" role="option" data-sl="${i}"><code>${esc(n)}</code><small>${esc(d)}</small></button>`).join('');
+    c.slash.innerHTML = list.map(([n, d, src], i) => `<button type="button" role="option" data-sl="${i}" title="${esc(d)}"><code>${esc(n)}</code><small>${src ? `<i>${esc(src)}</i> ` : ''}${esc(trunc(d, 60))}</small></button>`).join('');
   };
   c.slash.addEventListener('mousedown', (ev) => { const b = ev.target.closest('[data-sl]'); if (!b) return; ev.preventDefault(); c.text.value = c.slash._l[Number(b.dataset.sl)][0] + ' '; c.slash.hidden = true; c.text.dispatchEvent(new Event('input', { bubbles: true })); c.text.focus(); });
   c.grow = () => {
@@ -1123,7 +1166,7 @@ function guideHtml() {
   const ws = depts().slice().sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const cmdText = '~/.superset/bin/superset browser open --workspace <워크스페이스ID> --url http://127.0.0.1:4777/ --target new-tab';
   return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원을 클릭하거나 Tab·화살표로 고른 뒤 Enter를 누르면 상세가 열려요. 직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 각자 자기 부서(워크스페이스) 카펫의 책상에 앉아 있어요. 방을 옮기지 않고 자리에서 노트북을 열면 작업 중, 빨간 「Needs you!」 표지판이 뜨면 결재 대기예요.</p><p>책상 위 이름표는 지금 쓰는 도구(예: <code>Edit lib/org.js</code>), 아래 줄은 「제목 · typing / reading / running / thinking / delegating / waiting」이에요. 오른쪽 휴게실에는 24시간 안에 퇴근한 직원이 앉아요(「최근 기록 포함」을 켰을 때).</p><p>책상 위 배지: 빨간 <b>Needs you!</b>(결재) &gt; <b>확인 필요</b> &gt; 파란 <b>작업 중</b>(30분 넘게 조용하면 <b>작업 중?</b>, Esc 로 멈추면 <b>중단됨</b>) &gt; 초록 <b>완료!</b>(안 본 보고) &gt; 회색 <b>대기</b>. <b>완료!</b> 는 그 직원의 상세 「대화」 탭을 열어 보는 순간 봤음 처리돼 사라지고(메신저처럼), 「완료 보고」 화면에서 「안 봄」으로 되돌리면 다시 떠요. 아래 막대의 「안 본 완료 N」을 누르면 그 직원들로 차례로 이동해요.</p><p>점선 화살표는 부서 간 지시(위 → 아래)이고 숫자는 마지막 지시 시각과 횟수예요. 책상 옆에 서 있는 작은 직원은 인턴(서브에이전트)이에요.</p></div>
-  <div class="gsec"><h3>일 시키기</h3><p>직원을 누르면 상세 아래쪽 입력창이 그 세션에 연결돼요. <b>Enter 보내기 · Shift+Enter 줄바꿈</b>(⌘/Ctrl+Enter 도 보내기, 한글 조합 중에는 보내지 않아요). ↑ 를 누르면 이전에 보낸 지시를 불러오고(보내지는 않아요), Esc 로 쓰던 글로 돌아와요.</p><p>작업 중인 세션의 입력창에서 <b>Esc</b> 만 눌러도 터미널처럼 바로 중단돼요(확인창 없음). ↑ 로 이전 지시를 보는 중이면 첫 Esc 는 쓰던 글로 돌아와요. 「■ 중단」 버튼은 진행 중인 도구가 있을 때만 한 번 물어요.</p><p>파일은 📎 버튼, 끌어다 놓기, 붙여넣기로 올리면 경로가 입력창에 들어가요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
+  <div class="gsec"><h3>일 시키기</h3><p>직원을 누르면 상세 아래쪽 입력창이 그 세션에 연결돼요. <b>Enter 보내기 · Shift+Enter 줄바꿈</b>(⌘/Ctrl+Enter 도 보내기, 한글 조합 중에는 보내지 않아요). ↑ 를 누르면 이전에 보낸 지시를 불러오고(보내지는 않아요), Esc 로 쓰던 글로 돌아와요.</p><p>작업 중인 세션의 입력창에서 <b>Esc</b> 만 눌러도 터미널처럼 바로 중단돼요(확인창 없음). ↑ 로 이전 지시를 보는 중이면 첫 Esc 는 쓰던 글로 돌아와요. 「■ 중단」 버튼은 진행 중인 도구가 있을 때만 한 번 물어요.</p><p>파일은 📎 버튼, 끌어다 놓기, 붙여넣기로 올리면 경로가 입력창에 들어가요.</p><p><code>/</code> 를 치면 명령·내 스킬·플러그인 스킬이 추천돼요(Tab 으로 채우기). <code>/model</code> <code>/effort</code> <code>/resume</code> 처럼 메뉴가 열리면 「선택지」에 항목과 그 메뉴의 키(예: 「s 이 세션에만」, 「Enter 기본값으로」, ←/→)가 버튼으로 나와요. 「이 세션에만」 같은 동작이 있는 메뉴에서는 항목을 누르면 커서만 옮기고, 아래 버튼으로 확정해요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
   <div class="gsec"><h3>새 일 시키기</h3><p>아래 막대 또는 위쪽의 「+ 새 일 시키기」를 누르면 새 세션을 만들 수 있어요. 부서(워크스페이스)와 에이전트(Claude / Codex)를 고르고 지시문을 적은 뒤 「만들기」(또는 Enter, 줄바꿈은 Shift+Enter)를 누르세요.</p><p>세션 제목은 지시를 보고 에이전트가 자동으로 지어요. 만들어지면 곧 사무실에 출근하고, 출근하면 자동으로 선택돼 상세가 열려요(최대 30초 기다려요).</p><p>지시문은 최대 8000자이고 기록에는 글자 수만 남아요. 체험 모드에서는 쓸 수 없어요.</p></div>
   <div class="gsec"><h3>알림</h3><p>위쪽 「🔔 알림 켜기」를 누르면 브라우저가 허용 여부를 물어요(누르기 전에는 묻지 않아요). 켜 두면 결재 요청 · 완료 · 확인 필요 때 알림이 떠요. 알림을 누르면 그 직원의 상세가 열려요.</p><p>같은 직원은 30초에 한 번만 알려요. 처음 연결된 순간의 상태는 알리지 않아요. 탭 제목의 <code>(N)</code> 은 결재 대기 + 미확인 보고 수이고 알림이 꺼져 있어도 표시돼요.</p><p>「결재 소리」를 켜면 결재 요청에만 짧은 소리가 나요. 차단돼 있으면 주소창 왼쪽 자물쇠 → 사이트 설정에서 「알림」을 허용으로 바꾸세요. Superset 안 브라우저 창은 알림을 지원하지 않을 수 있어 크롬에서 열어야 해요.</p></div>
   <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 화이트보드 「결재 대기」를 눌러 여는 목록)에 「선택지」가 나와요. 화면에서 읽은 내용을 보고 번호 버튼을 누르세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
