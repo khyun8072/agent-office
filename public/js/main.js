@@ -802,18 +802,30 @@ function wireComposer(root, getId) {
   };
   f('attach').addEventListener('click', () => f('file').click());
   f('file').addEventListener('change', () => { const l = [...f('file').files]; f('file').value = ''; if (l.length) addFiles(l); });
-  root.addEventListener('dragover', (ev) => { if ([...(ev.dataTransfer?.types || [])].includes('Files')) { ev.preventDefault(); root.classList.add('dropping'); } });
-  root.addEventListener('dragleave', (ev) => { if (!root.contains(ev.relatedTarget)) root.classList.remove('dropping'); });
-  root.addEventListener('drop', (ev) => { const l = [...(ev.dataTransfer?.files || [])]; root.classList.remove('dropping'); if (!l.length) return; ev.preventDefault(); addFiles(l); });
   c.text.addEventListener('paste', (ev) => { const l = [...(ev.clipboardData?.files || [])]; if (!l.length) return; ev.preventDefault(); addFiles(l); });
   c.stop.addEventListener('click', () => interruptSession(getId()));
   c.send.addEventListener('click', () => composerSend(c, false));
   c.more.addEventListener('click', () => { c.menu.hidden = !c.menu.hidden; });
   c.clear.addEventListener('click', () => { c.menu.hidden = true; composerSend(c, true); });
   document.addEventListener('mousedown', (ev) => { if (!ev.target.closest('.mwrap')) { c.menu.hidden = true; c.hmenu.hidden = true; } });
+  c.addFiles = addFiles;
   c.load(); c.render();
   return c;
 }
+// a file dropped anywhere in the window (chat, office, ...) goes to the open session's composer; never let the browser open it
+function dropTarget() { const P = S.panel; if (!P || S.demo) return null; return (!$('#chatModal').hidden && P.comps.modal) || P.comps.panel || null; }
+document.addEventListener('dragover', (ev) => {
+  if (![...(ev.dataTransfer?.types || [])].includes('Files')) return;
+  ev.preventDefault(); const c = dropTarget(); ev.dataTransfer.dropEffect = c ? 'copy' : 'none';
+  document.body.classList.toggle('filedrag', !!c); if (c) c.root.classList.add('dropping');
+});
+document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget) { document.body.classList.remove('filedrag'); for (const c of Object.values(S.panel?.comps || {})) c.root.classList.remove('dropping'); } });
+document.addEventListener('drop', (ev) => {
+  const l = [...(ev.dataTransfer?.files || [])]; if (!l.length) return; ev.preventDefault();
+  document.body.classList.remove('filedrag'); for (const c of Object.values(S.panel?.comps || {})) c.root.classList.remove('dropping');
+  const c = dropTarget(); if (!c) { toast('먼저 직원을 눌러 대화창을 연 뒤 파일을 놓아 주세요'); return; }
+  c.addFiles(l);
+});
 const stopping = new Set();
 async function interruptSession(id, viaEsc) {
   const e = empById(id); if (!e || S.demo || e.state === 'offline' || stopping.has(id)) return;
