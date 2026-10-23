@@ -635,3 +635,4 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .shells .shellrow:hover{background:var(--card)}
 .sign .zadd button[data-model=shell]{background:#3a3f55;box-shadow:inset 0 0 0 1px #8b93b5;font-family:var(--mono)}
 .zmenu button[data-newagent=shell]{font-family:var(--mono)}
+.floors .fhead{grid-column:1/-1;margin:10px 0 0;font-size:.95rem;color:var(--mut);border-bottom:1px solid var(--line);padding-bottom:4px}

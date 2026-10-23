@@ -395,12 +395,17 @@ function renderDeptCards() {
   $('#deptSec').hidden = !list.length && !deptEditors.size; box.hidden = $('#deptSec').hidden;
   const keys = new Set(list.map((d) => d.key));
   for (const [k, c] of deptCards) if (!keys.has(k) && !deptEditors.has(k)) { c.el.remove(); deptCards.delete(k); }
+  list.sort((a, b) => (floorName(a.floorKey) || '').localeCompare(floorName(b.floorKey) || '', 'ko') || a.name.localeCompare(b.name, 'ko'));
+  for (const h of $$('.fhead', box)) h.remove();
   list.forEach((d, i) => {
     let c = deptCards.get(d.key);
     if (!c) { const el = document.createElement('article'); el.className = 'card fcard dcard'; c = { el, sig: '' }; deptCards.set(d.key, c); }
     if (!deptEditors.has(d.key)) { const sig = JSON.stringify([d, S.data?.departmentLinks, allEmployees().map((e) => e.title), Math.floor(Date.now() / 30000)]); if (sig !== c.sig) { c.sig = sig; c.el.innerHTML = deptCardHtml(d); } }
     if (box.children[i] !== c.el) box.insertBefore(c.el, box.children[i] || null);
   });
+  // floor headings (re-added each render; cards stay persistent so open editors keep their text)
+  let prev = null;
+  for (const d of list) { const f = floorName(d.floorKey) || '기타'; if (f !== prev) { const h = document.createElement('h3'); h.className = 'fhead'; h.textContent = `${f} 층`; box.insertBefore(h, deptCards.get(d.key).el); prev = f; } }
 }
 function openDeptEditor(key) {
   const d = deptByKey(key); if (!d) return;
@@ -825,7 +830,12 @@ const compHtml = () => `<div class="comp"><textarea data-c="text" rows="1" maxle
 function wireComposer(root, getId) {
   const f = (n) => root.querySelector(`[data-c=${n}]`);
   const c = { root, getId, hist: { idx: -1, draft: '' }, hbtn: f('hbtn'), hmenu: f('hmenu'), stop: f('stop'), text: f('text'), send: f('send'), nosub: f('nosub'), err: f('err'), menu: f('menu'), more: f('more'), clear: f('clear') };
-  c.grow = () => { c.text.style.height = 'auto'; c.text.style.height = Math.min(c.text.scrollHeight + 2, 150) + 'px'; c.text.style.overflowY = c.text.scrollHeight > 150 ? 'auto' : 'hidden'; };
+  c.grow = () => {
+    // the chat above shrinks as the box grows: keep its bottom edge where it was in the same frame (no jump, no jitter)
+    const views = Object.values(S.panel?.views || {}).filter((v) => v.box.clientHeight); const keep = views.map((v) => v.box.scrollHeight - v.box.scrollTop - v.box.clientHeight);
+    c.text.style.height = 'auto'; c.text.style.height = Math.min(c.text.scrollHeight + 2, 150) + 'px'; c.text.style.overflowY = c.text.scrollHeight > 150 ? 'auto' : 'hidden';
+    views.forEach((v, i) => { v.box.scrollTop = v.box.scrollHeight - v.box.clientHeight - keep[i]; });
+  };
   c.load = () => { const v = S.drafts.get('bar:' + getId()) || ''; if (c.text.value !== v) c.text.value = v; c.grow(); };
   c.render = () => {
     const id = getId(); const e = empById(id); const dead = !e || S.demo || e.state === 'offline'; const off = dead || S.sending.has(id);
@@ -1087,7 +1097,9 @@ function openNew(preset) {
   const sel = (S.selectedId && empById(S.selectedId)) || (S.target && empById(S.target)) || null;
   const def = preset?.ws && list.some((d) => d.id === preset.ws) ? preset.ws : sel && list.some((d) => d.id === sel.workspaceId) ? sel.workspaceId : list[0].id;
   nd.from = document.activeElement;
-  nd.ws.innerHTML = list.map((d) => `<option value="${esc(d.id)}"${d.id === def ? ' selected' : ''}>${esc(newWsLabel(d))} (${d.memberCount || 0}명)</option>`).join('');
+  // grouped by floor (project) so NER's workspaces are not mixed with the personal ones
+  const groups = new Map(); for (const d of list) { const k = floorName(d.floorKey) || '기타'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
+  nd.ws.innerHTML = [...groups].map(([g, ds]) => `<optgroup label="${esc(g)}">${ds.map((d) => `<option value="${esc(d.id)}"${d.id === def ? ' selected' : ''}>${esc(newWsLabel(d))} (${d.memberCount || 0}명)</option>`).join('')}</optgroup>`).join('');
   $(`input[name=newAgent][value=${preset?.agent === 'codex' ? 'codex' : 'claude'}]`).checked = true;
   nd.prompt.value = ''; nd.err.textContent = ''; nd.busy = false; nd.submit.disabled = false;
   renderNew(); $('#newDlg').hidden = false; nd.prompt.focus();
