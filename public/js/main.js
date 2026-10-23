@@ -149,7 +149,7 @@ function buildModel() {
   const items = visibleEmployees().map((e) => {
     const ef = effective(e); const d = idx.get(e.id); const org = e.org || {};
     return {
-      id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: MODEL_LABEL[e.model] || e.model, state: e.state, pose: ef.pose,
+      id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: (MODEL_LABEL[e.model] || e.model) + (e.run ? ` · ${runLabel(e.run)}` : ''), state: e.state, pose: ef.pose,
       badge: ef.badge, badgeKind: ef.badgeKind, activity: e.activity || null, activityLabel: e.activityLabel || '',
       sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0, lastEventType: e.lastEventType || '', interrupted: S.interrupted.get(e.id) === e.lastEventAt, unread: hasUnread(e),
       ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
@@ -589,6 +589,12 @@ const kfmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M` : `${Ma
 function ctxTip(c) {
   const src = c.source === 'screen' ? '화면에서 읽은 값' : c.estimated ? '추정 창 크기' : 'Codex 기록';
   return c.usedTokens && c.windowTokens && c.source !== 'screen' ? `${kfmt(c.usedTokens)} / ${kfmt(c.windowTokens)} (${src})` : `문맥 ${c.pct}% 사용 (${src})`;
+}
+// "claude-opus-5-5" -> "Opus 5.5", Codex ids stay as they are; effort appended ("Opus 5.5 · medium")
+function runLabel(r) {
+  const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(r.model || '');
+  const name = m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : r.model;
+  return r.effort ? `${name} · ${r.effort}` : name;
 }
 function ctxGaugeHtml(e) {
   const c = ctxOf(e); if (!c) return '';
@@ -1141,7 +1147,7 @@ function renderDetail(force) {
   <section><h3>원래 채팅으로 이동</h3><div class="links">${links.join('') || '<p class="muted">연결된 링크 정보가 없어요. Superset 앱에서 직접 열어주세요.</p>'}${S.demo ? '' : '<button type="button" class="btn" id="openSuperset">Superset에서 열기</button>'}</div></section>
   <section class="closezone"><button type="button" class="btn danger small" id="closeSession" ${S.demo || e.state === 'offline' ? 'disabled' : ''} title="${S.demo ? '체험 모드에서는 닫을 수 없어요' : '이 터미널 세션 닫기'}">세션 닫기</button></section>`;
   box.innerHTML = `<div class="dresize" id="dresize" title="드래그해서 너비 조절" role="separator" aria-orientation="vertical"></div>
-  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}">${esc(MODEL_LABEL[e.model] || e.model)}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
+  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}" title="${esc(e.run ? `실제 요청 기록: ${e.run.model}${e.run.effort ? ` · effort ${e.run.effort}` : ''}` : '아직 요청 기록이 없어요')}">${esc(MODEL_LABEL[e.model] || e.model)}${e.run ? ` · ${esc(runLabel(e.run))}` : ''}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
   <div class="dhbtns">${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc, 입력창 밖에서)">✕</button></div></header>
   <section class="sendbox" id="sendHost"></section>
 `;
@@ -1305,6 +1311,8 @@ function renderAll(force) {
 // ================= data / SSE =================
 let es = null, retryT = null, retryN = 0;
 function applyState(d) {
+  // the server was updated (install.sh --auto-update): load the new page code too
+  if (S.data?.version && d.version && d.version !== S.data.version) { location.reload(); return; }
   const prev = S.data; S.data = d; S.conn = 'live'; S.connErr = null;
   if (S.notify.base) notifyDiff(prev, d); S.notify.base = true;
   if (S.floor && !(d.floors || []).some((f) => f.key === S.floor)) S.floor = null;

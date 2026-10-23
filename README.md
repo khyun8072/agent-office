@@ -16,7 +16,7 @@ cd ~/agent-office
 ```
 
 - Chrome에서 열고 ⋮ → 전송, 저장, 공유 → 「페이지를 앱으로 설치」 하면 Dock 앱으로 쓸 수 있다.
-- 업데이트: `git pull` 후 `launchctl kickstart -k gui/$(id -u)/com.$USER.agent-office`
+- 업데이트: 설치할 때 자동 업데이트를 켜면(`./install.sh --auto-update`) 15분마다 GitHub 새 버전을 받아 서버를 다시 켜고, 열려 있는 화면도 스스로 새로고침한다(기록 `data/update.log`, 이 폴더를 직접 고쳤으면 건너뜀). 비공개 저장소라 그 컴퓨터에서 `gh auth login` + `gh auth setup-git` 이 되어 있어야 한다. 수동: `git pull` 후 `launchctl kickstart -k gui/$(id -u)/com.$USER.agent-office`
 - 제거: `./install.sh --uninstall` (자동 시작만 끄고 폴더는 남김)
 - 설치 없이 한 번만 띄우기: `npm start` (종료는 `Ctrl+C`)
 
