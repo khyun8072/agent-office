@@ -220,16 +220,24 @@ function renderTop() {
 
 // ================= below-map =================
 function renderBelow() {
-  const vis = visibleEmployees();
-  const w = S.data?.waiting || [];
-  const cards = [
-    ['작업 중', vis.filter((e) => e.state === 'working').length, 'work', '코드를 고치고 있어요'],
-    ['결재 대기', w.filter((x) => x.kind === 'approval').length, 'approval', '권한 승인이 필요해요'],
-    ['응답 대기', w.filter((x) => x.kind === 'answer').length, 'answer', '답변을 기다려요'],
-    ['완료 보고', unackedCount(), 'report', '안 본 보고'],
-    ['확인 필요', vis.filter((e) => e.state === 'unknown' || e.stateSource === 'inferred').length, 'unknown', '상태가 불확실해요'],
-  ];
-  if (changed('summary', cards)) $('#summary').innerHTML = cards.map(([l, n, k, s]) => `<div class="card sum" data-k="${k}"><span>${esc(l)}</span><b>${n}</b><small>${esc(s)}</small></div>`).join('');
+  // plan usage instead of the old status counts (the whiteboard already shows those)
+  const u = S.usage; const now = Date.now();
+  const fmtLeft = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d${h}h` : h ? `${h}h${m % 60}m` : `${m}m`; };
+  const win = (x, label) => {
+    if (!x) return [label, '—', '', '읽지 못함'];
+    if (x.resetsAt && x.resetsAt < now) return [label, '0%', 'ok', '마지막 기록 뒤 초기화됨'];
+    const left = x.resetsIn || (x.resetsAt ? fmtLeft(x.resetsAt - now) : '');
+    return [label, `${x.pct}%`, x.pct >= 80 ? 'hi' : x.pct >= 50 ? 'mid' : 'ok', left ? `${left} 뒤 초기화` : ''];
+  };
+  const cards = u ? [
+    ['claude', ...win(u.claude?.fiveHour, 'Claude · 5시간')],
+    ['claude', ...win(u.claude?.week, 'Claude · 주간'), ...(u.claude?.today != null ? [`오늘 +${u.claude.today}%p`] : [])],
+    ['codex', ...win(u.codex?.fiveHour, 'Codex · 5시간')],
+    ['codex', ...win(u.codex?.week, 'Codex · 주간')],
+  ] : [];
+  const usageHtml = cards.map(([m, l, n, k, s, extra]) => `<div class="card sum use" data-m="${m}" data-lv="${k}"><span>${esc(l)}</span><b>${esc(n)}</b><small>${esc([s, extra].filter(Boolean).join(' · '))}</small></div>`).join('')
+    + (u ? `<p class="usesrc muted">사용량 출처: ${esc(u.claude?.source || '-')} · ${esc(u.codex?.source || '-')}${u.codex?.at ? ` (${fmtTime(u.codex.at)})` : ''} · 1분마다 갱신 · 모델 호출 없음</p>` : '');
+  if (changed('summary', usageHtml)) $('#summary').innerHTML = usageHtml;
   renderDeptCards();
   renderFloorCards();
 }
@@ -1385,6 +1393,8 @@ function init() {
     else if (S.selectedId && document.activeElement?.id === 'q') closeDetail(false);
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchScreen(); });
+  const loadUsage = async () => { try { const r = await fetch(api('/api/usage')); const b = await r.json(); if (b.ok) { S.usage = b; if (S.data) renderBelow(); } } catch { /* keep last */ } };
+  loadUsage(); setInterval(() => { if (document.visibilityState === 'visible') loadUsage(); }, 60000);
   setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.modalOpen) renderModal(); if (S.selectedId) renderDetail(false); renderBelow(); } }, 30000);
   initChatUi(); new ResizeObserver(fitDetail).observe($('.mapcol'));
   $('#demoToggle').checked = S.demo;
