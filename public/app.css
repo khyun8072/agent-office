@@ -619,3 +619,5 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .apprbtns.keysrow{margin-top:6px}
 .slashmenu small i{font-style:normal;color:#8b93b5;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-right:4px}
 .slashmenu{max-height:320px}
+.apprtype{display:flex;gap:6px;margin:6px 0}
+.apprtype input{flex:1;min-width:0;font:13px var(--mono);padding:6px 8px;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:8px}
