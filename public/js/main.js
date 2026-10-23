@@ -236,6 +236,65 @@ function renderUsage() {
     + `<p class="usrc" title="${esc(`Claude: ${u.claude?.source || '-'} · Codex: ${u.codex?.source || '-'}`)}">1분마다 갱신 · 모델 호출 없음${u.codex?.at ? ` · Codex 기록 ${fmtTime(u.codex.at)}` : ''}</p>`;
   if (changed('usage', html)) box.innerHTML = html;
 }
+// ---- plain shell terminals (부서 「+」 → 터미널): one window, screen polled while it is open
+const SH = { list: [], cur: null, timer: 0, hist: [], hi: -1 };
+async function loadShells() {
+  if (S.demo) return;
+  try { const b = await (await fetch(api('/api/shells'))).json(); if (b.ok) { SH.list = b.shells; renderShellList(); } } catch { /* keep */ }
+}
+function renderShellList() {
+  const g = $('#shellGrp'); g.hidden = !SH.list.length;
+  $('#shellList').innerHTML = SH.list.map((x) => `<button type="button" class="shellrow" data-shell="${esc(x.id)}"><span>&gt;_</span>${esc(x.wsName || '터미널')}<small>${fmtTime(x.createdAt)}</small></button>`).join('');
+}
+async function createShell(ws) {
+  const d = depts().find((x) => x.id === ws);
+  try { const b = await post('/api/shells/create', { workspaceId: ws, wsName: d?.name || '' }); SH.list.push(b.shell); renderShellList(); openShell(b.shell.id); }
+  catch (err) { toast(`터미널을 열지 못했어요: ${err.message}`); }
+}
+function openShell(id) {
+  const sh = SH.list.find((x) => x.id === id); if (!sh) return;
+  SH.cur = sh; SH.hi = -1; $('#shellTitle').textContent = `터미널 · ${sh.wsName || ''}`; $('#shellScreen').textContent = '불러오는 중…';
+  $('#shellWin').hidden = false; $('#shellInput').focus();
+  clearInterval(SH.timer); refreshShell(); SH.timer = setInterval(() => { if (document.visibilityState === 'visible') refreshShell(); }, 1200);
+}
+function hideShell() { clearInterval(SH.timer); SH.cur = null; $('#shellWin').hidden = true; }
+async function refreshShell() {
+  const sh = SH.cur; if (!sh) return;
+  try {
+    const b = await (await fetch(api('/api/shells/screen?id=' + encodeURIComponent(sh.id)))).json();
+    if (SH.cur !== sh) return;
+    if (!b.ok) { $('#shellScreen').textContent = b.error || '화면을 읽지 못했어요'; if (/닫혔/.test(b.error || '')) { SH.list = SH.list.filter((x) => x.id !== sh.id); renderShellList(); } return; }
+    const pre = $('#shellScreen'); const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+    const t = b.lines.join('\n'); if (pre.textContent !== t) { pre.textContent = t; if (atBottom) pre.scrollTop = pre.scrollHeight; }
+  } catch { /* next tick */ }
+}
+async function shellSend(text) {
+  const sh = SH.cur; if (!sh) return;
+  try { await post('/api/shells/send', { id: sh.id, text }); if (text.trim() && SH.hist[0] !== text) SH.hist.unshift(text); setTimeout(refreshShell, 300); }
+  catch (err) { toast(`보내지 못했어요: ${err.message}`); }
+}
+function wireShell() {
+  $('#shellForm').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#shellInput'); const v = i.value; if (!v) { shellKey('enter'); return; } i.value = ''; SH.hi = -1; shellSend(v); });
+  $('#shellInput').addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'ArrowUp' && SH.hist.length) { e.preventDefault(); SH.hi = Math.min(SH.hi + 1, SH.hist.length - 1); e.target.value = SH.hist[SH.hi]; }
+    else if (e.key === 'ArrowDown' && SH.hi >= 0) { e.preventDefault(); SH.hi -= 1; e.target.value = SH.hi < 0 ? '' : SH.hist[SH.hi]; }
+    else if (e.key === 'c' && e.ctrlKey) { e.preventDefault(); shellKey('ctrl-c'); }
+    else if (e.key === 'Escape') { e.stopPropagation(); hideShell(); }
+  });
+  $('#shellWin').addEventListener('click', (e) => { const k = e.target.closest('[data-skey]'); if (k) { shellKey(k.dataset.skey); $('#shellInput').focus(); } });
+  $('#shellWin').addEventListener('mousedown', (e) => { if (e.target.id === 'shellWin') hideShell(); });
+  $('#shellHide').addEventListener('click', hideShell);
+  $('#shellClose').addEventListener('click', async () => {
+    const sh = SH.cur; if (!sh) return;
+    if (!(await askConfirm({ title: '터미널 닫기', lines: [`<b>${esc(sh.wsName || '터미널')}</b>`, '이 터미널을 닫을까요? 실행 중인 명령도 함께 끝나요.'], ok: '닫기', danger: true }))) return;
+    try { await post('/api/shells/close', { id: sh.id }); SH.list = SH.list.filter((x) => x.id !== sh.id); renderShellList(); hideShell(); toast('터미널을 닫았어요'); }
+    catch (err) { toast(`닫지 못했어요: ${err.message}`); }
+  });
+  $('#shellList').addEventListener('click', (e) => { const b = e.target.closest('[data-shell]'); if (b) openShell(b.dataset.shell); });
+  loadShells(); setInterval(() => { if (document.visibilityState === 'visible') loadShells(); }, 30000);
+}
+async function shellKey(key) { const sh = SH.cur; if (!sh) return; try { await post('/api/shells/key', { id: sh.id, key }); setTimeout(refreshShell, 250); } catch (err) { toast(`키를 보내지 못했어요: ${err.message}`); } }
 // ================= below-map =================
 function renderBelow() {
   renderDeptCards();
@@ -1351,7 +1410,8 @@ function setDemo(on) {
 function init() {
   loadPrefs(); loadNotifyPrefs(); initBar(); initGuide(); initNew(); renderNotify();
   const onPick = (id, o) => { if (S.selectedId === id) { if (o?.badge && S.panel) { S.panel.tab = 'chat'; S.panel.readKey = null; } renderDetail(true); } else openDetail(id); };
-  office = createOffice($('#map'), { onSelect: onPick, onWaiting: openModal, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => openNew({ ws, agent }), onBoard: (k) => { if (k === 'approval') openModal(); else if (k === 'done') setView('reports'); }, onCtx: (id, x, y) => showCtx(id, x, y) });
+  wireShell();
+  office = createOffice($('#map'), { onSelect: onPick, onWaiting: openModal, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => (agent === 'shell' ? createShell(ws) : openNew({ ws, agent })), onBoard: (k) => { if (k === 'approval') openModal(); else if (k === 'done') setView('reports'); }, onCtx: (id, x, y) => showCtx(id, x, y) });
   $('#map').appendChild($('#cmdbar'));
   const pickEmp = (id) => { if (!visibleEmployees().some((x) => x.id === id)) { toast('지금 필터에서 보이지 않는 직원이에요'); return; } openDetail(id); };
   $('#detail').addEventListener('click', (e) => { const b = e.target.closest('[data-select]'); if (b) pickEmp(b.dataset.select); });

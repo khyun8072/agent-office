@@ -37,7 +37,8 @@
         <div id="floorList" class="floorlist"></div>
       </section>
       <label class="switch"><input type="checkbox" id="fRecent"><span class="sw" aria-hidden="true"></span>최근 기록 포함 <small>(24시간 이내 퇴근)</small></label>
-      <section class="grp usage" aria-labelledby="gUse"><h3 id="gUse">사용 한도</h3><div id="usageBox"><p class="muted">불러오는 중…</p></div></section>
+      <section class="grp shells" id="shellGrp" hidden><h3>터미널</h3><div id="shellList"></div></section>
+        <section class="grp usage" aria-labelledby="gUse"><h3 id="gUse">사용 한도</h3><div id="usageBox"><p class="muted">불러오는 중…</p></div></section>
     </div>
   </aside>
 
@@ -94,6 +95,15 @@
     <div class="seg" id="waitSeg" role="group" aria-label="대기 종류"></div>
     <div id="waitList" class="waitlist"></div>
     <p class="mnote" id="waitNote">필터·검색과 관계없이 모든 층의 대기를 보여줘요. 결재는 「상세 열기」에서 답할 수 있어요.</p>
+  </div>
+</div>
+<div id="shellWin" class="modal" hidden>
+  <div class="modalbox shellbox" role="dialog" aria-modal="true" aria-labelledby="shellTitle">
+    <div class="mhead"><h2 id="shellTitle">터미널</h2><button type="button" id="shellHide" aria-label="창 닫기 (터미널은 계속 열려 있어요)" title="창만 닫기 — 터미널은 계속 열려 있어요">✕</button></div>
+    <pre id="shellScreen" class="shellscreen" aria-live="off">불러오는 중…</pre>
+    <form id="shellForm" class="shellform"><span class="shellps">$</span><input id="shellInput" autocomplete="off" spellcheck="false" placeholder="명령 입력 후 Enter — ↑ 이전 명령" aria-label="터미널 명령"><button type="submit" class="btn">실행</button></form>
+    <div class="shellkeys"><button type="button" class="btn ghost small" data-skey="ctrl-c" title="실행 중인 명령 멈추기">Ctrl+C</button><button type="button" class="btn ghost small" data-skey="tab">Tab</button><button type="button" class="btn ghost small" data-skey="up">↑</button><button type="button" class="btn ghost small" data-skey="down">↓</button><button type="button" class="btn ghost small" data-skey="esc">Esc</button><button type="button" class="btn ghost small" data-skey="enter">Enter</button><button type="button" class="btn ghost small" data-skey="ctrl-l">화면 지우기</button><span class="sp"></span><button type="button" class="btn danger small" id="shellClose">터미널 닫기</button></div>
+    <p class="mnote">이 워크스페이스 폴더에서 열린 일반 터미널이에요. Superset 에도 같은 터미널이 보여요.</p>
   </div>
 </div>
 <div id="chatModal" class="modal" hidden>

@@ -465,6 +465,66 @@ async function handleUsage(res) {
   sendJson(res, 200, { ok: true, ...usageCache });
 }
 
+// Plain shell terminals opened from the app (부서 「+」 → 터미널). Only terminals this app created are reachable here
+// (ids kept in data/shells.json); agents stay on the employee routes. Text/keys go to that terminal only.
+const SHELLS_FILE = path.join(DATA_DIR, 'shells.json');
+const loadShells = () => { try { const a = JSON.parse(fs.readFileSync(SHELLS_FILE, 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; } };
+const saveShells = (a) => { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(SHELLS_FILE, JSON.stringify(a)); };
+const shellArgs = (sh) => ['--local', '--workspace', sh.workspaceId, '--terminal', sh.id];
+const findShell = (id) => loadShells().find((x) => x.id === id) || null;
+function logShell(sh, len, ok, action) { logSent({ id: sh.id, title: `터미널 · ${sh.wsName || sh.workspaceId}` }, len, ok, action); }
+async function handleShells(req, res, p) {
+  if (req.method === 'GET' && p === '/api/shells') { // drop the ones Superset no longer has
+    const list = loadShells(); const alive = [];
+    for (const ws of [...new Set(list.map((x) => x.workspaceId))]) {
+      const r = await run(['terminals', 'list', '--local', '--workspace', ws, '--json'], 8000);
+      if (!r.ok) { alive.push(...list.filter((x) => x.workspaceId === ws)); continue; } // unknown: keep
+      const live = new Set((r.result?.sessions || []).filter((t) => !t.exited).map((t) => t.terminalId));
+      alive.push(...list.filter((x) => x.workspaceId === ws && live.has(x.id)));
+    }
+    if (alive.length !== list.length) saveShells(alive);
+    return sendJson(res, 200, { ok: true, shells: alive });
+  }
+  const body = req.method === 'POST' ? await readBody(req, 64 * 1024) : {};
+  if (p === '/api/shells/create') {
+    const ws = String(body.workspaceId ?? '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(ws) || !workspaceExists(ws)) return sendJson(res, 400, { ok: false, error: '워크스페이스를 찾을 수 없어요 (없거나 보관됨)' });
+    const r = await run(['terminals', 'create', '--local', '--workspace', ws, '--json'], 20000);
+    const id = r.ok ? r.result?.terminalId : null;
+    const sh = { id, workspaceId: ws, wsName: clip(String(body.wsName || ''), 60), createdAt: Date.now() };
+    logShell(sh, 0, !!id, 'shell-create');
+    if (!id) return sendJson(res, 200, { ok: false, error: r.error || '터미널을 만들지 못했어요' });
+    saveShells([...loadShells(), sh]);
+    return sendJson(res, 200, { ok: true, shell: sh });
+  }
+  const sh = findShell(String(req.method === 'GET' ? new URL(req.url, 'http://x').searchParams.get('id') : body.id || ''));
+  if (!sh) return sendJson(res, 404, { ok: false, error: '이 앱에서 연 터미널이 아니거나 이미 닫혔어요' });
+  if (req.method === 'GET' && p === '/api/shells/screen') {
+    const r = await run(['terminals', 'read', ...shellArgs(sh), '--json'], 8000);
+    if (!r.ok) return sendJson(res, 200, r);
+    const lines = String(r.result?.text ?? '').split('\n').map((l) => l.replace(/\s+$/, ''));
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    return sendJson(res, 200, { ok: true, lines: lines.slice(-200), at: Date.now() });
+  }
+  if (p === '/api/shells/send') {
+    if (typeof body.text !== 'string' || !body.text.length || body.text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: '보낼 명령이 없거나 너무 길어요' });
+    const r = await run(['terminals', 'send', ...shellArgs(sh), '--text', body.text, '--json'], 15000);
+    logShell(sh, body.text.length, r.ok, 'shell-send'); return sendJson(res, 200, r);
+  }
+  if (p === '/api/shells/key') {
+    const key = String(body.key ?? '');
+    const map = { ...KEY_MAP, 'ctrl-d': '\x04', 'ctrl-l': '\x0c' };
+    if (!Object.hasOwn(map, key)) return sendJson(res, 400, { ok: false, error: '지원하지 않는 키' });
+    const r = await rawWrite(sh.workspaceId, sh.id, map[key]); logShell(sh, 0, r.ok, 'shell-key-' + key); return sendJson(res, 200, r);
+  }
+  if (p === '/api/shells/close') {
+    const r = await run(['terminals', 'close', ...shellArgs(sh), '--json'], 15000);
+    if (r.ok) saveShells(loadShells().filter((x) => x.id !== sh.id));
+    logShell(sh, 0, r.ok, 'shell-close'); return sendJson(res, 200, r);
+  }
+  return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
@@ -481,6 +541,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'GET' && p === '/api/usage') return await handleUsage(res);
+      if (p === '/api/shells' || p.startsWith('/api/shells/')) { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 쓸 수 없어요' }); return await handleShells(req, res, p); }
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
       if (req.method === 'POST' && p === '/api/upload') return await handleUpload(req, res, q);
       if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);

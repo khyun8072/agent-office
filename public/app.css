@@ -623,3 +623,15 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .usage h3{margin-bottom:0}
 .apprq{margin:4px 0 6px;font-weight:700}
 .apprbtns .btn{max-width:100%;white-space:normal;text-align:left}
+/* plain shell window */
+.shellbox{width:min(960px,100%)}
+.shellscreen{height:min(60vh,560px);overflow:auto;margin:10px 0;background:#07080d;color:#e9e4d2;border-radius:8px;padding:8px 10px;font:12.5px/1.4 var(--mono);white-space:pre-wrap;word-break:break-all}
+.shellform{display:flex;gap:8px;align-items:center}
+.shellform input{flex:1;font:14px var(--mono);padding:8px 10px;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+.shellps{font:700 14px var(--mono);color:#5fb882}
+.shellkeys{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}.shellkeys .sp{flex:1}
+.shells .shellrow{display:flex;align-items:center;gap:6px;width:100%;background:none;border:0;color:var(--ink);padding:4px 2px;font-size:.85rem;cursor:pointer;text-align:left}
+.shells .shellrow span{font:700 11px var(--mono);color:#5fb882}.shells .shellrow small{margin-left:auto;color:var(--mut);font-size:.72rem}
+.shells .shellrow:hover{background:var(--card)}
+.sign .zadd button[data-model=shell]{background:#3a3f55;box-shadow:inset 0 0 0 1px #8b93b5;font-family:var(--mono)}
+.zmenu button[data-newagent=shell]{font-family:var(--mono)}
