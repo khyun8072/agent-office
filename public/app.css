@@ -623,3 +623,5 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .apprtype input{flex:1;min-width:0;font:13px var(--mono);padding:6px 8px;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:8px}
 .apprmore{margin:4px 0}.apprmore summary{cursor:pointer;color:var(--mut);font-size:.8rem}
 [data-p=approval]:focus{outline:2px solid #5fb882;outline-offset:2px}
+.slider{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}.slider .btn.cur{background:#2d6a43;color:#fff;border-color:#5fb882}
+.slnote{margin:4px 0;color:var(--mut);font-size:.8rem}

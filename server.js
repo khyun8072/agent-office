@@ -220,6 +220,31 @@ async function rawWrite(workspaceId, terminalId, data) {
   } catch (e) { return { ok: false, error: clip(String(e.message || e), 200) }; }
 }
 
+// Text into a terminal (paste, then Enter unless submit=false): host-service terminal.send (~10ms) instead of the CLI (~800ms).
+// Same result shape as `superset terminals send --json`; falls back to the CLI if the host-service path fails.
+async function sendTerm(workspaceId, terminalId, text, submit = true) {
+  const h = hostManifest();
+  if (h) {
+    try {
+      const r = await fetch(`${h.endpoint}/trpc/terminal.send`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${h.token}` }, body: JSON.stringify({ json: { terminalId, workspaceId, text, submit } }), signal: AbortSignal.timeout(5000) });
+      if (r.ok) { const b = await r.json(); const d = b?.result?.data?.json; if (d && d.terminalId) return { ok: true, result: d }; }
+    } catch { /* fall back */ }
+  }
+  return run(['terminals', 'send', '--local', '--workspace', workspaceId, '--terminal', terminalId, '--text', text, ...(submit ? [] : ['--no-submit']), '--json'], 15000);
+}
+// Screen text: the host-service's terminal.snapshot query answers in ~2ms (the CLI takes ~800ms to start);
+// falls back to `superset terminals read` if the host-service path fails. Same shape as the CLI: { ok, result: { text } }.
+async function readTerm(workspaceId, terminalId) {
+  const h = hostManifest();
+  if (h) {
+    try {
+      const input = encodeURIComponent(JSON.stringify({ json: { terminalId, workspaceId } }));
+      const r = await fetch(`${h.endpoint}/trpc/terminal.snapshot?input=${input}`, { headers: { authorization: `Bearer ${h.token}` }, signal: AbortSignal.timeout(3000) });
+      if (r.ok) { const b = await r.json(); const text = b?.result?.data?.json?.text; if (typeof text === 'string') return { ok: true, result: { text } }; }
+    } catch { /* fall back */ }
+  }
+  return run(['terminals', 'read', '--local', '--workspace', workspaceId, '--terminal', terminalId, '--json'], 8000);
+}
 function run(args, timeout) {
   return new Promise((resolve) => {
     execFile(SUPERSET_BIN, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (err, out, errOut) => {
@@ -258,8 +283,7 @@ async function clearInputLine(emp) {
 }
 async function deliver(res, emp, text, submit) {
   const cleared = submit ? await clearInputLine(emp) : null;
-  const args = ['terminals', 'send', '--local', '--workspace', emp.workspaceId, '--terminal', emp.id, '--text', text, ...(submit ? [] : ['--no-submit']), '--json'];
-  const r = await run(args, 15000);
+  const r = await sendTerm(emp.workspaceId, emp.id, text, submit);
   logSent(emp, text.length, r.ok);
   sendJson(res, 200, cleared ? { ...r, clearedLine: clip(cleared, 200) } : r);
 }
@@ -275,13 +299,13 @@ async function handleSend(req, res, q) {
 // /clear -> wait until the agent prompt is idle and empty again (poll 500ms, max 10s) -> send the text. Never sends the text if the clear is unconfirmed.
 const CLEAR_WAIT_MS = 10000, CLEAR_POLL_MS = 500;
 const termArgs = (emp) => ['--local', '--workspace', emp.workspaceId, '--terminal', emp.id];
-const readScreen = async (emp) => { const r = await run(['terminals', 'read', ...termArgs(emp), '--json'], 8000); return r.ok ? analyzeScreen(r.result?.text, emp.model) : null; };
+const readScreen = async (emp) => { const r = await readTerm(emp.workspaceId, emp.id); return r.ok ? analyzeScreen(r.result?.text, emp.model) : null; };
 async function clearAndSend(res, emp, text) {
   const steps = [];
   const fail = (error) => { logSent(emp, text.length, false, 'clear+send'); sendJson(res, 200, { ok: false, error, steps }); };
   const before = await readScreen(emp);
   if (!before) { steps.push({ step: 'read-before', ok: false }); return fail('화면을 읽지 못해 /clear 를 보내지 않았어요'); }
-  const c = await run(['terminals', 'send', ...termArgs(emp), '--text', '/clear', '--json'], 15000);
+  const c = await sendTerm(emp.workspaceId, emp.id, '/clear');
   steps.push({ step: 'clear', ok: c.ok, ...(c.ok ? {} : { error: c.error }) });
   if (!c.ok) return fail(`/clear 를 보내지 못했어요: ${c.error}`);
   const t0 = Date.now(); let polls = 0, done = false;
@@ -292,7 +316,7 @@ async function clearAndSend(res, emp, text) {
   }
   steps.push({ step: 'wait-idle', ok: done, ms: Date.now() - t0, polls });
   if (!done) return fail('/clear 완료를 확인하지 못해 지시는 보내지 않았어요');
-  const s = await run(['terminals', 'send', ...termArgs(emp), '--text', text, '--json'], 15000);
+  const s = await sendTerm(emp.workspaceId, emp.id, text);
   steps.push({ step: 'send', ok: s.ok, ...(s.ok ? {} : { error: s.error }) });
   logSent(emp, text.length, s.ok, 'clear+send');
   sendJson(res, 200, s.ok ? { ok: true, steps } : { ok: false, error: s.error, steps });
@@ -394,7 +418,7 @@ async function handleScreen(res, q) {
   const id = q.get('id') || '';
   const t = resolveTarget(id, q.get('demo') === '1');
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
-  const r = await run(['terminals', 'read', '--local', '--workspace', t.emp.workspaceId, '--terminal', t.emp.id, '--json'], 10000);
+  const r = await readTerm(t.emp.workspaceId, t.emp.id);
   if (!r.ok) return sendJson(res, 200, r);
   const lines = String(r.result?.text ?? '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.length);
   sendJson(res, 200, { ok: true, lines: lines.slice(-60), at: Date.now(), context: screenContext(lines) });
@@ -479,7 +503,7 @@ async function claudeUsage() {
   const emps = (buildSnapshot({ recent: false }).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, c) => c.lastEventAt - a.lastEventAt).slice(0, 5);
   let fiveHour = null, week = null;
   for (const e of emps) { // a narrow terminal cuts the status line, so look at a few until both numbers are found
-    const r = await run(['terminals', 'read', '--local', '--workspace', e.workspaceId, '--terminal', e.id, '--max-lines', '8', '--json'], 8000);
+    const r = await readTerm(e.workspaceId, e.id);
     const t = String(r.ok ? r.result?.text ?? '' : '');
     const g = (k) => { const m = new RegExp(`${k}\\s*⟮[^⟯]*⟯\\s*(\\d{1,3})%\\s*([0-9dhm]+)?`).exec(t); return m ? { pct: Number(m[1]), resetsIn: m[2] || null } : null; };
     fiveHour = fiveHour || g('5h'); week = week || g('wk');
@@ -530,7 +554,7 @@ async function handleShells(req, res, p) {
   const sh = findShell(String(req.method === 'GET' ? new URL(req.url, 'http://x').searchParams.get('id') : body.id || ''));
   if (!sh) return sendJson(res, 404, { ok: false, error: '이 앱에서 연 터미널이 아니거나 이미 닫혔어요' });
   if (req.method === 'GET' && p === '/api/shells/screen') {
-    const r = await run(['terminals', 'read', ...shellArgs(sh), '--json'], 8000);
+    const r = await readTerm(sh.workspaceId, sh.id);
     if (!r.ok) return sendJson(res, 200, r);
     const lines = String(r.result?.text ?? '').split('\n').map((l) => l.replace(/\s+$/, ''));
     while (lines.length && !lines[lines.length - 1]) lines.pop();
@@ -538,7 +562,7 @@ async function handleShells(req, res, p) {
   }
   if (p === '/api/shells/send') {
     if (typeof body.text !== 'string' || !body.text.length || body.text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: '보낼 명령이 없거나 너무 길어요' });
-    const r = await run(['terminals', 'send', ...shellArgs(sh), '--text', body.text, '--json'], 15000);
+    const r = await sendTerm(sh.workspaceId, sh.id, body.text);
     logShell(sh, body.text.length, r.ok, 'shell-send'); return sendJson(res, 200, r);
   }
   if (p === '/api/shells/key') {
