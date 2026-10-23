@@ -24,7 +24,7 @@
       <nav class="nav" aria-label="화면">
         <button type="button" class="navbtn" data-nav="office" aria-current="page"><span class="ic">🏢</span>오피스</button>
         <button type="button" class="navbtn" data-nav="reports"><span class="ic">📋</span>완료 보고 <span class="pill" id="unackBadge" hidden>0</span></button>
-        <button type="button" class="navbtn" disabled aria-disabled="true"><span class="ic">📓</span>Obsidian 노트 <small>Vault 미연결</small></button>
+        
       </nav>
       <section class="grp" aria-labelledby="gModel">
         <h3 id="gModel">모델</h3>
@@ -36,10 +36,7 @@
         <div id="floorList" class="floorlist"></div>
       </section>
       <label class="switch"><input type="checkbox" id="fRecent"><span class="sw" aria-hidden="true"></span>최근 기록 포함 <small>(24시간 이내 퇴근)</small></label>
-      <div class="info" role="note">
-        <b>관측할 수 없는 범위</b>
-        <p>Claude 일반 채팅(claude.ai·데스크톱 앱)은 관측할 수 없어요. Superset 터미널에서 실행한 Claude Code·Codex만 보여요.</p>
-      </div>
+      <section class="grp usage" aria-labelledby="gUse"><h3 id="gUse">사용 한도</h3><div id="usageBox"><p class="muted">불러오는 중…</p></div></section>
     </div>
   </aside>
 
@@ -74,8 +71,7 @@
           <aside class="detail" id="detail" hidden aria-label="업무 상세"></aside>
         </div>
         <section class="below" aria-label="현황">
-          <div class="cards" id="summary"></div>
-          <h2 class="sec" id="deptSec">부서 · 워크스페이스</h2>
+                    <h2 class="sec" id="deptSec">부서 · 워크스페이스</h2>
           <div class="floors" id="deptCards"></div>
           <h2 class="sec">층 · 프로젝트</h2>
           <div class="floors" id="floorCards"></div>

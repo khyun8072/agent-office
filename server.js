@@ -431,25 +431,29 @@ function codexUsage() {
   }
   return null;
 }
-function claudeToday() {
+// the status line's own daily-budget.json: today's share and the 7-day % it last saw (newest of the config dirs)
+function claudeBudget() {
   const dirs = [process.env.CLAUDE_CONFIG_DIR, path.join(HOME, '.claude-khyun8072-gmail-com'), path.join(HOME, '.claude')].filter(Boolean);
   const day = new Date(); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
   let best = null;
   for (const d of dirs) {
-    try { const st = JSON.parse(fs.readFileSync(path.join(d, 'hooks', 'state', 'daily-budget.json'), 'utf8')); const t = st.days?.[key]; if (t && (!best || t.ts > best.ts)) best = t; } catch { /* none */ }
+    try { const st = JSON.parse(fs.readFileSync(path.join(d, 'hooks', 'state', 'daily-budget.json'), 'utf8')); const t = st.days?.[key]; if (t && (!best || t.ts > best.t.ts)) best = { t, resetsAt: st.resets_at }; } catch { /* none */ }
   }
-  return best && best.last != null && best.baseline != null ? Math.round(best.last - best.baseline) : null;
+  if (!best || best.t.last == null) return { today: null, week: null };
+  return { today: best.t.baseline != null ? Math.round(best.t.last - best.t.baseline) : null, week: { pct: Math.round(best.t.last), resetsAt: best.resetsAt ? best.resetsAt * 1000 : null } };
 }
 async function claudeUsage() {
-  const emps = (buildSnapshot({ recent: false }).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, b) => b.lastEventAt - a.lastEventAt).slice(0, 3);
-  for (const e of emps) {
+  const b = claudeBudget();
+  const emps = (buildSnapshot({ recent: false }).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, c) => c.lastEventAt - a.lastEventAt).slice(0, 5);
+  let fiveHour = null, week = null;
+  for (const e of emps) { // a narrow terminal cuts the status line, so look at a few until both numbers are found
     const r = await run(['terminals', 'read', '--local', '--workspace', e.workspaceId, '--terminal', e.id, '--max-lines', '8', '--json'], 8000);
     const t = String(r.ok ? r.result?.text ?? '' : '');
     const g = (k) => { const m = new RegExp(`${k}\\s*⟮[^⟯]*⟯\\s*(\\d{1,3})%\\s*([0-9dhm]+)?`).exec(t); return m ? { pct: Number(m[1]), resetsIn: m[2] || null } : null; };
-    const fiveHour = g('5h'), week = g('wk');
-    if (fiveHour || week) return { fiveHour, week, today: claudeToday(), at: Date.now(), source: 'Claude 상태줄 화면' };
+    fiveHour = fiveHour || g('5h'); week = week || g('wk');
+    if (fiveHour && week) break;
   }
-  return { fiveHour: null, week: null, today: claudeToday(), at: Date.now(), source: '화면에서 찾지 못함' };
+  return { fiveHour, week: week || b.week, today: b.today, at: Date.now(), source: fiveHour ? 'Claude 상태줄 화면' + (week ? '' : ' + daily-budget.json') : '화면에서 찾지 못함' };
 }
 async function handleUsage(res) {
   if (!usageCache || Date.now() - usageCache.at > USAGE_TTL) {
