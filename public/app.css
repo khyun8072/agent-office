@@ -625,3 +625,6 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 [data-p=approval]:focus{outline:2px solid #5fb882;outline-offset:2px}
 .slider{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}.slider .btn.cur{background:#2d6a43;color:#fff;border-color:#5fb882}
 .slnote{margin:4px 0;color:var(--mut);font-size:.8rem}
+/* no rubber-band bounce: the page itself never scrolls, and scrolling inside the chat/screen/sidebar never drags the page */
+html,body{overscroll-behavior:none}
+.chat,.screen,.apprraw,.shellscreen,.side,.slashmenu,.compmenu,.waitlist,.modalbox{overscroll-behavior:contain}
