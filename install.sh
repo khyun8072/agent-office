@@ -1,7 +1,8 @@
 #!/bin/bash
 # 야근없는회사 설치 — 이 컴퓨터의 Superset 을 보는 로컬 앱을 로그인 때 자동으로 띄운다.
-# 사용: ./install.sh            (기본 포트 4777)
-#       PORT=4800 ./install.sh  (다른 포트)
+# 사용: ./install.sh                   (기본 포트 4777)
+#       PORT=4800 ./install.sh         (다른 포트)
+#       ./install.sh --with-statusline (Claude 터미널 하단 사용량 상태줄도 설정 — 묻지 않고)
 #       ./install.sh --uninstall
 set -euo pipefail
 
@@ -36,11 +37,30 @@ sed -e "s#__LABEL__#$LABEL#g" -e "s#__NODE__#$NODE#g" -e "s#__DIR__#$DIR#g" -e "
 launchctl bootout "gui/$UID_/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$UID_" "$PLIST"
 
+# 4) Claude 상태줄(터미널 하단 5h·wk·ctx 막대) — 사이드바 「사용 한도」의 Claude 값도 여기서 읽는다.
+#    기존 statusLine 이 있으면 절대 바꾸지 않는다. 바꿀 때는 settings.json 을 먼저 백업한다.
+CFG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; SETTINGS="$CFG/settings.json"
+want=""
+if [[ "${1:-}" == "--with-statusline" ]]; then want=y
+elif [[ -t 0 ]]; then read -r -p "Claude 터미널 하단 사용량 상태줄도 설정할까요? (기존 상태줄이 있으면 건드리지 않아요) [y/N] " want || true; fi
+if [[ "$want" =~ ^[yY] ]]; then
+  "$NODE" - "$SETTINGS" "$DIR/tools/statusline.mjs" <<'JS'
+const fs = require('fs'); const [file, script] = process.argv.slice(2);
+let s = {}; try { s = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') { console.log(`settings.json 을 읽지 못해 상태줄은 건너뛰어요: ${e.message}`); process.exit(0); } }
+if (s.statusLine) { console.log(`이미 상태줄이 있어 바꾸지 않았어요: ${JSON.stringify(s.statusLine.command || s.statusLine)}`); process.exit(0); }
+if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-agent-office`);
+fs.mkdirSync(require('path').dirname(file), { recursive: true });
+s.statusLine = { type: 'command', command: `node ${JSON.stringify(script)}` };
+fs.writeFileSync(file, JSON.stringify(s, null, 2) + '\n');
+console.log(`상태줄을 설정했어요 (${file}${fs.existsSync(file + '.bak-agent-office') ? ', 백업: settings.json.bak-agent-office' : ''}). 새로 여는 Claude 세션부터 보여요.`);
+JS
+fi
+
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   if curl -fsS "http://127.0.0.1:$PORT/api/state" >/dev/null 2>&1; then
     echo "설치 완료: http://127.0.0.1:$PORT"
     echo "- Chrome 에서 열고 ⋮ → 전송, 저장, 공유 → 「페이지를 앱으로 설치」 하면 Dock 앱으로 쓸 수 있어요."
-    echo "- Claude 사용 한도(5시간·주간)를 보려면 README 의 「Claude 사용 한도」를 따라 상태줄을 설정하세요 (선택)."
+    [[ "$want" =~ ^[yY] ]] || echo "- Claude 사용 한도(5시간·주간)도 보려면: ./install.sh --with-statusline"
     exit 0
   fi
   sleep 1
