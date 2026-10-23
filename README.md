@@ -2,17 +2,33 @@
 
 (제품 이름은 「야근없는회사」, 폴더·저장소·패키지 이름은 그대로 `agent-office`.)
 
-Superset에서 돌고 있는 Claude Code·Codex 세션을 픽셀 직원으로 보여주는 로컬 웹앱. 의존성 없음(Node 26 내장 모듈만).
+Superset에서 돌고 있는 Claude Code·Codex 세션을 픽셀 직원으로 보여주는 로컬 웹앱. 의존성 없음(Node 22.5+ 내장 모듈만). 각 컴퓨터에 설치하면 그 컴퓨터의 Superset 세션을 보여준다.
 
-## 실행
+## 설치 (macOS)
+
+필요한 것: Superset 데스크톱 앱(실행해 둔 상태), Node 22.5 이상(`brew install node`).
 
 ```bash
+git clone https://github.com/khyun8072/agent-office.git ~/agent-office
 cd ~/agent-office
-npm start              # 또는 node server.js
-# → http://127.0.0.1:4777   (포트 변경: PORT=4780 npm start)
+./install.sh               # 로그인 때 자동 시작(launchd) + 바로 실행
+# → http://127.0.0.1:4777   (포트 변경: PORT=4800 ./install.sh)
 ```
 
-종료는 터미널에서 `Ctrl+C`. 설치·계정·API 키 없음.
+- Chrome에서 열고 ⋮ → 전송, 저장, 공유 → 「페이지를 앱으로 설치」 하면 Dock 앱으로 쓸 수 있다.
+- 업데이트: `git pull` 후 `launchctl kickstart -k gui/$(id -u)/com.$USER.agent-office`
+- 제거: `./install.sh --uninstall` (자동 시작만 끄고 폴더는 남김)
+- 설치 없이 한 번만 띄우기: `npm start` (종료는 `Ctrl+C`)
+
+### Claude 사용 한도 (선택)
+
+사이드바의 Claude 5시간·주간 사용량은 Claude Code 상태줄 화면에서 읽는다. Claude Code는 기본 상태줄이 없으니, 보려면 `~/.claude/settings.json`(또는 `$CLAUDE_CONFIG_DIR/settings.json`)에 아래를 넣는다. 이미 상태줄을 쓰고 있으면 바꾸지 말고 그대로 두면 된다(그때는 Claude 칸이 「읽지 못함」).
+
+```json
+"statusLine": { "type": "command", "command": "node ~/agent-office/tools/statusline.mjs" }
+```
+
+Codex 사용량은 설정 없이 `~/.codex/sessions` 기록에서 읽는다.
 
 ## 연결되는 것 (읽기 전용 — 입력 보내기 제외)
 
