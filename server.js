@@ -181,12 +181,13 @@ function handleOpen(res, body) {
 // ---------- phase 2: send input / read screen (ids resolved ONLY from the current snapshot) ----------
 const MAX_TEXT = 8000;
 const SENT_LOG = path.join(DATA_DIR, 'sent.log');
-const KEY_MAP = { enter: null, esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 'ctrl-c': '\x03' };
+const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 'ctrl-c': '\x03' };
 // Measured on a throwaway terminal: `terminals send --no-submit` pastes text, so ESC/Tab/arrows never act as keys
 // (ESC is stripped). Enter works as an empty submit; digits and Ctrl-C (running foreground process) pass through.
 // Esc/arrows/Tab therefore go through the host-service's raw pty write (tRPC terminal.writeInput — the same service the CLI talks to;
 // measured on throwaway Claude Code + Codex terminals: a single ESC interrupts the turn, ESC[A recalls history).
-const RAW_KEYS = new Set(['esc', 'up', 'down', 'tab']);
+// digits and Enter too: a pasted "1" is not a key press for Claude's numbered menu, so it needed an extra Enter
+const RAW_KEYS = new Set(['esc', 'up', 'down', 'tab', 'enter', '1', '2', '3', '4']);
 function hostManifest() {
   try {
     const dir = path.join(HOME, '.superset', 'host');
@@ -238,7 +239,7 @@ function logSent(emp, len, ok, action = 'send') {
 // The screen text cannot tell it from Claude's grey suggestion text, so when anything is there we clear the line (Ctrl+U)
 // and report what was there, so the user can still see it.
 async function clearInputLine(emp) {
-  if (emp.model !== 'claude') return null;
+  if (emp.model !== 'claude' || emp.state === 'approval') return null; // a permission dialog has no input line to clear
   const s = await readScreen(emp);
   if (!s || s.promptIdx < 0 || !s.rest) return null;
   const w = await rawWrite(emp.workspaceId, emp.id, '\x15');
@@ -325,7 +326,6 @@ async function handleKey(req, res, q) {
   const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
   if (RAW_KEYS.has(key)) { const r = await rawWrite(t.emp.workspaceId, t.emp.id, KEY_MAP[key]); logSent(t.emp, 0, r.ok, 'key-' + key); return sendJson(res, 200, r); }
-  if (key === 'enter') return deliver(res, t.emp, '', true); // empty submit = Enter
   await deliver(res, t.emp, KEY_MAP[key], false);
 }
 // Interrupt = a single ESC on the pty (Claude Code and Codex both treat it as "stop the current turn"). Target comes from the snapshot only.

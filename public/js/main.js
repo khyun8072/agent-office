@@ -617,20 +617,32 @@ function syncScreen() {
 
 // ---- approval choices (parsed from the screen text)
 function parseChoices(lines) {
-  const tail = (lines || []).slice(-30); const found = new Map();
+  const tail = (lines || []).slice(-30); const found = new Map(); let last = null;
   for (const l of tail) {
-    const m = /^\s*([›>❯▶●○◉*]?)\s*(\d)[.)]\s+(.{1,120})$/.exec(l);
-    if (m) found.set(m[2], { n: m[2], label: m[3].trim(), selected: !!m[1] && m[1] !== '*' });
+    const m = /^(\s*)([›>❯▶●○◉*]?)\s*(\d)[.)]\s+(.{1,120})$/.exec(l);
+    if (m) { last = { n: m[3], label: m[4].trim(), selected: !!m[2] && m[2] !== '*', indent: l.indexOf(m[4]) }; found.set(m[3], last); continue; }
+    // an option wrapped onto the next line(s): indented at least as far as its label
+    if (last && l.trim() && l.search(/\S/) >= last.indent && !/Esc to|Tab to/i.test(l)) last.label += ' ' + l.trim(); else last = null;
   }
   const arr = [...found.values()].sort((a, b) => a.n - b.n);
   return arr.length >= 2 || (arr.length === 1 && arr[0].n === '1') ? arr : [];
 }
+// the dialog = from the last solid rule above the options down to the bottom; the question is the last line ending in '?' above option 1
+function approvalView(lines) {
+  const L = lines || []; const o1 = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*]?\s*1[.)]\s/.test(l));
+  let start = Math.max(0, L.length - 12), question = '';
+  if (o1 >= 0) {
+    const rule = L.slice(0, o1).findLastIndex((l) => /^\s*─{8,}\s*$/.test(l)); if (rule >= 0 && o1 - rule <= 40) start = rule + 1;
+    const qi = L.slice(start, o1).findLastIndex((l) => /\?\s*$/.test(l)); if (qi >= 0) question = L[start + qi].trim();
+  }
+  return { raw: L.slice(start).join('\n'), question };
+}
 function approvalHtml(id, lines, attrs) {
-  const ch = parseChoices(lines);
-  const raw = (lines || []).slice(-12).join('\n');
+  const ch = parseChoices(lines); const v = approvalView(lines);
   return `<div class="appr"><b>선택지</b> <small>— 화면에서 읽은 내용이에요. 맞는지 보고 누르세요.</small>
-    <pre class="apprraw">${raw ? esc(raw) : '화면을 불러오는 중…'}</pre>
-    <div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost" data-akey="${esc(c.n)}" ${attrs}>${esc(c.n)}. ${esc(trunc(c.label, 40))}${c.selected ? ' ›' : ''}</button>`).join('') || '<span class="muted">번호 선택지를 찾지 못했어요. 화면 탭을 확인하세요.</span>'}
+    <pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>
+    ${v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
+    <div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost" data-akey="${esc(c.n)}" title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${esc(trunc(c.label, 60))}</button>`).join('') || '<span class="muted">번호 선택지를 찾지 못했어요. 화면 탭을 확인하세요.</span>'}
     <button type="button" class="btn" data-akey="enter" ${attrs}>Enter 보내기</button></div>
     <small class="muted">숫자만 눌러서 바로 선택되지 않으면 Enter 를 한 번 더 눌러야 해요. 두 번 누르면 다음 질문까지 답해질 수 있으니 화면을 보고 누르세요.</small></div>`;
 }
@@ -639,7 +651,7 @@ function renderApproval(P) {
   const on = !P.demo && e?.state === 'approval';
   box.hidden = !on; if (!on) { box.innerHTML = ''; return; }
   const html = approvalHtml(P.empId, P.lines, '');
-  if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+  if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; const pre = box.querySelector('.apprraw'); if (pre) pre.scrollTop = pre.scrollHeight; }
   syncDisabled();
 }
 async function answerKey(id, key) {
@@ -1145,6 +1157,7 @@ function renderModal() {
       ${w.kind === 'approval' && !S.demo ? approvalHtml(w.employeeId, S.screens.get(w.employeeId)?.lines, `data-emp="${esc(w.employeeId)}"`) : ''}
       <div class="links">${lk || '<span class="muted">원래 링크 정보 없음</span>'}${inView ? `<button type="button" class="btn ${w.kind === 'approval' ? '' : 'ghost'}" data-pick="${esc(w.employeeId)}">${w.kind === 'approval' ? '상세 열기' : '직원 보기'}</button>` : ''}</div></article>`;
   }).join('') : '<p class="muted pad">대기 중인 항목이 없어요.</p>';
+  for (const pre of $$('#waitList .apprraw')) pre.scrollTop = pre.scrollHeight;
 }
 function openModal() { S.modalOpen = true; refreshModalScreens(); clearInterval(S.modalTimer); S.modalTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshModalScreens(); }, 3000); S.modalFrom = document.activeElement; renderModal(); $('#modalClose').focus(); }
 function closeModal() { S.modalOpen = false; clearInterval(S.modalTimer); $('#modal').hidden = true; (document.contains(S.modalFrom) ? S.modalFrom : $('#waitChip')).focus(); }
