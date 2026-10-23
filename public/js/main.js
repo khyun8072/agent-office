@@ -914,10 +914,22 @@ function histList(id) { // newest first, deduped
 // Enter sends, Shift+Enter is a newline; never while an IME (Korean) composition is in progress
 const isEnterSend = (ev) => ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229;
 // ↑/↓ recall in a textarea; h = {idx, draft}. Returns true if the key was consumed.
+// y of the caret at pos inside a textarea, measured on a hidden copy with the same box and font (wrapping included)
+let caretMirror = null;
+function caretTop(ta, pos) {
+  if (!caretMirror) { caretMirror = document.createElement('div'); caretMirror.setAttribute('aria-hidden', 'true'); document.body.appendChild(caretMirror); }
+  const cs = getComputedStyle(ta); const m = caretMirror.style;
+  for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing', 'tabSize', 'wordBreak', 'overflowWrap']) m[k] = cs[k];
+  Object.assign(m, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', whiteSpace: 'pre-wrap', width: ta.clientWidth + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) + 'px', borderStyle: 'solid', overflow: 'hidden' });
+  caretMirror.textContent = ta.value.slice(0, pos); const mk = document.createElement('span'); mk.textContent = '\u200b'; caretMirror.appendChild(mk);
+  return mk.offsetTop;
+}
 function histKey(ev, ta, h, list) {
   if (ev.isComposing || ev.keyCode === 229 || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return false;
-  const pos = ta.selectionStart, onFirst = ta.selectionStart === ta.selectionEnd && !ta.value.slice(0, pos).includes('\n');
-  const onLast = ta.selectionStart === ta.selectionEnd && !ta.value.slice(pos).includes('\n');
+  // visual lines, not just '\n': a long line that wraps must let ↑/↓ move the caret between its rows first
+  const pos = ta.selectionStart, flat = ta.selectionStart === ta.selectionEnd;
+  const onFirst = flat && caretTop(ta, pos) === caretTop(ta, 0);
+  const onLast = flat && caretTop(ta, pos) === caretTop(ta, ta.value.length);
   if (ev.key === 'Escape' && h.idx >= 0) { ta.value = h.draft; h.idx = -1; ta.dispatchEvent(new Event('input', { bubbles: true })); h.idx = -1; ev.preventDefault(); ev.stopPropagation(); return true; }
   if (ev.key === 'ArrowUp' && onFirst) {
     const l = list(); if (!l.length) return false; if (h.idx < 0) h.draft = ta.value;
