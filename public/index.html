@@ -50,13 +50,10 @@
         <button type="button" class="chip notify" id="notifyBtn" aria-describedby="notifyHint">🔔 알림 켜기</button>
         <label class="chip beep" id="beepWrap" hidden><input type="checkbox" id="beepToggle"> 결재 소리</label>
         <button type="button" class="chip help" id="helpBtn" aria-label="사용법" title="사용법">?</button>
-        <span class="chip on-device" title="모든 데이터는 이 기기 안에서만 처리돼요">ON YOUR DEVICE</span>
-        <span class="chip calls" id="callsChip" title="관측을 위해 모델을 호출한 횟수">관측 모델 호출 0회</span>
-        <button type="button" class="chip wait" id="waitChip" aria-haspopup="dialog">대기 <b id="waitCount">0</b></button>
+        <span class="chip calls" id="callsChip" title="모든 데이터는 이 기기 안에서만 처리되고, 관측을 위해 모델을 부르지 않아요">이 기기 안 · 모델 호출 0회</span>
         <span class="chip conn" id="connChip" role="status" aria-live="polite" data-s="connecting">연결 중</span>
         <span class="times" id="times"></span>
         <label class="search"><span class="sr">직원 검색</span><input type="search" id="q" placeholder="직원·작업 검색" autocomplete="off"></label>
-        <label class="demo"><input type="checkbox" id="demoToggle"><span class="sw" aria-hidden="true"></span>체험 모드</label>
       </div>
     </header>
     <div id="banner" class="banner demo" hidden role="status"><b>체험 모드 — 가상 데이터</b><span>실제 기록·등록 정보와 완전히 분리돼 있어요.</span><button type="button" id="backReal">실제 오피스로 돌아가기</button></div>
@@ -80,13 +77,7 @@
       </section>
       <section id="viewReports" aria-label="완료 보고함" hidden></section>
     </main>
-    <div id="cmdbar" class="cmdbar" role="region" aria-label="세션에 보내기">
-      <div id="cmdMenu" class="cmdmenu" hidden><input type="search" id="cmdSearch" placeholder="세션 이름·워크스페이스 검색" autocomplete="off" aria-label="받는 세션 검색"><div id="cmdList" role="listbox"></div></div>
-      <button type="button" id="cmdPick" class="cmdpick" aria-haspopup="listbox" title="받는 세션 고르기 (⌘K)">받는 세션 ▾</button>
-      <div class="cmdwrap"><textarea id="cmdText" rows="1" maxlength="8000" aria-label="일 시키기" placeholder="일 시키기 — @이름 또는 ⌘K 로 받는 세션 고르기 · Enter 보내기 · Shift+Enter 줄바꿈"></textarea><div id="atMenu" class="cmdmenu at" role="listbox" hidden></div></div>
-      <button type="button" id="cmdSend" class="btn">보내기</button><span id="cmdErr" class="errtxt" role="alert"></span>
-    </div>
-  </div>
+      </div>
 </div>
 
 <div id="modal" class="modal" hidden>
@@ -104,13 +95,6 @@
     <form id="shellForm" class="shellform"><span class="shellps">$</span><input id="shellInput" autocomplete="off" spellcheck="false" placeholder="명령 입력 후 Enter — ↑ 이전 명령" aria-label="터미널 명령"><button type="submit" class="btn">실행</button></form>
     <div class="shellkeys"><button type="button" class="btn ghost small" data-skey="ctrl-c" title="실행 중인 명령 멈추기">Ctrl+C</button><button type="button" class="btn ghost small" data-skey="tab">Tab</button><button type="button" class="btn ghost small" data-skey="up">↑</button><button type="button" class="btn ghost small" data-skey="down">↓</button><button type="button" class="btn ghost small" data-skey="esc">Esc</button><button type="button" class="btn ghost small" data-skey="enter">Enter</button><button type="button" class="btn ghost small" data-skey="ctrl-l">화면 지우기</button><span class="sp"></span><button type="button" class="btn danger small" id="shellClose">터미널 닫기</button></div>
     <p class="mnote">이 워크스페이스 폴더에서 열린 일반 터미널이에요. Superset 에도 같은 터미널이 보여요.</p>
-  </div>
-</div>
-<div id="chatModal" class="modal" hidden>
-  <div class="modalbox bigchat" role="dialog" aria-modal="true" aria-labelledby="bigTitle">
-    <div class="mhead"><h2 id="bigTitle">대화</h2><button type="button" id="bigClose" aria-label="닫기">✕</button></div>
-    <div class="chatwrap"><div class="chat" id="bigChat" aria-live="polite"></div><button type="button" class="newpill" id="bigPill" hidden>새 메시지 ↓</button></div>
-    <div id="bigComp"></div>
   </div>
 </div>
 <div id="newDlg" class="modal" hidden>

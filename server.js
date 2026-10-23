@@ -383,6 +383,16 @@ async function handleScreen(res, q) {
 // A file dropped/picked in the composer: the browser never reveals its original path, so we keep a copy in
 // data/uploads/ and hand back that absolute path for the composer to insert. Only same-origin pages may upload.
 const UPLOAD_MAX = 50 * 1024 * 1024, UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+// uploads are only there to hand a path to a session: files older than 7 days are removed (at start, then every 6h)
+const UPLOAD_KEEP_MS = 7 * 24 * 3600 * 1000;
+function pruneUploads() {
+  let names = []; try { names = fs.readdirSync(UPLOAD_DIR); } catch { return; }
+  for (const n of names) {
+    const f = path.join(UPLOAD_DIR, n);
+    try { const st = fs.lstatSync(f); if (st.isFile() && Date.now() - st.mtimeMs > UPLOAD_KEEP_MS) fs.unlinkSync(f); } catch { /* skip */ }
+  }
+}
+pruneUploads(); setInterval(pruneUploads, 6 * 3600 * 1000).unref();
 async function handleUpload(req, res, q) {
   const o = req.headers.origin;
   if (o && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(o)) return sendJson(res, 403, { ok: false, error: 'forbidden origin' });
