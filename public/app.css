@@ -602,3 +602,7 @@ body.resizing{user-select:none;cursor:col-resize}
 .msg.peer{align-self:flex-start;max-width:88%}
 .peer .bub{background:#2a2f45;color:#c9cde0;border:1px dashed #5a6286;border-bottom-left-radius:4px;font-size:.88rem}
 .comp.dropping{outline:2px dashed var(--amber);outline-offset:2px}
+/* plan usage cards (replace the old status counts) */
+.use[data-m=claude] b{color:#e8875f}.use[data-m=codex] b{color:#7fa6f0}
+.use[data-lv=mid] b{color:var(--amber)}.use[data-lv=hi] b{color:#ff6b6b}
+.usesrc{grid-column:1/-1;font-size:.75rem;margin:0}

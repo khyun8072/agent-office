@@ -400,6 +400,65 @@ async function handleUpload(req, res, q) {
   sendJson(res, 200, { ok: true, path: dest, size });
 }
 
+// Plan usage (read-only, no API call). Claude: the 5h / wk numbers its status line prints on a live terminal, plus
+// today's share from the status line's own daily-budget.json. Codex: the last rate_limits event in the newest rollout file.
+const USAGE_TTL = 60000; let usageCache = null;
+function readTailText(file, max = 512 * 1024) {
+  const st = fs.statSync(file); const len = Math.min(st.size, max); const fd = fs.openSync(file, 'r');
+  try { const b = Buffer.alloc(len); fs.readSync(fd, b, 0, len, st.size - len); return b.toString('utf8'); } finally { fs.closeSync(fd); }
+}
+function newestCodexRollout() {
+  const root = path.join(HOME, '.codex', 'sessions'); let best = null;
+  const walk = (d, depth) => {
+    let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory() && depth < 3) walk(p, depth + 1);
+      else if (e.isFile() && /^rollout-.*\.jsonl$/.test(e.name)) { const m = fs.statSync(p).mtimeMs; if (!best || m > best.m) best = { p, m }; }
+    }
+  };
+  walk(root, 0); return best;
+}
+function codexUsage() {
+  const f = newestCodexRollout(); if (!f) return null;
+  const lines = readTailText(f.p).split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"rate_limits"')) continue;
+    let o; try { o = JSON.parse(lines[i]); } catch { continue; }
+    const rl = o.payload?.rate_limits || o.payload?.info?.rate_limits; if (!rl) continue;
+    const w = (x) => (x && typeof x.used_percent === 'number' ? { pct: Math.round(x.used_percent), resetsAt: x.resets_at ? x.resets_at * 1000 : null } : null);
+    return { fiveHour: w(rl.primary), week: w(rl.secondary), at: Date.parse(o.timestamp) || f.m, source: 'Codex 세션 기록' };
+  }
+  return null;
+}
+function claudeToday() {
+  const dirs = [process.env.CLAUDE_CONFIG_DIR, path.join(HOME, '.claude-khyun8072-gmail-com'), path.join(HOME, '.claude')].filter(Boolean);
+  const day = new Date(); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  let best = null;
+  for (const d of dirs) {
+    try { const st = JSON.parse(fs.readFileSync(path.join(d, 'hooks', 'state', 'daily-budget.json'), 'utf8')); const t = st.days?.[key]; if (t && (!best || t.ts > best.ts)) best = t; } catch { /* none */ }
+  }
+  return best && best.last != null && best.baseline != null ? Math.round(best.last - best.baseline) : null;
+}
+async function claudeUsage() {
+  const emps = (buildSnapshot({ recent: false }).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, b) => b.lastEventAt - a.lastEventAt).slice(0, 3);
+  for (const e of emps) {
+    const r = await run(['terminals', 'read', '--local', '--workspace', e.workspaceId, '--terminal', e.id, '--max-lines', '8', '--json'], 8000);
+    const t = String(r.ok ? r.result?.text ?? '' : '');
+    const g = (k) => { const m = new RegExp(`${k}\\s*⟮[^⟯]*⟯\\s*(\\d{1,3})%\\s*([0-9dhm]+)?`).exec(t); return m ? { pct: Number(m[1]), resetsIn: m[2] || null } : null; };
+    const fiveHour = g('5h'), week = g('wk');
+    if (fiveHour || week) return { fiveHour, week, today: claudeToday(), at: Date.now(), source: 'Claude 상태줄 화면' };
+  }
+  return { fiveHour: null, week: null, today: claudeToday(), at: Date.now(), source: '화면에서 찾지 못함' };
+}
+async function handleUsage(res) {
+  if (!usageCache || Date.now() - usageCache.at > USAGE_TTL) {
+    let codex = null; try { codex = codexUsage(); } catch { codex = null; }
+    usageCache = { at: Date.now(), claude: await claudeUsage(), codex };
+  }
+  sendJson(res, 200, { ok: true, ...usageCache });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
@@ -415,6 +474,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/chat') return await handleChat(res, q);
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
+      if (req.method === 'GET' && p === '/api/usage') return await handleUsage(res);
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
       if (req.method === 'POST' && p === '/api/upload') return await handleUpload(req, res, q);
       if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);
