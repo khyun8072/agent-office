@@ -611,3 +611,7 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .linkbtn:hover{text-decoration:underline}
 #deptSec .btn{margin-left:10px;vertical-align:middle}
 #deptDlg input:not([type]),#deptDlg input[id]{width:100%;font:inherit;padding:8px 10px;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+.comp{position:relative}
+.slashmenu{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;max-height:260px;overflow:auto;z-index:30}
+.slashmenu button{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left}
+.slashmenu code{color:#5fb882;font-weight:700;min-width:7em}.slashmenu small{color:var(--mut)}
