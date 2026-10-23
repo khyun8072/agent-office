@@ -606,3 +606,4 @@ body.resizing{user-select:none;cursor:col-resize}
 .use[data-m=claude] b{color:#e8875f}.use[data-m=codex] b{color:#7fa6f0}
 .use[data-lv=mid] b{color:var(--amber)}.use[data-lv=hi] b{color:#ff6b6b}
 .usesrc{grid-column:1/-1;font-size:.75rem;margin:0}
+body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
