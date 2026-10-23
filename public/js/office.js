@@ -39,7 +39,7 @@ function spriteStyle(pose, id) {
   return `--row:${row};--n:${n};--dur:${(n * 0.16).toFixed(2)}s;animation-delay:-${hash(id) % 900}ms`;
 }
 
-export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoard, onNewIn, onCtx }) {
+export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn, onCtx }) {
   root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo w" data-bo="working" title="작업 중인 직원 강조"><span>작업 중</span><b id="bdWork">0</b></button><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기"><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo d" data-bo="done" title="완료 보고함 열기"><span>완료 보고(24h)</span><b id="bdDone">0</b></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
   const wall = root.querySelector('.wall'), world = root.querySelector('.world'), scaler = root.querySelector('.scaler'), hud = root.querySelector('.hud');
   root.style.setProperty('--plank', url(plankTile())); root.style.setProperty('--wallt', url(wallTile()));
@@ -179,24 +179,21 @@ export function createOffice(root, { onSelect, onWaiting, onGuide, onNew, onBoar
   let hudHtml = '';
   function renderHud(s) {
     s = { ...s, unread: model ? model.items.filter((i) => describe(i).kind === 'done').length : 0 };
-    const html = `<span class="hi" title="지금 보이는 직원"><i class="ic e"></i>직원 <b>${s.employees}</b></span>
-      <span class="hi" title="서브에이전트(인턴)"><i class="ic i"></i>인턴 <b>${s.interns}</b></span>
-      <button type="button" class="hi cyc" data-cyc="work" title="작업 중인 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic w"></i>작업 중 <b>${s.working}</b></button>
-      <button type="button" class="hi cyc done${s.unread ? ' has' : ''}" data-cyc="done" title="안 본 완료 보고가 있는 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic d"></i>안 본 완료 <b>${s.unread}</b></button>
-      <button type="button" class="hi wait${s.approval ? ' has' : ''}" id="hudWait" aria-haspopup="dialog" aria-label="결재 대기 ${s.approval}건, 목록 열기">결재 대기 <b>${s.approval}</b></button>
+    // counts live on the whiteboard; the bar keeps only what is not shown there (unread reports) and the actions
+    const html = `<button type="button" class="hi cyc done${s.unread ? ' has' : ''}" data-cyc="done" title="안 본 완료 보고가 있는 직원 — 누를 때마다 다음 직원으로 이동"><i class="ic d"></i>안 본 완료 <b>${s.unread}</b></button>
       ${s.demo ? '<span class="hi demo">DEMO</span>' : '<button type="button" class="hi newjob" id="hudNew" title="새 세션을 만들어 일을 시켜요">+ 새 일 시키기</button>'}<span class="sp"></span>
       <button type="button" class="hi help" id="hudHelp" aria-label="사용법" title="사용법">?</button>`;
     if (html !== hudHtml) { hudHtml = html; hud.innerHTML = html; }
   }
-  const cyc = { work: 0, done: 0 };
+  const cyc = { done: 0 };
   hud.addEventListener('click', (e) => {
     const c = e.target.closest('[data-cyc]');
     if (c) {
-      const k = c.dataset.cyc; const els = [...scaler.querySelectorAll(k === 'work' ? '.emp[data-state="working"]' : '.emp[data-bk="done"]')]; if (!els.length) return;
+      const k = c.dataset.cyc; const els = [...scaler.querySelectorAll('.emp[data-bk="done"]')]; if (!els.length) return;
       const el = els[cyc[k]++ % els.length]; el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); el.focus({ preventScroll: true });
       el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 2200); return;
     }
-    if (e.target.closest('#hudWait')) onWaiting(); else if (e.target.closest('#hudHelp')) onGuide(); else if (e.target.closest('#hudNew')) onNew?.();
+    if (e.target.closest('#hudHelp')) onGuide(); else if (e.target.closest('#hudNew')) onNew?.();
   });
 
   // ---------- hover bubble (full text of anything truncated) ----------

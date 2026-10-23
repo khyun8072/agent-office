@@ -246,11 +246,7 @@ path.edge.hot{animation:dash .7s linear infinite}
 .btn{border:2px solid transparent;background:var(--greenbtn);color:#fff;font-weight:700;border-radius:8px;padding:7px 14px}
 .btn:hover:not(:disabled){background:#23663f}.btn:disabled{opacity:.5}
 .btn.ghost{background:var(--card2);color:#aef0c6;border-color:#2f6a4c}.btn.ghost:hover:not(:disabled){background:var(--greenbg)}
-.recs{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.recs li{border-left:4px solid #4a5483;background:#161a2a;border-radius:6px;padding:6px 10px}
-.recs li[data-k=user]{border-color:var(--blue)}.recs li[data-k=assistant]{border-color:var(--green)}
-.recs p{margin:2px 0 0;font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
-.rk{font-weight:800;font-size:.78rem;margin-right:8px}.recs time{font-size:.78rem;color:var(--mut)}
+.rk{font-weight:800;font-size:.78rem;margin-right:8px}
 .detail textarea,.fld textarea{width:100%;border:2px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;background:#12162a;resize:vertical}
 .errtxt{color:var(--red);margin:4px 0}
 
@@ -360,14 +356,6 @@ path.edge.hot{animation:dash .7s linear infinite}
 .apprbtns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .apprbtns .btn{padding:5px 10px;font-size:.85rem}
 
-/* ===== command bar ===== */
-.cmdmenu{position:absolute;bottom:100%;left:0;margin-bottom:6px;width:min(420px,100%);max-height:300px;overflow:auto;background:var(--card);border:2px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;z-index:60}
-.cmdmenu input{width:100%;border:2px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;margin-bottom:4px;background:#12162a}
-.mrow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:8px}
-.mrow span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mrow small{color:var(--mut);font-size:.75rem}
-.mrow:hover,.mrow.on{background:var(--greenbg)}
-.cmdwrap{position:relative;flex:1}
-.cmdwrap .cmdmenu.at{bottom:100%}
 
 /* ===== header help + guide ===== */
 .chip.help{width:32px;padding:4px 0;text-align:center;cursor:pointer}
@@ -441,7 +429,6 @@ path.edge.hot{animation:dash .7s linear infinite}
 .pnl{flex:1;min-height:0;display:flex;flex-direction:column}
 .pnl [hidden]{display:none!important}
 .pnl .tabs{flex:none;align-items:center}.tabs .sp{flex:1}
-.tabs .big{background:transparent;border-color:var(--line);font-size:.8rem;padding:4px 12px}
 .chatwrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .chat{flex:1;min-height:0;overflow:auto;background:#12162a;border:2px solid #232a45;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:14px;overflow-anchor:none}
 .msg{display:flex;flex-direction:column;max-width:100%;min-width:0}
@@ -471,10 +458,6 @@ path.edge.hot{animation:dash .7s linear infinite}
 .dresize:hover,body.resizing .dresize{background:linear-gradient(90deg,#2f6a4c,transparent)}
 body.resizing{user-select:none;cursor:col-resize}
 .detail{position:sticky}
-.bigchat{width:min(900px,100%);height:85vh;max-height:85vh;display:flex;flex-direction:column;gap:10px;overflow:hidden}
-.bigchat .chatwrap{flex:1}
-.bigcomp{display:flex;gap:8px;align-items:flex-end}.bigcomp textarea{flex:1;resize:vertical;background:#12162a;color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
-.bigchat .errtxt{margin:0;min-height:1em}
 /* tables / code / urls */
 .md-tablewrap{max-width:100%;overflow-x:auto;margin:.7em 0;border:1px solid var(--line);border-radius:8px}
 .md table{border-collapse:collapse;min-width:100%;font-size:.93em}
@@ -523,17 +506,6 @@ body.resizing{user-select:none;cursor:col-resize}
 .compmenu button{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);padding:7px 12px;border-radius:6px;font:inherit}.compmenu button:hover{background:var(--card2)}
 .compmenu[hidden]{display:none}
 #bigComp{flex:none}
-.cmdbar{position:absolute;left:10px;right:10px;bottom:46px;z-index:20;display:flex;gap:8px;align-items:flex-end;background:rgba(14,17,28,.82);backdrop-filter:blur(4px);border:2px solid var(--line);border-radius:12px;padding:6px 8px}
-.cmdbar[hidden]{display:none}
-.cmdpick{flex:none;border:2px solid var(--line);background:var(--card2);color:var(--ink);border-radius:999px;padding:5px 14px;font-weight:700;white-space:nowrap;align-self:center}
-.cmdwrap{position:relative;flex:1;min-width:0}
-.cmdwrap textarea{width:100%;display:block;resize:none;height:38px;max-height:130px;border:2px solid var(--line);border-radius:10px;padding:7px 10px;font:inherit;line-height:1.4;background:rgba(18,22,42,.9);color:var(--ink);overflow:hidden}
-.cmdwrap textarea:focus{min-height:84px;outline:none;border-color:#2f6a4c;overflow:auto}
-.cmdbar .btn{align-self:center;padding:7px 16px}
-.cmdbar .errtxt{position:absolute;left:12px;top:-22px;font-size:.8rem;background:rgba(14,17,28,.9);padding:0 8px;border-radius:6px;margin:0}.cmdbar .errtxt:empty{display:none}
-.cmdbar .cmdmenu{left:8px;bottom:100%}
-.cmdmenu{position:absolute;bottom:100%;left:0;margin-bottom:6px;width:min(420px,100%)}
-@media (max-width:900px){.cmdbar{bottom:44px}.cmdbar .errtxt{top:-20px}}
 
 .sign .zadd button{background:#c0603f;border-color:#1a1410;box-shadow:inset 0 0 0 1px #ffb08f;padding:3px 6px;min-width:20px;justify-content:center}
 .sign .zadd button[data-model=codex]{background:#3f66b8;box-shadow:inset 0 0 0 1px #9fbcf0}
@@ -594,8 +566,7 @@ body.resizing{user-select:none;cursor:col-resize}
 .zmenu[hidden]{display:none}
 .zmenu button{border:2px solid #1a1410;color:#fff;font:800 12px/1 var(--mono);padding:6px 12px;text-align:left;cursor:pointer;background:#c0603f}
 .zmenu button[data-model=codex]{background:#3f66b8}
-.world{order:1}.cmdbar{order:2;position:relative;left:auto;right:auto;bottom:auto;flex:none;margin:6px 10px;z-index:35}.hud{order:3}
-.cmdwrap textarea:focus{min-height:38px}
+.world{order:1}.hud{order:3}
 .sign.tight .zadd .zplus{font-size:14px;padding:0 6px;min-width:24px}
 .sign.tiny>i:not(.mdot){display:none}.sign.tiny{padding:0 3px}
 /* message from another session (cross-session): left, muted, so it reads as neither me nor the answer */

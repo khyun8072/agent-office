@@ -1,81 +1,43 @@
-# Agent Office — build contract (shared by backend + frontend)
+# 야근없는회사 (Agent Office) — 설계 계약
 
-Local web app showing Superset coding agents as pixel mascots in an isometric office.
-User = 대표(CEO). Claude agents = Clawd-like pink pixel creature, Codex agents = Codex-like blue cloud bot.
-Full product spec: `SPEC.md` (user's original prompt). This file narrows it to **phase 1: Superset integration, read-only**.
+Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으로 보여 주고, 그 세션에 일을 시키는 로컬 웹앱.
+원래 요구사항은 `SPEC.md`, 사용법은 `README.md`. 이 문서는 **지켜야 할 규칙과 데이터·API 계약**만 적는다.
 
-## Hard rules
-- Zero dependencies. Node 26 built-ins only (`node:http`, `node:sqlite`, `node:fs`, `node:child_process`). No npm install, no bundler.
-- Server binds **127.0.0.1 only**. No outbound network. No model/API calls. Observation model calls = 0 (show this in UI).
-- **Read-only** on everything outside `~/agent-office/`. Open SQLite with `{ readOnly: true }`. Never modify Superset/Claude/Codex files, settings, hooks.
-- Phase 1 does **not** send messages to agents (`superset terminals send` is phase 2 — leave a disabled input box placeholder in detail panel labeled "메시지 보내기 (준비 중)").
-- App-owned writable data lives in `~/agent-office/data/` (gitignored).
-- UI text in Korean. Ivory + green palette, large type.
+## 지켜야 할 규칙
+- 의존성 없음. Node 22.5+ 내장 모듈만(`node:http`, `node:sqlite`, `node:fs`, `node:child_process`). npm 설치·번들러 없음.
+- 서버는 **127.0.0.1에만** 연다. Host·Origin 검사. 밖으로 나가는 네트워크 없음. **관측을 위한 모델 호출 0회**(화면에 표시).
+- 앱 밖의 파일은 **읽기만** 한다. `host.db`는 `{ readOnly: true }`. Superset·Claude·Codex 설정·기록을 바꾸지 않는다.
+  예외는 사용자가 누른 동작뿐: 세션에 입력 보내기, 새 세션·워크스페이스·터미널 만들기, 닫기, 중단(Esc).
+  `install.sh --with-statusline`만 Claude `settings.json`에 상태줄 한 항목을 넣는다(백업 후, 기존 상태줄이 있으면 그대로 둠).
+- 앱이 쓰는 파일은 `data/`(git 제외)에만: `projects.json`, `departments.json`, `reports-seen.json`, `shells.json`,
+  `sent.log`(시각·대상·글자 수·성공 여부만, **본문 없음**), `uploads/`(7일 뒤 자동 삭제), `server.log`.
+- 확인한 사실(이벤트)과 추정을 구분한다. 모르면 「상태 확인 필요」. 조용하다고 「완료」로 바꾸지 않는다.
+- transcript는 끝부분만 읽는다(보통 2MB, 대화 탭은 턴이 모자랄 때 24MB까지). 실제 경로가 홈 밖이거나 `.jsonl`이 아니면 거부.
+- 입력을 보낼 대상은 **서버의 현재 스냅샷**에서만 찾는다(브라우저가 준 터미널 id를 믿지 않음). 일반 터미널은 이 앱이 만든 것(`shells.json`)만.
 
-## Data sources (verified on this machine)
-1. `~/.superset/host/<hostDir>/host.db` (glob the single dir). Tables:
-   - `terminal_agent_bindings(terminal_id PK, workspace_id, agent_id['claude'|'codex'|...], agent_session_id, started_at ms, last_event_at ms, last_event_type['Start'|'Stop'|'PermissionRequest'|'Attached'|'Failed'], ended_at, end_reason, resumed_into_terminal_id, transcript_path)`
-   - `terminal_sessions(id, origin_workspace_id, status['active'|...], created_at, last_attached_at, ended_at, custom_title)`
-   - `workspaces(id, project_id, worktree_path, branch, name, type['local'|'worktree'], archived_at, last_activity_at)`
-   - `projects(id, repo_path, name, color, icon)`
-2. CLI `~/.superset/bin/superset` (host service at 127.0.0.1, already running):
-   - `superset terminals list --local --workspace <wsId> --json` → `{sessions:[{terminalId, title, customTitle, exited, attached, createdAt}]}` — use `title` (agent sets it, may start with spinner glyph ◐◑✳ — strip leading glyph+space) as the session title.
-   - Do NOT call `agents read`/`terminals read` in the poll loop. Only on demand (detail open).
-3. Transcripts (`transcript_path`), JSONL, read on demand only:
-   - Claude Code: lines `{type:'user'|'assistant', message:{role, content:[{type:'text'|'tool_use'|'thinking'|'tool_result',...}]}, timestamp, isSidechain}`.
-   - Codex: `~/.codex/sessions/.../rollout-*.jsonl`, lines `{timestamp, type:'response_item'|'event_msg'|..., payload:{...}}`; final answer = last `event_msg` with `payload.type==='task_complete'` (`payload.last_agent_message`) or last `response_item` with `payload.role==='assistant'` text. Inspect a real file to confirm before coding.
-   - Read only the tail (≤ 2 MB) of the file; check file size; refuse symlinks pointing outside the home dir.
+## 데이터 출처
+| 무엇 | 어디서 |
+|---|---|
+| 세션·상태 | `~/.superset/host/*/host.db` — `terminal_agent_bindings`(last_event_type: Start/Stop/PermissionRequest/Attached/Failed), `terminal_sessions`, `workspaces`, `projects` |
+| 세션 제목 | Claude transcript의 `ai-title`, Codex `~/.codex/session_index.jsonl`의 `thread_name`, 없으면 `superset terminals list` 제목 |
+| 대화 | Claude transcript(user/assistant 텍스트, 작업 중 보낸 `queued_command`, 다른 세션이 보낸 `cross-session-message`, `<pasted_content>` 태그는 벗김), Codex rollout(`response_item` message) |
+| 화면·결재 선택지 | `superset terminals read`(요청할 때만) |
+| 부서 간 지시 | transcript의 `superset agents create`/`terminals send` 호출, 24시간 |
+| 인턴 | 결과가 아직 없는 `Agent`/`Task` 도구 호출 |
+| 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
 
-## Agent ("employee") derivation
-One employee per binding row where `ended_at IS NULL` and terminal session `status='active'` (default view). "최근 기록 포함" toggle adds bindings ended within 24h, shown as 퇴근(dimmed, in no room / lobby) — never as working.
-- `model`: 'claude' | 'codex' | 'unknown' from `agent_id`. Detail shows agent_id raw; never infer model from process names.
-- `state` (event-derived, label 확인됨) — map `last_event_type`:
-  - `Start` → `working` → room **개발실** (action `laptop`)
-  - `PermissionRequest` → `approval` → **대표실** (action `clipboard`) — persists until a later event of a different type
-  - `Stop` → if within last 8s of observation edge: `reporting` sequence in **대표실** (clipboard→laptop-explain→joy, total ≈8s, play once per Stop event id = terminal_id+last_event_at; never restart on re-poll), then `idle` → room **회의실** action `wave` (인사, 응답 대기)
-  - `Attached` → `idle` (wave) in 회의실
-  - `Failed` → `unknown` → 회의실 action `think`, label "상태 확인 필요"
-  - anything else → `unknown` (think) "상태 확인 필요"
-- Also mark `stale` (추정) if `Start` but `last_event_at` older than 30 min: keep working room but label "추정: 작업 중 (30분+ 이벤트 없음)". Never convert silence into "완료".
-- Floor (층) = Superset project (`projects.name`, key = project id). Workspaces whose worktree_path is under `~/.superset/sessions/` group into floor "개인 작업" (key `personal`). Workspace without project → floor named by folder basename with key = worktree_path, keep original path shown.
+## 상태 → 화면
+- `Start` → 작업 중(30분 넘게 이벤트 없으면 「작업 중?」) · `PermissionRequest` → 결재 대기(「Needs you!」) · `Stop` → 완료 보고 후 대기 · `Attached` → 대기 · `Failed`·그 밖 → 상태 확인 필요.
+- 층 = Superset 프로젝트(세션 폴더 워크스페이스는 「개인 작업」), 부서 = 워크스페이스, 직원 = 에이전트가 붙은 터미널.
 
-## Rooms (iso office)
-자료실(목재, 문서 읽기) · 개발실(녹색 카펫, 코드 수정) · 서버실(파란 타일, 명령/테스트) · 검색실(목재, 조사) · 회의실(보라 러그, 계획/검토/대기) · 대표실(차분한 전용색, 응답·결재·완료 보고).
-Phase 1 only uses 개발실/회의실/대표실 from events; other rooms exist visually (future: activity from transcript tool names: Read/Grep→자료실, Bash→서버실, WebSearch/WebFetch→검색실, Edit/Write→개발실, plan→회의실). Backend MAY compute `activity` from the last tool_use in transcript tail (cheap, cached by file mtime) — if done, include `room` accordingly; otherwise default rooms above.
+## 보내기·키
+- 글: `superset terminals send`(붙여넣기). Claude에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함).
+- 키(Esc·방향키·Tab·숫자·Enter·Ctrl+C): Superset host-service의 `terminal.writeInput`(토큰은 `~/.superset/host/*/manifest.json`에서 읽기만). 비공식 경로라 Superset 업데이트로 깨질 수 있다.
 
-## HTTP API (server: `node server.js`, default port 4777, `PORT` env)
-- `GET /` → `public/index.html`; static from `public/`.
-- `GET /api/state` → snapshot JSON:
-```json
-{
-  "observedAt": 0, "connectedAt": 0, "observationModelCalls": 0, "demo": false,
-  "source": {"hostDb": "path", "ok": true, "error": null},
-  "floors": [{"key":"...", "name":"NER", "kind":"project|personal|folder", "path":"...", "employeeCount": 3, "info": {"intro":"", "goal":"", "updatedAt":0}, "doing": ["session title", "..."]}],
-  "employees": [{
-    "id":"<terminal_id>", "workspaceId":"", "workspaceName":"", "branch":"", "worktreePath":"",
-    "floorKey":"", "model":"claude|codex|unknown", "agentId":"claude",
-    "title":"session title or workspace name", "state":"working|approval|reporting|idle|unknown|offline",
-    "stateSource":"event|inferred", "lastEventType":"Start", "lastEventAt":0, "startedAt":0,
-    "activityLabel":"작업 중 / 응답 대기 / ...", "activity":{"tool":"Edit","target":"lib/org.js","verb":"typing|reading|running|thinking|delegating|waiting","at":0}, "reportSeq": "<id or null>",
-    "links": {"superset": "superset://... or null", "codex": "codex://threads/<uuid> or null"}
-  }],
-  "waiting": [{"id":"terminal_id:last_event_at", "employeeId":"", "kind":"approval|answer", "since":0, "title":"", "floorKey":""}],
-  "reports": [{"id":"terminal_id:last_event_at", "employeeId":"", "model":"", "title":"", "at":0, "floorKey":""}]
-}
-```
-- `GET /api/events` → SSE; sends `event: state` with the same snapshot whenever it changes (poll host.db every 2s by `max(last_event_at)` + count; terminals list titles every 10s). Heartbeat comment every 15s.
-- `GET /api/report?id=<terminal_id:ts>` → `{ok, markdown, source:"transcript", at}` — the final assistant answer for that turn only (no tool output, no thinking, no user input). On failure `{ok:false, error, hint:"Superset에서 원래 터미널을 열어 확인하세요"}`.
-- `GET /api/employee?id=<terminal_id>` → detail: `{...employee, recent:[{at, kind:'user'|'assistant'|'tool', text(≤300 chars)}] (last 12 from transcript tail), transcriptPath}`.
-- `GET /api/projects/info?key=` / `PUT /api/projects/info` body `{key, intro, goal, baseUpdatedAt}` → stored in `data/projects.json`; if stored `updatedAt` ≠ `baseUpdatedAt` return 409 `{conflict:true, current}` (don't overwrite another window's edit).
-- `POST /api/open` body `{employeeId}` → runs `superset ws open <workspaceId>` (check exact CLI flags with `--help`) to focus the workspace in the Superset desktop app. Only allowed action that touches another app; it sends nothing to agents.
-- `GET /api/state?demo=1` and `/api/events?demo=1` → synthetic demo data (fake floors/employees/waiting/reports clearly labeled 체험), never touching real data or `data/projects.json` (demo uses in-memory store).
+## HTTP API (`PORT`, 기본 4777)
+- 읽기: `GET /api/state`, `/api/events`(SSE), `/api/report?id=`, `/api/employee?id=`, `/api/chat?id=`, `/api/screen?id=`, `/api/usage`, `/api/shells`, `/api/shells/screen?id=`, `GET·PUT /api/projects/info`, `/api/departments/info`(409 충돌 감지)
+- 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`
+- `?demo=1`: 가상 데이터, 모든 동작 거부.
 
-## Waiting / reports semantics (phase 1)
-- `waiting`: employees whose current state is `approval` (kind approval). Persist across server restart by recomputing from host.db (state is event-sourced, so it naturally persists). Released only when a newer event for that terminal arrives.
-- `reports`: every Stop event in last 24h (current last_event_at per binding; plus keep an in-memory+`data/reports-seen.json` ring of previously observed Stop ids so earlier Stops of the same terminal within 24h are retained). 확인(acknowledged) state is stored **in browser localStorage** by the frontend, not the server.
-
-## Sprites
-Codex pet sprite-sheet contract: cell 192×208, 8 columns; rows: 0 idle(6) 1 run-right(8) 2 run-left(8) 3 waving(4) 4 jumping(5) 5 failed(8) 6 waiting(6) 7 running=working(6) 8 review(6).
-Files: `public/sprites/claude.png`, `public/sprites/codex.png` (user will later drop real sheets in). Until then generate placeholder sheets with this exact layout via a Node script `tools/make-placeholder-sprites.js` (pure Node PNG encoder with zlib, no deps): chunky pixel art (draw on a 24×26 logical grid scaled ×8), Claude = salmon-pink (#D97757-ish) blocky creature with two black eyes and stubby legs; Codex = blue rounded cloud head with dark visor and `>_` mark. Frames differ slightly (bob/blink/arms) so motion is visible.
-Action → row mapping in frontend: laptop/working→7, memo→8, present/explain→8, wave→3, think→5 (first frames), joy→4, clipboard/approval→6, idle→0, walking between rooms→1/2.
-Render with `image-rendering: pixelated`, feet anchored to bottom-center of cell.
+## 캐릭터
+스프라이트 시트 칸 192×208, 9행(0 idle · 1/2 run · 3 wave · 4 jump · 5 failed · 6 waiting · 7 working · 8 review). `public/sprites/{claude,codex}.png`, 원본은 `art/pets/`.
