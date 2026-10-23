@@ -433,7 +433,9 @@ function codexUsage() {
 }
 // the status line's own daily-budget.json: today's share and the 7-day % it last saw (newest of the config dirs)
 function claudeBudget() {
-  const dirs = [process.env.CLAUDE_CONFIG_DIR, path.join(HOME, '.claude-khyun8072-gmail-com'), path.join(HOME, '.claude')].filter(Boolean);
+  // every Claude config dir: $CLAUDE_CONFIG_DIR plus ~/.claude* (launchd does not pass the shell's env)
+  let home = []; try { home = fs.readdirSync(HOME).filter((n) => n.startsWith('.claude')).map((n) => path.join(HOME, n)); } catch { /* none */ }
+  const dirs = [...new Set([process.env.CLAUDE_CONFIG_DIR, ...home].filter(Boolean))];
   const day = new Date(); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
   let best = null;
   for (const d of dirs) {
