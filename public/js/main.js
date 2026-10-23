@@ -631,7 +631,10 @@ function renderChatView(P, v, force, mode) {
   const msgs = (P.chat || []).slice();
   // optimistic bubbles stay until the transcript has the same text within ±60s of the send (queued prompts show up late), or 2 minutes
   let pend = S.pending.get(id) || [];
+  // match by order, not text: Claude rewrites what it logs (image paths become attachments, pastes get wrapped), so the
+  // k-th user line logged since the first pending send is the k-th pending bubble. Text match stays for queued prompts.
   pend = pend.filter((p) => Date.now() - p.at < 120000 && !msgs.some((m) => m.role === 'user' && m.text.trim() === p.text.trim() && Math.abs((m.at || 0) - p.at) <= 60000));
+  if (pend.length) { const t0 = Math.min(...pend.map((p) => p.at)) - 1500; const k = msgs.filter((m) => m.role === 'user' && !m.queued && (m.at || 0) >= t0).length; pend = pend.sort((a, b) => a.at - b.at).slice(k); }
   if (pend.length) S.pending.set(id, pend); else S.pending.delete(id);
   const sentAt = S.awaiting.get(id);
   if (sentAt && (msgs.some((m) => m.role === 'assistant' && (m.at || 0) > sentAt) || (e && e.lastEventType === 'Stop' && e.lastEventAt > sentAt))) S.awaiting.delete(id);
