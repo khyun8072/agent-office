@@ -607,3 +607,17 @@ body.resizing{user-select:none;cursor:col-resize}
 .use[data-lv=mid] b{color:var(--amber)}.use[data-lv=hi] b{color:#ff6b6b}
 .usesrc{grid-column:1/-1;font-size:.75rem;margin:0}
 body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
+/* sidebar plan usage */
+.usage .umodel{display:flex;align-items:center;gap:6px;font-weight:700;font-size:.85rem;margin:8px 0 2px}
+.usage .urow{display:grid;grid-template-columns:3.2em 1fr 3em;align-items:center;gap:2px 8px;font-size:.82rem;margin:3px 0}
+.usage .ul{color:var(--mut)}
+.usage .ubar{height:9px;background:#1f2336;border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.usage .ubar i{display:block;height:100%;background:#5fb882}
+.usage .urow[data-lv=mid] .ubar i{background:var(--amber)}.usage .urow[data-lv=hi] .ubar i{background:#ff6b6b}
+.usage .urow b{text-align:right;font-variant-numeric:tabular-nums}
+.usage .urow small{grid-column:2/-1;color:var(--mut);font-size:.72rem;margin-top:-2px}
+.usage .usrc{font-size:.7rem;color:var(--mut);margin:6px 0 0}
+.usage .urow{grid-template-columns:2.6em 1fr 2.6em 3.6em;gap:6px;margin:2px 0}
+.usage .urow small{grid-column:auto;margin:0;text-align:right;white-space:nowrap}
+.usage .umodel{margin:6px 0 1px}.usage .umodel small{margin-left:auto;font-weight:400;color:var(--mut);font-size:.72rem}
+.usage h3{margin-bottom:0}

@@ -218,26 +218,25 @@ function renderTop() {
   updateTabTitle(); renderNotify();
 }
 
+// ---- plan usage in the sidebar: bar + % + time to reset (Claude: status line / daily-budget.json, Codex: last rollout event)
+function renderUsage() {
+  const u = S.usage; const box = $('#usageBox'); if (!box || !u) return; const now = Date.now();
+  const fmtLeft = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d${h}h` : h ? `${h}h${m % 60}m` : `${m}m`; };
+  const row = (model, label, x, extra = '') => {
+    let pct = null, note = '읽지 못함';
+    if (x) {
+      if (x.resetsAt && x.resetsAt < now) { pct = 0; note = '초기화됨'; } else { pct = x.pct; const l = x.resetsIn || (x.resetsAt ? fmtLeft(x.resetsAt - now) : ''); note = l ? `${l} 뒤 초기화` : ''; }
+    }
+    const lv = pct == null ? '' : pct >= 80 ? 'hi' : pct >= 50 ? 'mid' : 'ok';
+    return `<div class="urow" data-m="${model}" data-lv="${lv}" title="${esc([note, extra].filter(Boolean).join(' · '))}"><span class="ul">${esc(label)}</span><span class="ubar"><i style="width:${pct ?? 0}%"></i></span><b>${pct == null ? '—' : pct + '%'}</b><small>${esc(note.replace(' 뒤 초기화', ''))}</small></div>`;
+  };
+  const html = `<div class="umodel"><i class="dot claude"></i>Claude${u.claude?.today != null ? `<small>오늘 +${u.claude.today}%p</small>` : ''}</div>${row('claude', '5시간', u.claude?.fiveHour)}${row('claude', '주간', u.claude?.week)}`
+    + `<div class="umodel"><i class="dot codex"></i>Codex</div>${row('codex', '5시간', u.codex?.fiveHour)}${row('codex', '주간', u.codex?.week)}`
+    + `<p class="usrc" title="${esc(`Claude: ${u.claude?.source || '-'} · Codex: ${u.codex?.source || '-'}`)}">1분마다 갱신 · 모델 호출 없음${u.codex?.at ? ` · Codex 기록 ${fmtTime(u.codex.at)}` : ''}</p>`;
+  if (changed('usage', html)) box.innerHTML = html;
+}
 // ================= below-map =================
 function renderBelow() {
-  // plan usage instead of the old status counts (the whiteboard already shows those)
-  const u = S.usage; const now = Date.now();
-  const fmtLeft = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d${h}h` : h ? `${h}h${m % 60}m` : `${m}m`; };
-  const win = (x, label) => {
-    if (!x) return [label, '—', '', '읽지 못함'];
-    if (x.resetsAt && x.resetsAt < now) return [label, '0%', 'ok', '마지막 기록 뒤 초기화됨'];
-    const left = x.resetsIn || (x.resetsAt ? fmtLeft(x.resetsAt - now) : '');
-    return [label, `${x.pct}%`, x.pct >= 80 ? 'hi' : x.pct >= 50 ? 'mid' : 'ok', left ? `${left} 뒤 초기화` : ''];
-  };
-  const cards = u ? [
-    ['claude', ...win(u.claude?.fiveHour, 'Claude · 5시간')],
-    ['claude', ...win(u.claude?.week, 'Claude · 주간'), ...(u.claude?.today != null ? [`오늘 +${u.claude.today}%p`] : [])],
-    ['codex', ...win(u.codex?.fiveHour, 'Codex · 5시간')],
-    ['codex', ...win(u.codex?.week, 'Codex · 주간')],
-  ] : [];
-  const usageHtml = cards.map(([m, l, n, k, s, extra]) => `<div class="card sum use" data-m="${m}" data-lv="${k}"><span>${esc(l)}</span><b>${esc(n)}</b><small>${esc([s, extra].filter(Boolean).join(' · '))}</small></div>`).join('')
-    + (u ? `<p class="usesrc muted">사용량 출처: ${esc(u.claude?.source || '-')} · ${esc(u.codex?.source || '-')}${u.codex?.at ? ` (${fmtTime(u.codex.at)})` : ''} · 1분마다 갱신 · 모델 호출 없음</p>` : '');
-  if (changed('summary', usageHtml)) $('#summary').innerHTML = usageHtml;
   renderDeptCards();
   renderFloorCards();
 }
@@ -1073,6 +1072,7 @@ function guideHtml() {
   <div class="gsec"><h3>새 일 시키기</h3><p>아래 HUD 또는 위쪽의 「+ 새 일 시키기」를 누르면 새 세션을 만들 수 있어요. 부서(워크스페이스)와 에이전트(Claude / Codex)를 고르고 지시문을 적은 뒤 「만들기」(또는 Enter, 줄바꿈은 Shift+Enter)를 누르세요.</p><p>세션 제목은 지시를 보고 에이전트가 자동으로 지어요. 만들어지면 곧 사무실에 출근하고, 출근하면 자동으로 선택돼 상세가 열려요(최대 30초 기다려요).</p><p>지시문은 최대 8000자이고 기록에는 글자 수만 남아요. 체험 모드에서는 쓸 수 없어요.</p></div>
   <div class="gsec"><h3>알림</h3><p>위쪽 「🔔 알림 켜기」를 누르면 브라우저가 허용 여부를 물어요(누르기 전에는 묻지 않아요). 켜 두면 결재 요청 · 완료 · 확인 필요 때 알림이 떠요. 알림을 누르면 그 직원의 상세가 열려요.</p><p>같은 직원은 30초에 한 번만 알려요. 처음 연결된 순간의 상태는 알리지 않아요. 탭 제목의 <code>(N)</code> 은 결재 대기 + 미확인 보고 수이고 알림이 꺼져 있어도 표시돼요.</p><p>「결재 소리」를 켜면 결재 요청에만 짧은 소리가 나요. 차단돼 있으면 주소창 왼쪽 자물쇠 → 사이트 설정에서 「알림」을 허용으로 바꾸세요. Superset 안 브라우저 창은 알림을 지원하지 않을 수 있어 크롬에서 열어야 해요.</p></div>
   <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 대기 창)에 「선택지」가 나와요. 화면에서 읽은 내용을 보고 번호 버튼을 누르세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
+  <div class="gsec"><h3>보이지 않는 것</h3><p>Claude 일반 채팅(claude.ai·데스크톱 앱)은 관측할 수 없어요. Superset 터미널에서 실행한 Claude Code·Codex만 보여요.</p></div>
   <div class="gsec"><h3>무엇이 실제로 전송되나요</h3><p>입력한 글은 고른 그 터미널에만, 직접 타이핑한 것처럼 들어가요. 이 앱은 인터넷으로 아무것도 보내지 않아요.</p><p>보낸 기록은 시각·글자 수만 <code>data/sent.log</code> 에 남고 내용은 저장하지 않아요.</p><p>「/clear 후 보내기」는 먼저 /clear 를 보내고 입력창이 비어 돌아올 때까지(최대 10초) 확인한 뒤 지시를 보내요. 확인이 안 되면 지시는 보내지 않아요.</p><p>상세 맨 아래 「세션 닫기」는 그 터미널을 닫아요. 닫아도 대화 기록 파일은 남아 Superset에서 이어서 열 수 있어요.</p></div>
   <div class="gsec"><h3>Superset 안에서 열기</h3><p>워크스페이스의 새 브라우저 탭에 이 앱(포트 4777)을 열어 둘 수 있어요. 서버는 로그인할 때 launchd 로 자동 시작돼요.</p>
   <div class="gws">${ws.length ? ws.map((d) => `<div class="gwrow"><span title="${esc(d.worktreePath || '')}">${esc(d.name)}${d.branch ? ` <code>${esc(d.branch)}</code>` : ''}</span><button type="button" class="btn ghost" data-openpane="${esc(d.id)}">이 워크스페이스 탭에 열기</button></div>`).join('') : '<p class="muted">워크스페이스 정보를 아직 받지 못했어요.</p>'}</div>
@@ -1328,7 +1328,7 @@ function setDemo(on) {
   for (const k of Object.keys(sigCache)) delete sigCache[k];
   S.drafts.clear(); S.pending.clear(); S.awaiting.clear(); S.screens.clear(); destroyPanel(); S.target = null; S.sending.clear(); if (cmd.text) { cmd.text.value = ''; cmd.grow(); }
   S.newWait = null; $('#newDlg').hidden = true; S.data = null; loadPrefs(); layout(); $('#modal').hidden = true;
-  $('#detail').innerHTML = ''; $('#floorCards').innerHTML = ''; $('#summary').innerHTML = '';
+  $('#detail').innerHTML = ''; $('#floorCards').innerHTML = '';
   connect();
 }
 
@@ -1405,7 +1405,7 @@ function init() {
     else if (S.selectedId && document.activeElement?.id === 'q') closeDetail(false);
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchScreen(); });
-  const loadUsage = async () => { try { const r = await fetch(api('/api/usage')); const b = await r.json(); if (b.ok) { S.usage = b; if (S.data) renderBelow(); } } catch { /* keep last */ } };
+  const loadUsage = async () => { try { const r = await fetch(api('/api/usage')); const b = await r.json(); if (b.ok) { S.usage = b; renderUsage(); } } catch { /* keep last */ } };
   loadUsage(); setInterval(() => { if (document.visibilityState === 'visible') loadUsage(); }, 60000);
   setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.modalOpen) renderModal(); if (S.selectedId) renderDetail(false); renderBelow(); } }, 30000);
   initChatUi(); new ResizeObserver(fitDetail).observe($('.mapcol'));
