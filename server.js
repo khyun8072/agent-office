@@ -190,13 +190,13 @@ function handleOpen(res, body) {
 // ---------- phase 2: send input / read screen (ids resolved ONLY from the current snapshot) ----------
 const MAX_TEXT = 8000;
 const SENT_LOG = path.join(DATA_DIR, 'sent.log');
-const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', s: 's', space: ' ', 'ctrl-c': '\x03' };
+const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', tab: '\t', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', s: 's', space: ' ', backspace: '\x7f', 'ctrl-c': '\x03' };
 // Measured on a throwaway terminal: `terminals send --no-submit` pastes text, so ESC/Tab/arrows never act as keys
 // (ESC is stripped). Enter works as an empty submit; digits and Ctrl-C (running foreground process) pass through.
 // Esc/arrows/Tab therefore go through the host-service's raw pty write (tRPC terminal.writeInput — the same service the CLI talks to;
 // measured on throwaway Claude Code + Codex terminals: a single ESC interrupts the turn, ESC[A recalls history).
 // digits and Enter too: a pasted "1" is not a key press for Claude's numbered menu, so it needed an extra Enter
-const RAW_KEYS = new Set(['esc', 'up', 'down', 'left', 'right', 'tab', 'enter', '1', '2', '3', '4', '5', '6', '7', '8', '9', 's', 'space']);
+const RAW_KEYS = new Set(['esc', 'up', 'down', 'left', 'right', 'tab', 'enter', '1', '2', '3', '4', '5', '6', '7', '8', '9', 's', 'space', 'backspace']);
 function hostManifest() {
   try {
     const dir = path.join(HOME, '.superset', 'host');
@@ -331,11 +331,22 @@ async function handleCreate(req, res, q) {
 async function handleKey(req, res, q) {
   const body = await readBody(req, 4 * 1024);
   const key = String(body.key ?? '');
-  if (!Object.hasOwn(KEY_MAP, key)) return sendJson(res, 400, { ok: false, error: '지원하지 않는 키' });
+  const ctrl = /^ctrl-([a-z])$/.exec(key); // menus advertise Ctrl+A, Ctrl+B, Ctrl+R ... in their footer
+  if (!Object.hasOwn(KEY_MAP, key) && !ctrl) return sendJson(res, 400, { ok: false, error: '지원하지 않는 키' });
   const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  if (ctrl) { const r = await rawWrite(t.emp.workspaceId, t.emp.id, String.fromCharCode(ctrl[1].charCodeAt(0) - 96)); logSent(t.emp, 0, r.ok, 'key-' + key); return sendJson(res, 200, r); }
   if (RAW_KEYS.has(key)) { const r = await rawWrite(t.emp.workspaceId, t.emp.id, KEY_MAP[key]); logSent(t.emp, 0, r.ok, 'key-' + key); return sendJson(res, 200, r); }
   await deliver(res, t.emp, KEY_MAP[key], false);
+}
+// Typing into an open menu's filter/search ("Type to filter"): raw printable characters only — no control keys, no Enter.
+async function handleType(req, res, q) {
+  const body = await readBody(req, 4 * 1024);
+  const text = String(body.text ?? '');
+  if (!text || text.length > 200 || /[\x00-\x1f\x7f]/.test(text)) return sendJson(res, 400, { ok: false, error: '글자만 200자까지 보낼 수 있어요' });
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  const r = await rawWrite(t.emp.workspaceId, t.emp.id, text); logSent(t.emp, text.length, r.ok, 'type'); sendJson(res, 200, r);
 }
 // Interrupt = a single ESC on the pty (Claude Code and Codex both treat it as "stop the current turn"). Target comes from the snapshot only.
 async function handleInterrupt(req, res, q) {
@@ -641,6 +652,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/create') return await handleCreate(req, res, q);
       if (req.method === 'POST' && p === '/api/interrupt') return await handleInterrupt(req, res, q);
       if (req.method === 'POST' && p === '/api/key') return await handleKey(req, res, q);
+      if (req.method === 'POST' && p === '/api/type') return await handleType(req, res, q);
       if (req.method === 'POST' && p === '/api/open') return handleOpen(res, await readBody(req));
       return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });
     }
