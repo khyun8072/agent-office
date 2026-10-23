@@ -208,7 +208,7 @@ function renderTop() {
   const c = $('#connChip'); c.dataset.s = S.conn;
   c.textContent = { live: '실시간 연결됨', connecting: '연결 중…', error: '연결 끊김 · 재연결 중' }[S.conn];
   $('#crumbView').textContent = S.view === 'reports' ? '완료 보고' : S.view === 'depts' ? '부서 · 층' : '오피스';
-  $('#crumbFloor').textContent = S.view === 'reports' ? '최근 24시간' : (S.floor ? floorName(S.floor) : '전체 오피스');
+  $('#crumbFloor').textContent = S.view === 'reports' ? '최근 24시간' : S.view === 'depts' ? '전체' : (S.floor ? floorName(S.floor) : '전체 오피스');
   $('#banner').hidden = !S.demo;
 
   const eb = $('#errbar'); const msgs = [];
@@ -254,7 +254,7 @@ function floorCardHtml(f) {
 const cardEls = new Map();
 function renderFloorCards() {
   const box = $('#floorCards');
-  const list = (S.data?.floors || []).filter((f) => !S.floor || f.key === S.floor);
+  const list = (S.data?.floors || []).slice(); // the 부서 · 층 tab lists everything; the floor pick only filters the office
   const keys = new Set(list.map((f) => f.key));
   for (const [k, c] of cardEls) if (!keys.has(k) && !S.editors.has(k)) { c.el.remove(); cardEls.delete(k); }
   list.forEach((f, i) => {
@@ -332,7 +332,7 @@ function deptEditorHtml(d, ed) {
 }
 const deptByKey = (k) => depts().find((d) => d.key === k);
 function renderDeptCards() {
-  const box = $('#deptCards'); const list = depts().filter((d) => !S.floor || d.floorKey === S.floor);
+  const box = $('#deptCards'); const list = depts();
   $('#deptSec').hidden = !list.length && !deptEditors.size; box.hidden = $('#deptSec').hidden;
   const keys = new Set(list.map((d) => d.key));
   for (const [k, c] of deptCards) if (!keys.has(k) && !deptEditors.has(k)) { c.el.remove(); deptCards.delete(k); }
