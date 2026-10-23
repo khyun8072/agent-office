@@ -161,7 +161,7 @@ function buildModel() {
   const online = items.filter((i) => i.state !== 'offline');
   const stats = {
     employees: online.length, interns: online.reduce((n, i) => n + i.interns.length, 0), working: online.filter((i) => i.state === 'working').length,
-    approval: (S.data?.waiting || []).filter((w) => w.kind === 'approval').length, done24: reportsList().length, demo: S.demo,
+    approval: (S.data?.waiting || []).filter((w) => w.kind === 'approval').length, done24: S.data?.reportsCount ?? reportsList().length, demo: S.demo,
   };
   return { items, floors, depts: dl, links, stats };
 }
