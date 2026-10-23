@@ -206,7 +206,7 @@ function renderTop() {
   $('#times').innerHTML = d ? `<span title="가장 최근 관측 시각">관측 ${fmtTime(d.observedAt)}</span><span title="이 화면이 서버에 연결된 시각">연결 ${fmtTime(d.connectedAt)}</span>` : '';
   const c = $('#connChip'); c.dataset.s = S.conn;
   c.textContent = { live: '실시간 연결됨', connecting: '연결 중…', error: '연결 끊김 · 재연결 중' }[S.conn];
-  $('#crumbView').textContent = S.view === 'reports' ? '완료 보고' : '오피스';
+  $('#crumbView').textContent = S.view === 'reports' ? '완료 보고' : S.view === 'depts' ? '부서 · 층' : '오피스';
   $('#crumbFloor').textContent = S.view === 'reports' ? '최근 24시간' : (S.floor ? floorName(S.floor) : '전체 오피스');
   $('#banner').hidden = !S.demo;
 
@@ -1261,7 +1261,7 @@ function reportsKey(ev) {
 
 // ================= view switching =================
 function setView(v) {
-  S.view = v; $('#viewOffice').hidden = v !== 'office'; $('#viewReports').hidden = v !== 'reports';
+  S.view = v; $('#viewOffice').hidden = v !== 'office'; $('#viewReports').hidden = v !== 'reports'; $('#viewDepts').hidden = v !== 'depts';
   layout(); renderAll(true);
 }
 
@@ -1271,7 +1271,8 @@ function renderAll(force) {
   if (!S.data) return;
   if (S.selectedId && !visibleEmployees().some((e) => e.id === S.selectedId)) { S.selectedId = null; S.detail = { id: null, key: '', recent: null, error: null, loading: false }; layout(); }
   renderTop(); renderSidebar(); renderOffice();
-  if (S.view === 'office') { renderBelow(); if (S.selectedId) renderDetail(force); }
+  if (S.view === 'office' && S.selectedId) renderDetail(force);
+  if (S.view === 'depts') renderBelow();
   renderReports(force);
   if (S.modalOpen) renderModal();
   syncScreen(); renderBar(); if (S.panel) renderChat(false);
@@ -1407,7 +1408,7 @@ function init() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchScreen(); });
   const loadUsage = async () => { try { const r = await fetch(api('/api/usage')); const b = await r.json(); if (b.ok) { S.usage = b; renderUsage(); } } catch { /* keep last */ } };
   loadUsage(); setInterval(() => { if (document.visibilityState === 'visible') loadUsage(); }, 60000);
-  setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.modalOpen) renderModal(); if (S.selectedId) renderDetail(false); renderBelow(); } }, 30000);
+  setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.modalOpen) renderModal(); if (S.selectedId) renderDetail(false); if (S.view === 'depts') renderBelow(); } }, 30000);
   initChatUi(); new ResizeObserver(fitDetail).observe($('.mapcol'));
   $('#demoToggle').checked = S.demo;
   connect();

@@ -23,6 +23,7 @@
     <div class="sidebody" id="sideBody">
       <nav class="nav" aria-label="화면">
         <button type="button" class="navbtn" data-nav="office" aria-current="page"><span class="ic">🏢</span>오피스</button>
+        <button type="button" class="navbtn" data-nav="depts"><span class="ic">🗂</span>부서 · 층</button>
         <button type="button" class="navbtn" data-nav="reports"><span class="ic">📋</span>완료 보고 <span class="pill" id="unackBadge" hidden>0</span></button>
         
       </nav>
@@ -70,12 +71,12 @@
           </div>
           <aside class="detail" id="detail" hidden aria-label="업무 상세"></aside>
         </div>
-        <section class="below" aria-label="현황">
-                    <h2 class="sec" id="deptSec">부서 · 워크스페이스</h2>
-          <div class="floors" id="deptCards"></div>
-          <h2 class="sec">층 · 프로젝트</h2>
-          <div class="floors" id="floorCards"></div>
-        </section>
+      </section>
+      <section id="viewDepts" class="below" aria-label="부서 · 층" hidden>
+        <h2 class="sec" id="deptSec">부서 · 워크스페이스</h2>
+        <div class="floors" id="deptCards"></div>
+        <h2 class="sec">층 · 프로젝트</h2>
+        <div class="floors" id="floorCards"></div>
       </section>
       <section id="viewReports" aria-label="완료 보고함" hidden></section>
     </main>
