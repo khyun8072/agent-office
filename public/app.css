@@ -60,7 +60,7 @@ input,textarea{color:var(--ink)}
 .info b{display:block;margin-bottom:4px;color:var(--ink)}
 .info p{margin:0}
 
-.main{min-width:0;padding:16px 24px 48px}
+.main{min-width:0;padding:16px 24px 10px}
 .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:12px}
 .crumb{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:.95rem}
 .crumb i{font-style:normal;opacity:.5}.crumb b{color:var(--ink);font-size:1.15rem}
