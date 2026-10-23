@@ -20,13 +20,13 @@ cd ~/agent-office
 - 제거: `./install.sh --uninstall` (자동 시작만 끄고 폴더는 남김)
 - 설치 없이 한 번만 띄우기: `npm start` (종료는 `Ctrl+C`)
 
-### Claude 사용 한도 (선택)
+### Claude 사용 한도 · 터미널 하단 상태줄 (선택)
 
-사이드바의 Claude 5시간·주간 사용량은 Claude Code 상태줄 화면에서 읽는다. Claude Code는 기본 상태줄이 없으니, 보려면 `~/.claude/settings.json`(또는 `$CLAUDE_CONFIG_DIR/settings.json`)에 아래를 넣는다. 이미 상태줄을 쓰고 있으면 바꾸지 말고 그대로 두면 된다(그때는 Claude 칸이 「읽지 못함」).
+Superset 터미널 하단의 `◷ 5h ⟮▉░░⟯ 30%  ◷ wk …  ◧ ctx …` 막대는 Superset 기능이 아니라 Claude Code의 상태줄(`statusLine`)이다. Claude Code가 사용량(`rate_limits`)을 `tools/statusline.mjs`에 넘겨주고, 이 스크립트가 막대를 그리면서 날짜별 주간 사용률을 `<Claude 설정 폴더>/hooks/state/daily-budget.json`에 적는다. 사이드바의 Claude 5시간·주간·「오늘 +N%p」는 이 화면과 파일에서 읽는다.
 
-```json
-"statusLine": { "type": "command", "command": "node ~/agent-office/tools/statusline.mjs" }
-```
+- 설치할 때 묻는 질문에 `y`, 또는 `./install.sh --with-statusline` 으로 설정된다. `settings.json`을 `settings.json.bak-agent-office`로 백업한 뒤 `statusLine` 한 항목만 넣는다.
+- 이미 상태줄을 쓰고 있으면 바꾸지 않는다(그때 사이드바 Claude 칸은 「읽지 못함」일 수 있다).
+- 새로 여는 Claude 세션부터 보인다.
 
 Codex 사용량은 설정 없이 `~/.codex/sessions` 기록에서 읽는다.
 
