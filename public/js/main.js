@@ -616,9 +616,9 @@ function msgHtml(P, m, i, latest, extra = '') {
   const key = `${m.role}:${m.at || i}`;
   const collapsible = !latest && lines > COLLAPSE_LINES; const open = !collapsible || P.expanded.has(key);
   const more = collapsible ? `<button type="button" class="more" data-more="${esc(key)}">${open ? '접기' : `더 보기 (${lines}줄)`}</button>` : '';
-  if (m.role === 'peer') return `<div class="msg peer"><small>↘ ${esc(m.from || '다른 세션')} 세션이 보낸 메시지</small><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}</small></div>`;
-  if (m.role === 'user') return `<div class="msg me"><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
-  return `<article class="msg ai"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
+  if (m.role === 'peer') return `<div class="msg peer" data-mk="${esc(key)}"><small>↘ ${esc(m.from || '다른 세션')} 세션이 보낸 메시지</small><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}</small></div>`;
+  if (m.role === 'user') return `<div class="msg me" data-mk="${esc(key)}"><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
+  return `<article class="msg ai" data-mk="${esc(key)}"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
 }
 // mode: undefined = normal refresh, 'bottom' = user just sent (always jump to bottom), 'keep' = re-render in place (expand/collapse)
 function renderChat(force, mode) {
@@ -643,13 +643,20 @@ function renderChatView(P, v, force, mode) {
   v.sig = sig; v.count = count; v.msgs = msgs;
   const live = box.clientHeight > 0;
   const stick = mode === 'keep' ? false : v.stick; const top = mode === 'keep' && live ? box.scrollTop : v.top;
+  // reading older messages: remember the first visible one and where it sat, so changes above it cannot push the view
+  let anchor = null;
+  if (live && !stick) { const bt = box.getBoundingClientRect().top; const el = [...box.querySelectorAll('[data-mk]')].find((x) => x.getBoundingClientRect().bottom > bt); if (el) anchor = { mk: el.dataset.mk, off: el.getBoundingClientRect().top - bt }; }
   box.innerHTML = (P.chatErr ? `<p class="errtxt">대화를 읽지 못했어요: ${esc(P.chatErr)}</p>` : '') +
     (P.chat == null && !P.chatErr ? '<p class="muted pad">불러오는 중…</p>' : !msgs.length && !pend.length ? '<p class="muted pad">표시할 대화가 없어요.</p>' : '') +
     msgs.map((m, i) => msgHtml(P, m, i, i === msgs.length - 1)).join('') + pend.map((p, i) => msgHtml(P, p, -1 - i, true, p.queued ? ' · 전송됨 · 대기열에 들어가요 — 지금 작업이 끝나면 읽어요' : ' · 전송됨')).join('') +
     (working ? '<div class="msg ai"><div class="bub typing" aria-label="작업 중">작업 중<span>.</span><span>.</span><span>.</span></div></div>' : '');
   if (!live) return; // hidden: restoreScroll() runs when it is shown again
   if (stick) { box.scrollTop = box.scrollHeight; v.stick = true; if (v.pill) v.pill.hidden = true; }
-  else { box.scrollTop = top; v.top = box.scrollTop; v.stick = nearBottom(box); if (grew && !v.stick && mode !== 'keep' && v.pill) v.pill.hidden = false; }
+  else {
+    box.scrollTop = top;
+    const el = anchor && box.querySelector(`[data-mk="${CSS.escape(anchor.mk)}"]`);
+    if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.off;
+    v.top = box.scrollTop; v.stick = nearBottom(box); if (grew && !v.stick && mode !== 'keep' && v.pill) v.pill.hidden = false; }
 }
 // expand/collapse, copy (shared by the panel and the big-chat modal)
 function chatAction(ev) {
