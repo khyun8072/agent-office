@@ -73,7 +73,7 @@
         </div>
       </section>
       <section id="viewDepts" class="below" aria-label="부서 · 층" hidden>
-        <h2 class="sec" id="deptSec">부서 · 워크스페이스</h2>
+        <h2 class="sec" id="deptSec">부서 · 워크스페이스 <button type="button" class="btn small" id="deptNewBtn">+ 새 부서</button></h2>
         <div class="floors" id="deptCards"></div>
         <h2 class="sec">층 · 프로젝트</h2>
         <div class="floors" id="floorCards"></div>
@@ -116,7 +116,7 @@
 <div id="newDlg" class="modal" hidden>
   <form class="modalbox newbox" id="newForm" novalidate role="dialog" aria-modal="true" aria-labelledby="newTitle" autocomplete="off">
     <div class="mhead"><h2 id="newTitle">새 일 시키기</h2><button type="button" id="newClose" aria-label="닫기">✕</button></div>
-    <label class="fld"><span>부서 (워크스페이스)</span><select id="newWs" required></select></label>
+    <label class="fld"><span>부서 (워크스페이스) <button type="button" class="linkbtn" id="newDeptLink">+ 새 부서</button></span><select id="newWs" required></select></label>
     <fieldset class="fld agents"><legend>에이전트</legend>
       <label class="agopt"><input type="radio" name="newAgent" value="claude" checked><span class="agspr claude" aria-hidden="true"></span>Claude</label>
       <label class="agopt"><input type="radio" name="newAgent" value="codex"><span class="agspr codex" aria-hidden="true"></span>Codex</label>
@@ -126,6 +126,24 @@
     <p class="willdo" id="newWill"></p>
     <p class="errtxt" id="newErr" role="alert"></p>
     <div class="cfbtns"><button type="button" class="btn ghost" id="newCancel">취소</button><button type="submit" class="btn" id="newSubmit">만들기</button></div>
+  </form>
+</div>
+<div id="deptDlg" class="modal" hidden>
+  <form class="modalbox newbox" id="deptForm" novalidate role="dialog" aria-modal="true" aria-labelledby="deptTitle" autocomplete="off">
+    <div class="mhead"><h2 id="deptTitle">새 부서 만들기</h2><button type="button" id="deptClose" aria-label="닫기">✕</button></div>
+    <label class="fld"><span>층 (프로젝트)</span><select id="deptFloor"></select></label>
+    <label class="fld"><span>부서 이름</span><input id="deptName" maxlength="60" placeholder="예: 리뷰-정리"></label>
+    <div id="deptProj">
+      <label class="fld"><span>브랜치</span><input id="deptBranch" maxlength="100" placeholder="예: review-cleanup" spellcheck="false"></label>
+      <fieldset class="fld agents"><legend>파일 위치</legend>
+        <label class="agopt"><input type="radio" name="deptCheckout" value="worktree" checked>새 작업 폴더 (권장 — 다른 부서와 파일이 섞이지 않아요)</label>
+        <label class="agopt"><input type="radio" name="deptCheckout" value="local">프로젝트 원래 폴더를 같이 씀 (브랜치를 바꾸지 않아요)</label>
+      </fieldset>
+    </div>
+    <p class="mnote" id="deptNote"></p>
+    <label class="chk"><input type="checkbox" id="deptThen" checked> 만든 뒤 바로 일 시키기 창 열기</label>
+    <p class="errtxt" id="deptErr" role="alert"></p>
+    <div class="cfbtns"><button type="button" class="btn ghost" id="deptCancel">취소</button><button type="submit" class="btn" id="deptSubmit">만들기</button></div>
   </form>
 </div>
 <div id="guide" class="modal" hidden>

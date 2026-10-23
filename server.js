@@ -525,6 +525,29 @@ async function handleShells(req, res, p) {
   return sendJson(res, 404, { ok: false, error: 'unknown endpoint' });
 }
 
+// 새 부서 = a new Superset workspace. On a project floor: `ws create --project <id> --branch <b>` (git worktree by default,
+// or the project's own checkout with checkout=local). On 개인 작업: a project-less session folder. Project id comes from the snapshot only.
+async function handleWsCreate(req, res) {
+  const body = await readBody(req, 8 * 1024);
+  const name = String(body.name ?? '').trim();
+  if (!name || name.length > 60 || /[\x00-\x1f]/.test(name)) return sendJson(res, 400, { ok: false, error: '부서 이름을 1~60자로 적어 주세요' });
+  const args = ['ws', 'create', '--local', '--name', name];
+  if (body.floorKey === 'personal') args.push('--session');
+  else {
+    const fl = (buildSnapshot({ recent: false }).floors || []).find((f) => f.key === body.floorKey && f.kind === 'project');
+    if (!fl) return sendJson(res, 400, { ok: false, error: '층(프로젝트)을 찾을 수 없어요' });
+    const branch = String(body.branch ?? '').trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(branch) || branch.includes('..')) return sendJson(res, 400, { ok: false, error: '브랜치 이름은 영문·숫자·. _ - / 만 쓸 수 있어요' });
+    args.push('--project', fl.key, '--branch', branch);
+    if (body.checkout === 'local') args.push('--checkout', 'local');
+  }
+  const r = await run([...args, '--json'], 60000);
+  const ws = r.ok ? r.result?.workspace : null;
+  logSent({ id: ws?.id || '-', title: `새 부서 · ${name}` }, 0, !!ws, 'ws-create');
+  if (!ws) return sendJson(res, 200, { ok: false, error: r.error || '워크스페이스를 만들지 못했어요' });
+  sendJson(res, 200, { ok: true, workspace: { id: ws.id, name: ws.name, branch: ws.branch, type: ws.type } });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
@@ -541,6 +564,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'GET' && p === '/api/usage') return await handleUsage(res);
+      if (req.method === 'POST' && p === '/api/workspaces/create') { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 만들 수 없어요' }); return await handleWsCreate(req, res); }
       if (p === '/api/shells' || p.startsWith('/api/shells/')) { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 쓸 수 없어요' }); return await handleShells(req, res, p); }
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
       if (req.method === 'POST' && p === '/api/upload') return await handleUpload(req, res, q);

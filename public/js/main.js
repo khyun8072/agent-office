@@ -295,6 +295,47 @@ function wireShell() {
   loadShells(); setInterval(() => { if (document.visibilityState === 'visible') loadShells(); }, 30000);
 }
 async function shellKey(key) { const sh = SH.cur; if (!sh) return; try { await post('/api/shells/key', { id: sh.id, key }); setTimeout(refreshShell, 250); } catch (err) { toast(`키를 보내지 못했어요: ${err.message}`); } }
+// ---- 새 부서 (= a new Superset workspace)
+const DD = {};
+function openDeptNew(floorKey) {
+  if (S.demo) return;
+  const fl = (S.data?.floors || []).filter((f) => f.kind === 'project' || f.key === 'personal');
+  if (!fl.some((f) => f.key === 'personal')) fl.push({ key: 'personal', name: '개인 작업', kind: 'personal' });
+  DD.floor.innerHTML = fl.map((f) => `<option value="${esc(f.key)}"${f.key === floorKey ? ' selected' : ''}>${esc(f.name)}${f.kind === 'personal' ? ' (프로젝트 없는 폴더)' : ''}</option>`).join('');
+  DD.name.value = ''; DD.branch.value = ''; DD.branchTouched = false; DD.err.textContent = ''; syncDeptForm();
+  $('#newDlg').hidden = true; DD.dlg.hidden = false; DD.name.focus();
+}
+function syncDeptForm() {
+  const personal = DD.floor.value === 'personal'; DD.proj.hidden = personal;
+  const fl = (S.data?.floors || []).find((f) => f.key === DD.floor.value);
+  DD.note.textContent = personal ? `~/.superset/sessions/ 아래에 새 폴더가 생겨요.` : `${fl?.name || ''} 저장소(${fl?.path || ''})에 브랜치를 만들어 부서로 써요.`;
+}
+async function submitDept(e) {
+  e.preventDefault(); if (DD.busy) return;
+  const body = { floorKey: DD.floor.value, name: DD.name.value.trim(), branch: DD.branch.value.trim(), checkout: $('input[name=deptCheckout]:checked')?.value };
+  if (!body.name) { DD.err.textContent = '부서 이름을 적어 주세요'; DD.name.focus(); return; }
+  if (body.floorKey !== 'personal' && !body.branch) { DD.err.textContent = '브랜치 이름을 적어 주세요'; DD.branch.focus(); return; }
+  DD.busy = true; DD.submit.disabled = true; DD.err.textContent = '만드는 중…';
+  try {
+    const b = await post('/api/workspaces/create', body); const id = b.workspace.id;
+    DD.dlg.hidden = true; toast(`새 부서 「${b.workspace.name}」를 만들었어요`);
+    if ($('#deptThen').checked) { for (let i = 0; i < 20 && !depts().some((d) => d.id === id); i++) await new Promise((r) => setTimeout(r, 300)); openNew({ ws: id }); }
+  } catch (err) { DD.err.textContent = `만들지 못했어요: ${err.message}`; }
+  DD.busy = false; DD.submit.disabled = false;
+}
+function wireDept() {
+  Object.assign(DD, { dlg: $('#deptDlg'), floor: $('#deptFloor'), name: $('#deptName'), branch: $('#deptBranch'), proj: $('#deptProj'), note: $('#deptNote'), err: $('#deptErr'), submit: $('#deptSubmit') });
+  DD.floor.addEventListener('change', syncDeptForm);
+  // branch follows the name until typed by hand (Korean names give no usable slug, so it then stays empty)
+  DD.name.addEventListener('input', () => { if (!DD.branchTouched) DD.branch.value = DD.name.value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60); });
+  DD.branch.addEventListener('input', () => { DD.branchTouched = true; });
+  $('#deptForm').addEventListener('submit', submitDept);
+  for (const id of ['#deptClose', '#deptCancel']) $(id).addEventListener('click', () => { DD.dlg.hidden = true; });
+  DD.dlg.addEventListener('mousedown', (e) => { if (e.target === DD.dlg) DD.dlg.hidden = true; });
+  DD.dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); DD.dlg.hidden = true; } });
+  $('#deptNewBtn').addEventListener('click', () => openDeptNew(S.floor || ''));
+  $('#newDeptLink').addEventListener('click', () => openDeptNew(depts().find((d) => d.id === $('#newWs').value)?.floorKey || ''));
+}
 // ================= below-map =================
 function renderBelow() {
   renderDeptCards();
@@ -1422,7 +1463,7 @@ function setDemo(on) {
 function init() {
   loadPrefs(); loadNotifyPrefs(); initBar(); initGuide(); initNew(); renderNotify();
   const onPick = (id, o) => { if (S.selectedId === id) { if (o?.badge && S.panel) { S.panel.tab = 'chat'; S.panel.readKey = null; } renderDetail(true); } else openDetail(id); };
-  wireShell();
+  wireShell(); wireDept();
   office = createOffice($('#map'), { onSelect: onPick, onWaiting: openModal, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => (agent === 'shell' ? createShell(ws) : openNew({ ws, agent })), onBoard: (k) => { if (k === 'approval') openModal(); else if (k === 'done') setView('reports'); }, onCtx: (id, x, y) => showCtx(id, x, y) });
   $('#map').appendChild($('#cmdbar'));
   const pickEmp = (id) => { if (!visibleEmployees().some((x) => x.id === id)) { toast('지금 필터에서 보이지 않는 직원이에요'); return; } openDetail(id); };
