@@ -29,8 +29,17 @@ const MIME = {
 };
 
 // ---------- snapshots ----------
+// the code version this server runs (git HEAD at start): open pages reload themselves when it changes after an update
+const APP_VERSION = (() => {
+  try {
+    const g = path.join(path.dirname(new URL(import.meta.url).pathname), '.git'); const head = fs.readFileSync(path.join(g, 'HEAD'), 'utf8').trim();
+    if (!head.startsWith('ref: ')) return head.slice(0, 12);
+    const ref = head.slice(5); try { return fs.readFileSync(path.join(g, ref), 'utf8').trim().slice(0, 12); } catch { /* packed */ }
+    const line = fs.readFileSync(path.join(g, 'packed-refs'), 'utf8').split('\n').find((l) => l.endsWith(' ' + ref)); return line ? line.slice(0, 12) : 'dev';
+  } catch { return 'dev'; }
+})();
 function snapshot(demo, recent) {
-  return demo ? buildDemoSnapshot(Date.now(), demoInfo, demoDept) : buildSnapshot({ recent });
+  return { ...(demo ? buildDemoSnapshot(Date.now(), demoInfo, demoDept) : buildSnapshot({ recent })), version: APP_VERSION };
 }
 const hashOf = (snap) => crypto.createHash('sha1').update(JSON.stringify({ ...snap, observedAt: 0 })).digest('hex');
 
