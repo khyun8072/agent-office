@@ -621,3 +621,5 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .usage .urow small{grid-column:auto;margin:0;text-align:right;white-space:nowrap}
 .usage .umodel{margin:6px 0 1px}.usage .umodel small{margin-left:auto;font-weight:400;color:var(--mut);font-size:.72rem}
 .usage h3{margin-bottom:0}
+.apprq{margin:4px 0 6px;font-weight:700}
+.apprbtns .btn{max-width:100%;white-space:normal;text-align:left}
