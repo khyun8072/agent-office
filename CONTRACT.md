@@ -21,7 +21,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 | 세션·상태 | `~/.superset/host/*/host.db` — `terminal_agent_bindings`(last_event_type: Start/Stop/PermissionRequest/Attached/Failed), `terminal_sessions`, `workspaces`, `projects` |
 | 세션 제목 | Claude transcript의 `ai-title`, Codex `~/.codex/session_index.jsonl`의 `thread_name`, 없으면 `superset terminals list` 제목 |
 | 대화 | Claude transcript(user/assistant 텍스트, 작업 중 보낸 `queued_command`, 다른 세션이 보낸 `cross-session-message`, `<pasted_content>` 태그는 벗김), Codex rollout(`response_item` message) |
-| 화면·결재 선택지 | `superset terminals read`(요청할 때만) |
+| 화면·결재 선택지 | host-service `terminal.snapshot`(약 2ms, 실패하면 `superset terminals read`) |
 | 부서 간 지시 | transcript의 `superset agents create`/`terminals send` 호출, 24시간 |
 | 인턴 | 결과가 아직 없는 `Agent`/`Task` 도구 호출 |
 | 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
@@ -31,7 +31,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 층 = Superset 프로젝트(세션 폴더 워크스페이스는 「개인 작업」), 부서 = 워크스페이스, 직원 = 에이전트가 붙은 터미널.
 
 ## 보내기·키
-- 글: `superset terminals send`(붙여넣기). Claude에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함).
+- 글: host-service `terminal.send`(붙여넣기, 약 0.5초 — 실패하면 `superset terminals send`). Claude에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함).
 - 키(Esc·방향키·Tab·숫자·Enter·Ctrl+C): Superset host-service의 `terminal.writeInput`(토큰은 `~/.superset/host/*/manifest.json`에서 읽기만). 비공식 경로라 Superset 업데이트로 깨질 수 있다.
 
 ## HTTP API (`PORT`, 기본 4777)

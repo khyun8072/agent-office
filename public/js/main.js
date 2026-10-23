@@ -537,7 +537,7 @@ function buildPanel(e) {
   el.addEventListener('submit', async (ev) => { // menu search box: type the text into the open menu
     const f = ev.target.closest('.apprtype'); if (!f) return; ev.preventDefault();
     const inp = f.querySelector('[data-atype]'); const text = inp.value; if (!text || S.demo) return;
-    try { await post('/api/type', { employeeId: P.empId, text }); inp.value = ''; setTimeout(fetchScreen, 400); }
+    try { await post('/api/type', { employeeId: P.empId, text }); inp.value = ''; setTimeout(fetchScreen, 80); }
     catch (err) { showErr(`입력하지 못했어요: ${err.message}`); }
   });
   el.addEventListener('click', (ev) => {
@@ -546,6 +546,7 @@ function buildPanel(e) {
     if (ev.target.closest('[data-p=refresh]')) { fetchScreen(); return; }
     const a = ev.target.closest('[data-akey]'); if (a) { answerKey(P.empId, a.dataset.akey); return; }
     const mv = ev.target.closest('[data-amove]'); if (mv) { moveCursor(P.empId, Number(mv.dataset.amove)); return; }
+    const sv = ev.target.closest('[data-aslide]'); if (sv) { stepKeys(P.empId, Number(sv.dataset.aslide), 'right', 'left'); return; }
     const b = ev.target.closest('[data-key]'); if (!b || b.disabled) return;
     if (b.dataset.key === 'ctrl-c' && !confirm('이 세션에 Ctrl+C 를 보낼까요? 실행 중인 작업이 중단될 수 있어요.')) return;
     answerKey(P.empId, b.dataset.key);
@@ -570,7 +571,7 @@ function markReadIfViewing() {
 }
 function syncDisabled() {
   const P = S.panel; if (!P) return; const off = P.busy || P.demo;
-  P.el.querySelectorAll('[data-key],[data-akey],[data-amove]').forEach((b) => { b.disabled = off || KEYS.find((k) => k[0] === b.dataset.key)?.[2] === 'x'; });
+  P.el.querySelectorAll('[data-key],[data-akey],[data-amove],[data-aslide]').forEach((b) => { b.disabled = off || KEYS.find((k) => k[0] === b.dataset.key)?.[2] === 'x'; });
   P.q('refresh').disabled = P.demo;
 }
 // renderDetail replaces #detail's innerHTML, which detaches this element and resets every scrollTop to 0,
@@ -696,8 +697,10 @@ function syncScreen() {
   const P = S.panel;
   if (!P || !S.selectedId || S.view !== 'office' || S.demo) { stopPolling(); return; }
   if (!P.timer) {
-    const tick = () => { fetchChat(); if (P.tab === 'screen' || empById(P.empId)?.state === 'approval' || P.menuUntil > Date.now() || menuOpen(P.lines)) fetchScreen(); };
-    tick(); P.timer = setInterval(() => { if (document.visibilityState === 'visible') tick(); }, 3000);
+    // screen reads are ~2ms now (host-service snapshot): the screen/menus refresh every 0.7s, the chat every ~2.8s
+    let n = 0;
+    const tick = () => { if (n++ % 4 === 0) fetchChat(); if (P.tab === 'screen' || empById(P.empId)?.state === 'approval' || P.menuUntil > Date.now() || menuOpen(P.lines)) fetchScreen(); };
+    tick(); P.timer = setInterval(() => { if (document.visibilityState === 'visible') tick(); }, 700);
   }
   renderApproval(P);
 }
@@ -724,14 +727,28 @@ function approvalView(lines) {
   }
   return { raw: L.slice(start).join('\n'), question };
 }
+// a ←/→ slider (Claude /effort): a line with the ▲ marker and the level names right under it
+function parseSlider(lines) {
+  const L = lines || []; const i = L.findLastIndex((l) => l.includes('▲')); if (i < 0 || i + 1 >= L.length) return null;
+  const caret = [...L[i]].indexOf('▲'); const row = [...L[i + 1]];
+  const levels = []; let w = '';
+  row.forEach((ch, k) => { if (/[a-z]/i.test(ch)) { if (!w) levels.push({ start: k }); w += ch; } else if (w) { levels[levels.length - 1].name = w; levels[levels.length - 1].end = k; w = ''; } });
+  if (w) { levels[levels.length - 1].name = w; levels[levels.length - 1].end = row.length; }
+  const lv = []; for (const x of levels) { if (!/^[a-z]+$/.test(x.name) || (lv.length && x.start - lv[lv.length - 1].end > 12)) break; lv.push(x); } // stop at "Tab to toggle"
+  if (lv.length < 2) return null;
+  let cur = 0, best = Infinity; lv.forEach((x, k) => { const d = Math.abs((x.start + x.end - 1) / 2 - caret); if (d < best) { best = d; cur = k; } });
+  const extra = L[i].replace(/[─━▲\s]+/, ' ').trim().replace(/\s{2,}/g, ' '); const note = (L[i + 2] || '').trim();
+  return { levels: lv.map((x) => x.name), cur, extra: extra.replace(/^[─━▲\s]+/, ''), note: /to |·/.test(note) ? '' : note };
+}
 function approvalHtml(id, lines, attrs) {
-  const ch = parseChoices(lines); const v = approvalView(lines); const hints = parseHints(lines);
+  const ch = parseChoices(lines); const v = approvalView(lines); const hints = parseHints(lines); const sl = ch.length ? null : parseSlider(lines);
   const rich = hints.some((h) => ['s', 'left', 'right', 'space'].includes(h.key));
   const typeable = /type to (filter|search)|to search\b|search ·|^\s*search\b/im.test((lines || []).slice(-6).join('\n'));
   // always offer ↑ ↓ Enter Esc; the footer adds the menu's own keys with their meaning
   const keys = [...hints]; for (const k of ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: 'Esc 취소' }[k] });
   return `<div class="appr"><b>선택지</b> <small>— ↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.</small>
-    ${ch.length || hints.length ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
+    ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
+    ${ch.length || sl ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
     ${v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
     ${ch.length ? `<div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${esc(trunc(c.label, 60))}</button>`).join('')}</div>` : ''}
     ${typeable ? `<form class="apprtype" ${attrs}><input data-atype autocomplete="off" spellcheck="false" placeholder="검색어 — 메뉴에 바로 입력돼요 (Enter 는 보내지 않음)" aria-label="메뉴 검색어"><button type="submit" class="btn ghost small">입력</button><button type="button" class="btn ghost small" data-akey="backspace" title="한 글자 지우기">⌫</button></form>` : ''}
@@ -787,7 +804,14 @@ function boxKey(ev, P) {
   if (ev.key === 'Enter' && ev.target.closest('button')) return; // Enter on a focused button = click it
   ev.preventDefault(); ev.stopPropagation();
   if (/^[1-9]$/.test(k) && P.q('approval').querySelector('[data-amove]')) { moveCursor(P.empId, Number(k)); return; }
-  post('/api/key', { employeeId: P.empId, key: k }).then(() => setTimeout(fetchScreen, 300)).catch((err) => showErr(`키를 보내지 못했어요: ${err.message}`));
+  post('/api/key', { employeeId: P.empId, key: k }).then(() => setTimeout(fetchScreen, 60)).catch((err) => showErr(`키를 보내지 못했어요: ${err.message}`));
+}
+async function stepKeys(id, d, plus, minus) {
+  const P = S.panel; if (!P || P.empId !== id || S.demo || !d) return;
+  P.busy = true; syncDisabled();
+  try { for (let i = 0; i < Math.abs(d); i++) await post('/api/key', { employeeId: id, key: d > 0 ? plus : minus }); }
+  catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); }
+  P.busy = false; syncDisabled(); setTimeout(fetchScreen, 60);
 }
 async function moveCursor(id, n) {
   const P = S.panel; if (!P || P.empId !== id || S.demo) return;
@@ -796,15 +820,15 @@ async function moveCursor(id, n) {
   P.busy = true; syncDisabled();
   try { for (let i = 0; i < Math.abs(d); i++) await post('/api/key', { employeeId: id, key: d > 0 ? 'down' : 'up' }); }
   catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); }
-  P.busy = false; syncDisabled(); setTimeout(fetchScreen, 400);
+  P.busy = false; syncDisabled(); setTimeout(fetchScreen, 60);
 }
 async function answerKey(id, key) {
   if (S.demo) return;
   const P = S.panel; if (P && P.empId === id) { P.busy = true; syncDisabled(); showErr(''); }
-  try { await post('/api/key', { employeeId: id, key }); toast('보냈어요'); }
+  try { await post('/api/key', { employeeId: id, key }); }
   catch (err) { if (S.panel && S.panel.empId === id) showErr(`키를 보내지 못했어요: ${err.message}`); else toast(`키를 보내지 못했어요: ${err.message}`); }
   if (P && S.panel === P) { P.busy = false; syncDisabled(); }
-  setTimeout(() => { if (S.panel?.empId === id) fetchScreen(); refreshModalScreens(); }, 700);
+  setTimeout(() => { if (S.panel?.empId === id) fetchScreen(); refreshModalScreens(); }, 80);
 }
 function showErr(msg) { const P = S.panel; if (!P) return; const x = P.q('err'); x.hidden = !msg; x.textContent = msg || ''; }
 async function post(path, body) {
@@ -1031,7 +1055,7 @@ async function composerSend(c, clearFirst) {
     if (r.clearedLine) toast(`터미널 입력줄에 있던 「${trunc(r.clearedLine, 40)}」(남은 글 또는 추천 문구)를 비우고 보냈어요`);
     c.err.textContent = ''; if (S.drafts.get('bar:' + id) === text) S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
     for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id && o.text.value === text) { o.text.value = ''; o.grow(); } // keep anything typed while the send was in flight
-    if (S.panel?.empId === id && /^\s*\//.test(text)) { S.panel.menuUntil = Date.now() + 60000; setTimeout(fetchScreen, 900); } // a slash command may open a picker
+    if (S.panel?.empId === id && /^\s*\//.test(text)) { S.panel.menuUntil = Date.now() + 60000; setTimeout(fetchScreen, 250); setTimeout(fetchScreen, 700); } // a slash command may open a picker
     if (submit) {
       S.pending.set(id, [...(S.pending.get(id) || []), { role: 'user', text, at: sentAt, queued: e.state === 'working' }]); S.awaiting.set(id, sentAt);
       S.panel?.empId === id && renderChat(true, 'bottom');
