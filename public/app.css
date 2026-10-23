@@ -621,3 +621,5 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .slashmenu{max-height:320px}
 .apprtype{display:flex;gap:6px;margin:6px 0}
 .apprtype input{flex:1;min-width:0;font:13px var(--mono);padding:6px 8px;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+.apprmore{margin:4px 0}.apprmore summary{cursor:pointer;color:var(--mut);font-size:.8rem}
+[data-p=approval]:focus{outline:2px solid #5fb882;outline-offset:2px}

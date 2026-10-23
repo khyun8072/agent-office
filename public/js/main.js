@@ -533,6 +533,7 @@ function buildPanel(e) {
   P.views.panel = makeView(q('chat'), q('pill'));
   P.comps = { panel: wireComposer(q('comp'), () => P.empId) };
   q('screen').addEventListener('scroll', () => { if (q('screen').clientHeight) P.screenTop = q('screen').scrollTop; });
+  el.addEventListener('keydown', (ev) => { if (ev.target.closest('[data-p=approval]')) boxKey(ev, P); });
   el.addEventListener('submit', async (ev) => { // menu search box: type the text into the open menu
     const f = ev.target.closest('.apprtype'); if (!f) return; ev.preventDefault();
     const inp = f.querySelector('[data-atype]'); const text = inp.value; if (!text || S.demo) return;
@@ -729,13 +730,13 @@ function approvalHtml(id, lines, attrs) {
   const typeable = /type to (filter|search)|to search\b|search ·|^\s*search\b/im.test((lines || []).slice(-6).join('\n'));
   // always offer ↑ ↓ Enter Esc; the footer adds the menu's own keys with their meaning
   const keys = [...hints]; for (const k of ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: 'Esc 취소' }[k] });
-  return `<div class="appr"><b>선택지</b> <small>— 화면에서 읽은 내용이에요. 맞는지 보고 누르세요.</small>
-    <pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>
+  return `<div class="appr"><b>선택지</b> <small>— ↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.</small>
+    ${ch.length || hints.length ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
     ${v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
     ${ch.length ? `<div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${esc(trunc(c.label, 60))}</button>`).join('')}</div>` : ''}
     ${typeable ? `<form class="apprtype" ${attrs}><input data-atype autocomplete="off" spellcheck="false" placeholder="검색어 — 메뉴에 바로 입력돼요 (Enter 는 보내지 않음)" aria-label="메뉴 검색어"><button type="submit" class="btn ghost small">입력</button><button type="button" class="btn ghost small" data-akey="backspace" title="한 글자 지우기">⌫</button></form>` : ''}
     <div class="apprbtns keysrow">${keys.map((h) => `<button type="button" class="btn${h.key === 'enter' ? '' : ' ghost'}" data-akey="${h.key}" ${attrs}>${esc(h.label)}</button>`).join('')}</div>
-    <small class="muted">${rich ? '항목을 누르면 커서만 옮겨요. 아래 버튼(예: 「이 세션에만」, 「기본값으로」)으로 확정하세요.' : ch.length ? '번호를 누르면 그 항목이 바로 선택돼요.' : '↑/↓ 로 고르고 Enter 로 확정해요.'}</small></div>`;
+    <small class="muted">${rich ? '항목을 누르거나 ↑↓ 로 커서를 옮긴 뒤, 「s 이 세션에만 적용」(지금 이 세션만 바뀜) 또는 「Enter」(앞으로 새로 여는 세션도 이 값으로 시작)로 확정하세요.' : ch.length ? '번호를 누르면 그 항목이 바로 선택돼요.' : '↑/↓ 로 고르고 Enter 로 확정해요.'}</small></div>`;
 }
 // a numbered picker is on screen: its footer says how to leave it, and option lines are there
 // a picker is open: its footer says how to leave it, or numbered options sit at the very bottom with no input prompt after them
@@ -746,7 +747,7 @@ const menuOpen = (lines) => {
   return o >= 0 && o >= L.length - 8 && !L.slice(o + 1).some((l) => /^\s*[❯›]\s*(?!\d)/.test(l) || /^\s*─{8,}/.test(l));
 };
 // the menu's own footer ("←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel") -> buttons
-const HINT_KO = { cancel: '취소', confirm: '확인', adjust: '조절', 'set as default': '기본값으로', 'use this session only': '이 세션에만', 'this session only': '이 세션에만', select: '선택', continue: '계속', toggle: '켜기/끄기', switch: '탭 바꾸기', preview: '미리보기', 'go back': '뒤로', back: '뒤로', default: '기본값으로', session: '이 세션에만', 'show all projects': '모든 프로젝트 보기', 'only show current branch': '현재 브랜치만', rename: '이름 바꾸기', close: '닫기', 'only show current repo': '현재 저장소만', search: '검색', filter: '검색', tabs: '탭으로', 'clear': '지우기', clear: '지우기', amend: '고쳐 쓰기' };
+const HINT_KO = { cancel: '취소', confirm: '확인', adjust: '조절', 'set as default': '확정 + 새 세션 기본값으로 저장', 'use this session only': '이 세션에만 적용', 'this session only': '이 세션에만 적용', select: '선택', continue: '계속', toggle: '켜기/끄기', switch: '탭 바꾸기', preview: '미리보기', 'go back': '뒤로', back: '뒤로', default: '확정 + 새 세션 기본값으로 저장', session: '이 세션에만 적용', 'show all projects': '모든 프로젝트 보기', 'only show current branch': '현재 브랜치만', rename: '이름 바꾸기', close: '닫기', 'only show current repo': '현재 저장소만', search: '검색', filter: '검색', tabs: '탭으로', 'clear': '지우기', clear: '지우기', amend: '고쳐 쓰기' };
 const HINT_KEYS = { enter: ['enter'], 'enter/↓': ['enter'], esc: ['esc'], tab: ['tab'], space: ['space'], s: ['s'], '←/→': ['left', 'right'], '↑/↓': ['up', 'down'], '↑': ['up'], '↓': ['down'] };
 const KEY_GLYPH = { enter: 'Enter', esc: 'Esc', tab: 'Tab', space: 'Space', s: 's', left: '←', right: '→', up: '↑', down: '↓' };
 function parseHints(lines) {
@@ -765,16 +766,29 @@ function renderApproval(P) {
   const box = P.q('approval'); const e = empById(P.empId);
   // a permission request, or any numbered menu a slash command opened (/model, /resume, ...)
   const on = !P.demo && (e?.state === 'approval' || menuOpen(P.lines));
-  box.hidden = !on; if (!on) { box.innerHTML = ''; return; }
+  const was = !box.hidden; box.hidden = !on; if (!on) { box.innerHTML = ''; return; }
+  if (!was) { box.tabIndex = 0; const t = document.activeElement; if (!t || t === document.body || (t.tagName === 'TEXTAREA' && !t.value)) setTimeout(() => box.focus({ preventScroll: true }), 0); } // a menu just opened: take the keys
   const html = approvalHtml(P.empId, P.lines, '');
   if (box.dataset.h !== html) {
-    const inp = box.querySelector('[data-atype]'); const keep = inp ? { v: inp.value, f: document.activeElement === inp } : null;
+    const inp = box.querySelector('[data-atype]'); const keep = inp ? { v: inp.value, f: document.activeElement === inp } : null; const hadFocus = box.contains(document.activeElement);
     box.dataset.h = html; box.innerHTML = html; const pre = box.querySelector('.apprraw'); if (pre) pre.scrollTop = pre.scrollHeight;
     const ni = box.querySelector('[data-atype]'); if (ni && keep) { ni.value = keep.v; if (keep.f) ni.focus(); }
+    if (hadFocus && !(keep && keep.f)) box.focus({ preventScroll: true }); // re-render must not drop the keys
   }
   syncDisabled();
 }
 // rich menus: walk the cursor (↑/↓) from the highlighted option to option n, without confirming
+// keys pressed while the 「선택지」 box has focus go to the menu (like typing in the terminal)
+const BOX_KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'enter', Escape: 'esc', Tab: 'tab', ' ': 'space', Backspace: 'backspace' };
+function boxKey(ev, P) {
+  if (ev.target.closest('[data-atype]') || ev.isComposing || ev.metaKey || ev.altKey) return;
+  let k = ev.ctrlKey ? (/^[a-z]$/i.test(ev.key) ? 'ctrl-' + ev.key.toLowerCase() : null) : BOX_KEYS[ev.key] || (/^[1-9]$/.test(ev.key) ? ev.key : ev.key === 's' ? 's' : null);
+  if (!k) return;
+  if (ev.key === 'Enter' && ev.target.closest('button')) return; // Enter on a focused button = click it
+  ev.preventDefault(); ev.stopPropagation();
+  if (/^[1-9]$/.test(k) && P.q('approval').querySelector('[data-amove]')) { moveCursor(P.empId, Number(k)); return; }
+  post('/api/key', { employeeId: P.empId, key: k }).then(() => setTimeout(fetchScreen, 300)).catch((err) => showErr(`키를 보내지 못했어요: ${err.message}`));
+}
 async function moveCursor(id, n) {
   const P = S.panel; if (!P || P.empId !== id || S.demo) return;
   const cur = parseChoices(P.lines).find((c) => c.selected); if (!cur) { toast('지금 선택된 항목을 찾지 못했어요. ↑/↓ 를 쓰세요'); return; }
