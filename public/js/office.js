@@ -102,13 +102,13 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     const sit = lg.items.slice(0, lg.seated).map((it, i) => {
       let x, y;
       if (i < 3) { x = seatC[i] - 24; y = lg.sofaY + 8; } else { const k = i - 3; x = 14 + (k % lg.per) * 62 + 6; y = lg.rugY + Math.floor(k / lg.per) * 70; }
-      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="offline" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, 퇴근, ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;z-index:${i < 3 ? 2 : 1}"><span class="spr" style="${spriteStyle('idle', it.id)}"></span></button>`;
+      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;z-index:${i < 3 ? 2 : 1}"><span class="spr" style="${spriteStyle('idle', it.id)}"></span></button>`;
     }).join('');
-    const list = lg.items.map((it) => `<button type="button" class="lrow" tabindex="-1" data-id="${esc(it.id)}"><i class="mdot" data-model="${esc(it.model)}"></i><span>${esc(it.title)}</span><em>${rel(it.lastEventAt)}</em></button>`).join('');
+    const list = lg.items.map((it) => `<button type="button" class="lrow" tabindex="-1" data-id="${esc(it.id)}"><i class="mdot" data-model="${esc(it.model)}"></i><span>${esc(it.title)}</span><em>${it.rest ? '쉬는 중 · ' : ''}${rel(it.lastEventAt)}</em></button>`).join('');
     const px = (a, cls, pos) => `<span class="px ${cls}" style="${pos};width:${a.w * U3}px;height:${a.h * U3}px;background-image:${url(a)}"></span>`;
-    return `<section class="lounge" style="left:${lg.x}px;top:${lg.y}px;width:${lg.w}px;height:${lg.h}px;transform:scale(${lg.k})" aria-label="휴게실, 퇴근한 직원 ${lg.items.length}명">
+    return `<section class="lounge" style="left:${lg.x}px;top:${lg.y}px;width:${lg.w}px;height:${lg.h}px;transform:scale(${lg.k})" aria-label="휴게실, 쉬는 직원 ${lg.items.filter((x) => x.rest).length}명, 퇴근한 직원 ${lg.items.filter((x) => !x.rest).length}명">
       <div class="rug"></div>
-      <div class="sign"><b>휴게실</b><i>${lg.items.length ? `${lg.items.length}명 퇴근` : '비어 있음'}</i></div>
+      <div class="sign"><b>휴게실</b><i>${lg.items.length ? [lg.items.filter((x) => x.rest).length && `${lg.items.filter((x) => x.rest).length}명 쉬는 중`, lg.items.filter((x) => !x.rest).length && `${lg.items.filter((x) => !x.rest).length}명 퇴근`].filter(Boolean).join(' · ') : '비어 있음'}</i></div>
       ${px(lamp, 'lamp', `left:${sofaX - 34}px;top:${lg.sofaY - 8}px`)}
       ${px(sofa, 'sofa', `left:${sofaX}px;top:${lg.sofaY}px`)}
       ${sit}
@@ -247,7 +247,7 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
   function openZMenu(btn) {
     if (!zmenu.hidden && zmenu.dataset.for === btn.dataset.zmenu) { closeZMenu(); return; }
     const ws = btn.dataset.zmenu; zmenu.dataset.for = ws;
-    zmenu.innerHTML = ['claude', 'codex'].map((a) => `<button type="button" role="menuitem" data-newws="${esc(ws)}" data-newagent="${a}" data-model="${a}">+ ${a === 'claude' ? 'Claude' : 'Codex'}</button>`).join('') + `<button type="button" role="menuitem" data-newws="${esc(ws)}" data-newagent="shell">+ 터미널</button>`;
+    zmenu.innerHTML = ['claude', 'codex'].map((a) => `<button type="button" role="menuitem" data-newws="${esc(ws)}" data-newagent="${a}" data-model="${a}">+ ${a === 'claude' ? 'Claude' : 'Codex'}</button>`).join('') + `<button type="button" role="menuitem" data-newws="${esc(ws)}" data-newagent="shell">+ 터미널</button><button type="button" role="menuitem" class="zdel" data-newws="${esc(ws)}" data-newagent="delete">부서 지우기…</button>`;
     const rr = root.getBoundingClientRect(), br = btn.getBoundingClientRect();
     zmenu.hidden = false; zmenu.style.left = Math.max(4, Math.min(br.left - rr.left, rr.width - zmenu.offsetWidth - 4)) + 'px'; zmenu.style.top = Math.round(br.bottom - rr.top + 4) + 'px';
   }

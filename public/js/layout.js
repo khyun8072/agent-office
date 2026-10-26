@@ -66,8 +66,9 @@ function loungeBox(offline, k, x) {
 
 export function computeLayout(model, u, R, availW, opts = {}) {
   const z = sizes(u, opts.sl || 1);
-  const online = model.items.filter((i) => i.state !== 'offline');
-  const offline = model.items.filter((i) => i.state === 'offline');
+  const online = model.items.filter((i) => i.state !== 'offline' && !i.rest);
+  // the lounge: resting (idle 30+ min) first, then the ones who left
+  const offline = [...model.items.filter((i) => i.rest && i.state !== 'offline'), ...model.items.filter((i) => i.state === 'offline')];
   const byDept = new Map(model.depts.map((d) => [d.id, []]));
   const unassigned = [];
   for (const it of online) { if (it.deptId && byDept.has(it.deptId)) byDept.get(it.deptId).push(it); else unassigned.push(it); }

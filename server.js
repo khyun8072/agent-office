@@ -651,6 +651,33 @@ function slashFor(emp) {
   slashCache.set(key, { at: Date.now(), list }); return list;
 }
 
+// 부서 지우기 = `superset ws delete`. First a read-only check of what would be lost (sessions still running, files not
+// committed, commits never pushed); the delete itself refuses while any session in that workspace is still running.
+const gitOut = (cwd, args) => new Promise((resolve) => execFile('git', ['-c', 'core.quotepath=off', '-C', cwd, ...args], { timeout: 8000 }, (err, out) => resolve(err ? null : String(out))));
+async function wsCheck(id) {
+  const snap = buildSnapshot({ recent: false });
+  const dept = (snap.departments || []).find((d) => d.id === id); if (!dept) return null;
+  const active = (snap.employees || []).filter((e) => e.workspaceId === id && e.state !== 'offline').map((e) => e.title);
+  const p = dept.worktreePath || ''; let changes = null, unpushed = null, upstream = null;
+  if (p && fs.existsSync(path.join(p, '.git'))) {
+    const st = await gitOut(p, ['status', '--porcelain']); changes = st == null ? null : st.split('\n').filter(Boolean).map((l) => l.slice(3));
+    upstream = (await gitOut(p, ['rev-parse', '--abbrev-ref', '@{u}']))?.trim() || null;
+    if (upstream) { const c = await gitOut(p, ['rev-list', '--count', '@{u}..HEAD']); unpushed = c == null ? null : Number(c.trim()); }
+  }
+  return { id, name: dept.name, branch: dept.branch || '', path: p, floorKey: dept.floorKey, active, changes, upstream, unpushed };
+}
+async function handleWsDelete(req, res, p, q) {
+  if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 지울 수 없어요' });
+  if (req.method === 'GET') { const c = await wsCheck(String(q.get('id') || '')); return c ? sendJson(res, 200, { ok: true, check: c }) : sendJson(res, 404, { ok: false, error: '부서를 찾을 수 없어요' }); }
+  const body = await readBody(req, 4 * 1024); const c = await wsCheck(String(body.id || ''));
+  if (!c) return sendJson(res, 404, { ok: false, error: '부서를 찾을 수 없어요' });
+  if (c.active.length) return sendJson(res, 409, { ok: false, error: `아직 일하는 세션이 있어요: ${c.active.slice(0, 3).join(', ')} — 먼저 세션을 닫아 주세요` });
+  const r = await run(['ws', 'delete', c.id, '--local', '--json'], 60000);
+  const ok = r.ok && (r.result?.deleted || []).includes(c.id);
+  logSent({ id: c.id, title: `부서 지우기 · ${c.name}` }, 0, ok, 'ws-delete');
+  sendJson(res, 200, ok ? { ok: true, warnings: r.result?.warnings || [] } : { ok: false, error: r.error || '지우지 못했어요' });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req)) return sendJson(res, 403, { ok: false, error: 'forbidden host' });
@@ -668,6 +695,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'GET' && p === '/api/usage') return await handleUsage(res);
       if (req.method === 'GET' && p === '/api/slash') { const t = resolveTarget(q.get('id') || '', q.get('demo') === '1'); if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error }); return sendJson(res, 200, { ok: true, list: slashFor(t.emp) }); }
+      if (p === '/api/workspaces/check' || (req.method === 'POST' && p === '/api/workspaces/delete')) return await handleWsDelete(req, res, p, q);
       if (req.method === 'POST' && p === '/api/workspaces/create') { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 만들 수 없어요' }); return await handleWsCreate(req, res); }
       if (p === '/api/shells' || p.startsWith('/api/shells/')) { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 쓸 수 없어요' }); return await handleShells(req, res, p); }
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);

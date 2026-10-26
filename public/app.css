@@ -628,3 +628,5 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 /* no rubber-band bounce: the page itself never scrolls, and scrolling inside the chat/screen/sidebar never drags the page */
 html,body{overscroll-behavior:none}
 .chat,.screen,.apprraw,.shellscreen,.side,.slashmenu,.compmenu,.waitlist,.modalbox{overscroll-behavior:contain}
+.danger-text{color:#ff8a80}
+.zmenu button.zdel{background:#5a2a2a}
