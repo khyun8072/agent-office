@@ -637,3 +637,10 @@ html,body{overscroll-behavior:none}
 .lounge .ltag{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:700 11px/16px var(--mono);color:#e9e4d2;background:rgba(14,17,28,.85);border:1px solid #2a2f45;padding:0 5px}
 .lounge .ltag .mdot{flex:none}
 .lounge .sofa.front{display:none}
+/* permission dialog in plain words */
+.dlg{margin:6px 0 4px}
+.dlgkind{margin:2px 0 4px;font-size:.95rem}.dlgkind small,.apprq small{color:var(--mut);font-weight:400;margin-left:4px}
+.dlgdesc{margin:2px 0 6px;font-size:.88rem}.dlgdesc small{color:var(--mut);margin-right:4px}
+.dlgbody{margin:4px 0 8px;max-height:220px;overflow:auto;background:#07080d;color:#e9e4d2;border-radius:8px;padding:7px 9px;font:12.5px/1.4 var(--mono);white-space:pre-wrap;word-break:break-all;overscroll-behavior:contain}
+.dlgopts{flex-direction:column;align-items:stretch}
+.dlgopts .btn small{display:block;color:var(--mut);font-size:.74rem;margin-top:2px}
