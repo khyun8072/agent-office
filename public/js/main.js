@@ -666,7 +666,9 @@ function renderChatView(P, v, force, mode) {
   const stick = mode === 'keep' ? false : v.stick; const top = mode === 'keep' && live ? box.scrollTop : v.top;
   // reading older messages: remember the first visible one and where it sat, so changes above it cannot push the view
   let anchor = null;
-  if (live && !stick) { const bt = box.getBoundingClientRect().top; const el = [...box.querySelectorAll('[data-mk]')].find((x) => x.getBoundingClientRect().bottom > bt); if (el) anchor = { mk: el.dataset.mk, off: el.getBoundingClientRect().top - bt }; }
+  // the panel may have just been re-attached with scrollTop reset to 0: put it back where the user was before measuring,
+  // or the anchor would be the first message and the view would stick to the top
+  if (live && !stick) { if (Math.abs(box.scrollTop - top) > 1) box.scrollTop = top; const bt = box.getBoundingClientRect().top; const el = [...box.querySelectorAll('[data-mk]')].find((x) => x.getBoundingClientRect().bottom > bt); if (el) anchor = { mk: el.dataset.mk, off: el.getBoundingClientRect().top - bt }; }
   box.innerHTML = (P.chatErr ? `<p class="errtxt">대화를 읽지 못했어요: ${esc(P.chatErr)}</p>` : '') +
     (P.chat == null && !P.chatErr ? '<p class="muted pad">불러오는 중…</p>' : !msgs.length && !pend.length ? '<p class="muted pad">표시할 대화가 없어요.</p>' : '') +
     msgs.map((m, i) => msgHtml(P, m, i, i === msgs.length - 1)).join('') + pend.map((p, i) => msgHtml(P, p, -1 - i, true, p.queued ? ' · 전송됨 · 대기열에 들어가요 — 지금 작업이 끝나면 읽어요' : ' · 전송됨')).join('') +
