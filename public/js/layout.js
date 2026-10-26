@@ -16,7 +16,7 @@ export function sizes(u, sl = 1) {
     u, sl, statH, colw: Math.round(deskW + 20 * u / 3), deskW, deskH, deskTop, leadTop, leadH, leadW, statTop, leadStat,
     rowh: statTop + statH + 3, leadRowh: leadStat + statH + 3, sprW: Math.round(24 * u), sprH: Math.round(26 * u), sprTop: Math.round(12 * Math.min(1, u / 2)),
     sprDx: Math.round(8 * u / 3), leadSprDx: Math.round(32 * u / 3), iw, ih: Math.round(iw * 208 / 192), irow: Math.round(iw * 208 / 192) + 6,
-    padX: Math.max(6, Math.round(10 * u / 3)), zmin: Math.round(34 * u) + 40, zempty: 136, compact: u < 1.8, lk: 0.55,
+    padX: Math.max(6, Math.round(10 * u / 3)), zmin: Math.round(34 * u) + 40, zempty: 136, compact: u < 1.8,
   };
 }
 const internsH = (n, z) => (n ? z.irow * Math.min(n, 2) + (n > 2 ? 16 : 0) : 0);
@@ -53,15 +53,16 @@ function orderDepts(ids, links) {
   return { edges: edges.filter((e) => level.get(e.to) > level.get(e.from)), linked: [...level].sort((a, b) => a[1] - b[1]).map(([id]) => id), standalone: [...ids].filter((id) => !touched.has(id)) };
 }
 
-// the lounge is drawn at its natural size and scaled by k (CSS transform) so it shrinks with the room
-function loungeBox(offline, k, x) {
-  const per = 3, rest = Math.max(0, offline.length - 3);
-  const rugRows = Math.min(Math.ceil(rest / per), 2);
-  const seated = Math.min(offline.length, 3 + rugRows * per);
-  const rugH = rugRows ? rugRows * 70 + 8 : 0;
-  const listY = SIGN_H + 18 + 96 + rugH;
-  const h = LOUNGE_H0 + rugH;
-  return { x, y: 6, w: LOUNGE_W, h, k, per, items: offline, seated, sofaY: SIGN_H + 22, rugY: SIGN_H + 18 + 96, listY, listH: Math.max(0, h - listY - 118) };
+// the lounge is a room like the others: sitters at desk scale in a grid that fills the floor height, so it widens
+// with the number of people resting (and the layout search shrinks everything else to make room)
+function loungeBox(items, z, x, roomH) {
+  const f = Math.max(0.6, Math.min(1.5, z.u / 3)); // furniture scale (art is drawn at u=3)
+  const cellW = Math.max(z.sprW + 18, 96), cellH = z.sprH + 26;
+  const top = SIGN_H + 12 + Math.round(70 * f); // sign + sofa strip
+  const rows = Math.max(1, Math.floor((roomH - top - 16) / cellH));
+  const cols = Math.max(1, Math.ceil(items.length / rows));
+  const w = Math.max(Math.round(LOUNGE_W * f), cols * cellW + 24);
+  return { x, y: 6, w, h: Math.max(roomH, top + Math.min(rows, items.length || 1) * cellH + 16), f, items, cellW, cellH, cols, rows, top };
 }
 
 export function computeLayout(model, u, R, availW, opts = {}) {
@@ -117,11 +118,12 @@ export function computeLayout(model, u, R, availW, opts = {}) {
     w.y = 6; w.h = BANNER_H;
   }
   for (let i = 0; i < L.wings.length - 1; i++) { const a = L.wings[i]; L.dividers.push({ x: a.x + a.w + WING_GAP / 2 - 5, y: zonesTop - 4, h: maxH + 8 }); }
-  const lk = z.lk, lw = LOUNGE_W * lk; L.zonesEnd = x;
-  const loungeX = Math.max(x + WING_GAP, availW - MARGIN - lw);
-  L.lounge = loungeBox(offline, lk, loungeX);
-  L.W = loungeX + lw + MARGIN;
-  L.height = Math.max(zonesTop + maxH + 14, L.lounge.y + L.lounge.h * lk + 14);
+  L.zonesEnd = x;
+  const lg = loungeBox(offline, z, 0, Math.max(LOUNGE_H0 * 0.6, zonesTop + maxH - 6));
+  lg.x = Math.max(x + WING_GAP, availW - MARGIN - lg.w);
+  L.lounge = lg;
+  L.W = lg.x + lg.w + MARGIN;
+  L.height = Math.max(zonesTop + maxH + 14, lg.y + lg.h + 14);
   return L;
 }
 

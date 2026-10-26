@@ -630,3 +630,10 @@ html,body{overscroll-behavior:none}
 .chat,.screen,.apprraw,.shellscreen,.side,.slashmenu,.compmenu,.waitlist,.modalbox{overscroll-behavior:contain}
 .danger-text{color:#ff8a80}
 .zmenu button.zdel{background:#5a2a2a}
+/* lounge grid: sitters at desk scale with a name tag */
+.lounge .sit{position:absolute;padding:0;border:0;background:none;cursor:pointer;z-index:4}
+.lounge .sit .spr{left:0;top:0;opacity:1;filter:none}
+.lounge .sit[data-state=offline] .spr{opacity:.7;filter:saturate(.6)}
+.lounge .ltag{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:700 11px/16px var(--mono);color:#e9e4d2;background:rgba(14,17,28,.85);border:1px solid #2a2f45;padding:0 5px}
+.lounge .ltag .mdot{flex:none}
+.lounge .sofa.front{display:none}
