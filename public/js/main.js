@@ -144,6 +144,7 @@ const deptCustom = (d) => d.nameSource === 'custom';
 let office;
 // the latest finished turn (Stop with a report in the 24h inbox) that the user has not marked 봤음
 const hasUnread = (e) => e.state !== 'offline' && e.lastEventType === 'Stop' && reportsList().some((r) => r.id === `${e.id}:${e.lastEventAt}`) && !isAcked(`${e.id}:${e.lastEventAt}`);
+const REST_MS = 30 * 60 * 1000;
 function buildModel() {
   const idx = deptIndex(); const leads = new Set(depts().flatMap(leadIdsOf));
   const items = visibleEmployees().map((e) => {
@@ -152,6 +153,8 @@ function buildModel() {
       id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: (MODEL_LABEL[e.model] || e.model) + (e.run ? ` · ${runLabel(e.run)}` : ''), state: e.state, pose: ef.pose,
       badge: ef.badge, badgeKind: ef.badgeKind, activity: e.activity || null, activityLabel: e.activityLabel || '',
       sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0, lastEventType: e.lastEventType || '', interrupted: S.interrupted.get(e.id) === e.lastEventAt, unread: hasUnread(e),
+      // waiting 30+ min with nothing new to read: goes to sit in the lounge (still online — click opens it as usual)
+      rest: e.state === 'idle' && !hasUnread(e) && Date.now() - (e.lastEventAt || 0) > REST_MS,
       ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
     };
   });
@@ -292,6 +295,21 @@ function wireShell() {
   loadShells(); setInterval(() => { if (document.visibilityState === 'visible') loadShells(); }, 30000);
 }
 async function shellKey(key) { const sh = SH.cur; if (!sh) return; try { await post('/api/shells/key', { id: sh.id, key }); setTimeout(refreshShell, 250); } catch (err) { toast(`키를 보내지 못했어요: ${err.message}`); } }
+// ---- 부서 지우기: show what would be lost (server reads git status read-only), refuse while sessions still run
+async function deleteDept(id) {
+  if (!id || S.demo) return;
+  let c; try { const r = await fetch(api('/api/workspaces/check', { id })); const b = await r.json(); if (!b.ok) throw new Error(b.error); c = b.check; }
+  catch (err) { toast(`부서 정보를 읽지 못했어요: ${err.message}`); return; }
+  if (c.active.length) { await askConfirm({ title: '부서 지우기', lines: [`<b>${esc(c.name)}</b>`, `아직 일하는 세션이 ${c.active.length}개 있어요: ${esc(c.active.slice(0, 3).join(', '))}${c.active.length > 3 ? ' 외' : ''}`, '세션을 먼저 닫은 뒤 지울 수 있어요.'], ok: '확인' }); return; }
+  const risks = [];
+  if (c.changes?.length) risks.push(`커밋 안 된 파일 ${c.changes.length}개: ${c.changes.slice(0, 4).join(', ')}${c.changes.length > 4 ? ' …' : ''}`);
+  if (c.branch && c.path && !c.upstream && c.floorKey !== 'personal') risks.push(`브랜치 ${c.branch} 는 원격 저장소에 올라간 적이 없어요`);
+  if (c.unpushed) risks.push(`원격에 안 올린 커밋 ${c.unpushed}개`);
+  const ok = await askConfirm({ title: '부서 지우기', lines: [`<b>${esc(c.name)}</b>${c.branch ? ` <code>${esc(c.branch)}</code>` : ''}`, `<small>${esc(c.path)}</small>`, 'Superset 에서 이 워크스페이스를 지워요. 작업 폴더도 함께 지워질 수 있어요.', ...risks.map((x) => `⚠ ${esc(x)}`)], warn: risks.length ? '위 내용이 사라질 수 있어요. 필요하면 먼저 옮기거나 커밋하세요.' : '', ok: '지우기', danger: true });
+  if (!ok) return;
+  try { await post('/api/workspaces/delete', { id }); toast(`부서 「${c.name}」를 지웠어요`); }
+  catch (err) { toast(`지우지 못했어요: ${err.message}`); }
+}
 // ---- 새 부서 (= a new Superset workspace)
 const DD = {};
 function openDeptNew(floorKey) {
@@ -417,7 +435,7 @@ function deptCardHtml(d) {
   <dt>구성원</dt><dd>${mem.length ? `<span class="orglist">${mem.slice(0, 6).map(pick).join('')}${mem.length > 6 ? `<small>외 ${mem.length - 6}명</small>` : ''}</span>` : '<span class="empty">없음</span>'}</dd>
   ${out.length || inn.length ? `<dt>다른 부서와의 지시</dt><dd class="lk">${[...out, ...inn].map((x) => `<div>${x}</div>`).join('')}</dd>` : ''}
   <dt>소개</dt><dd class="${info.intro ? '' : 'empty'}">${info.intro ? esc(info.intro) : '소개 미등록'}</dd></dl>
-  <div class="fact"><button type="button" class="btn ghost" data-dact="edit" data-key="${esc(d.key)}">이름·소개 편집</button></div>`;
+  <div class="fact"><button type="button" class="btn ghost" data-dact="edit" data-key="${esc(d.key)}">이름·소개 편집</button><button type="button" class="btn ghost danger-text" data-dact="delete" data-key="${esc(d.key)}">부서 지우기…</button></div>`;
 }
 function deptEditorHtml(d, ed) {
   return `<header><h3>${esc(d.name)}</h3><span class="kind">이름·소개 편집</span></header>
@@ -1507,12 +1525,13 @@ function init() {
   loadPrefs(); loadNotifyPrefs(); initGuide(); initNew(); renderNotify();
   const onPick = (id, o) => { if (S.selectedId === id) { if (o?.badge && S.panel) { S.panel.tab = 'chat'; S.panel.readKey = null; } renderDetail(true); } else openDetail(id); };
   wireShell(); wireDept();
-  office = createOffice($('#map'), { onSelect: onPick, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => (agent === 'shell' ? createShell(ws) : openNew({ ws, agent })), onBoard: (k) => { if (k === 'approval') openModal(); else if (k === 'done') setView('reports'); }, onCtx: (id, x, y) => showCtx(id, x, y) });
+  office = createOffice($('#map'), { onSelect: onPick, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => (agent === 'shell' ? createShell(ws) : agent === 'delete' ? deleteDept(ws) : openNew({ ws, agent })), onBoard: (k) => { if (k === 'approval') openModal(); else if (k === 'done') setView('reports'); }, onCtx: (id, x, y) => showCtx(id, x, y) });
   const pickEmp = (id) => { if (!visibleEmployees().some((x) => x.id === id)) { toast('지금 필터에서 보이지 않는 직원이에요'); return; } openDetail(id); };
   $('#detail').addEventListener('click', (e) => { const b = e.target.closest('[data-select]'); if (b) pickEmp(b.dataset.select); });
   $('#deptCards').addEventListener('click', (e) => {
     const sel = e.target.closest('[data-select]'); if (sel) return pickEmp(sel.dataset.select);
     const b = e.target.closest('[data-dact]'); if (!b) return; const key = b.dataset.key;
+    if (b.dataset.dact === 'delete') { deleteDept(deptByKey(key)?.id); return; }
     if (b.dataset.dact === 'edit') openDeptEditor(key); else if (b.dataset.dact === 'cancel') closeDeptEditor(key); else if (b.dataset.dact === 'save') saveDeptEditor(key);
     else if (b.dataset.dact === 'take') { const ed = deptEditors.get(key); if (ed?.conflict) { ed.name = ed.conflict.name || ''; ed.intro = ed.conflict.intro || ''; ed.base = ed.conflict.updatedAt || 0; ed.conflict = null; deptCards.get(key).el.innerHTML = deptEditorHtml(deptByKey(key), ed); } }
   });
