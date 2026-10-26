@@ -29,6 +29,7 @@ export function describe(it) {
     const tool = a && a.tool ? ` · ${a.tool}` : '';
     return mk(`작업 중${tool}`, 'work', a?.verb || 'working', full || '작업 중', '⚙ 작업', `${full ? full + ' — ' : ''}${since}`);
   }
+  if (it.interrupted) return mk('중단됨', 'stopped', 'interrupted', '중단됨 (Esc)', '■ 중단', 'Esc 로 멈췄어요 — 다음 지시를 기다려요');
   if (it.unread) return mk('완료!', 'done', 'done', '완료 — 안 본 보고', '✓ 완료', `${it.lastEventAt ? rel(it.lastEventAt) + ' 끝남 · ' : ''}눌러서 대화 읽기`);
   if (it.pose === 'review' || it.pose === 'jump') return mk('완료 보고', 'report', 'reporting', '완료 보고', '✓ 보고');
   return mk('대기', 'idle', 'waiting', '대기', '… 대기');
