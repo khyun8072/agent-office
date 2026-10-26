@@ -645,3 +645,9 @@ html,body{overscroll-behavior:none}
 .dlgopts{flex-direction:column;align-items:stretch}
 .dlgopts .btn small{display:block;color:var(--mut);font-size:.74rem;margin-top:2px}
 .appr.panel .apprraw{max-height:min(60vh,520px)}
+/* menus/approvals sit right above the composer, where you type (like the terminal) */
+.pnl [data-p=approval]{flex:none;margin-top:8px}.pnl [data-p=approval] .appr{margin-bottom:0}
+.appr.panel .apprraw{max-height:min(38vh,360px)}
+.pnl [data-p=approval] .apprraw{max-height:min(30vh,220px)}
+.pnl [data-p=approval] .dlgbody{max-height:min(24vh,200px)}
+.pnl [data-p=approval] .appr.panel .apprraw{max-height:min(38vh,360px)}

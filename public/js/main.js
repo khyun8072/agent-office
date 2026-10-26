@@ -537,13 +537,13 @@ function makeView(box, pill) {
 function restoreScroll(v) { if (!v.box.clientHeight) return; v.box.scrollTop = v.stick ? v.box.scrollHeight : v.top; }
 function buildPanel(e) {
   const el = document.createElement('div'); el.className = 'pnl';
-  el.innerHTML = `<div data-p="approval" hidden></div>
-  <div class="tabs" role="tablist" aria-label="상세 보기"><button type="button" role="tab" data-tab="chat">대화</button><button type="button" role="tab" data-tab="screen">화면</button><button type="button" role="tab" data-tab="info">정보</button></div>
+  el.innerHTML = `<div class="tabs" role="tablist" aria-label="상세 보기"><button type="button" role="tab" data-tab="chat">대화</button><button type="button" role="tab" data-tab="screen">화면</button><button type="button" role="tab" data-tab="info">정보</button></div>
   <div class="chatwrap" data-p="chatwrap"><div class="chat" data-p="chat" aria-live="polite"></div><button type="button" class="newpill" data-p="pill" hidden>새 메시지 ↓</button></div>
   <div data-p="screenv" hidden><div class="scrhead"><h3>현재 화면</h3><button type="button" class="refresh" data-p="refresh" aria-label="화면 새로고침" title="새로고침">↻</button></div>
   <pre class="screen" data-p="screen" tabindex="0" aria-label="터미널 현재 화면"></pre>
   <div class="keys" data-p="keys" role="group" aria-label="특수 키">${KEYS.map(([k, l, off]) => `<button type="button" data-key="${k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div></div>
   <div class="infov" data-p="info" hidden></div>
+  <div data-p="approval" hidden></div>
   <div data-p="comp">${compHtml()}</div>
   <p class="errtxt" data-p="err" role="alert" hidden></p>`;
   const q = (n) => el.querySelector(`[data-p=${n}]`);
@@ -1138,10 +1138,10 @@ async function composerSend(c, clearFirst) {
     const r = await post('/api/send', clearFirst ? { employeeId: id, text, clearFirst: true } : { employeeId: id, text, submit });
     if (r.clearedLine) toast(`터미널 입력줄에 있던 「${trunc(r.clearedLine, 40)}」(남은 글 또는 추천 문구)를 비우고 보냈어요`);
     c.err.textContent = ''; if (S.drafts.get('bar:' + id) === text) S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
-    for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id && o.text.value === text) { o.text.value = ''; o.grow(); } // keep anything typed while the send was in flight
+    for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id && o.text.value === text) { o.text.value = ''; o.grow(); o.slashRender?.(); } // keep anything typed while the send was in flight
     if (S.panel?.empId === id && /^\s*\//.test(text)) { S.panel.menuUntil = Date.now() + 60000; setTimeout(fetchScreen, 250); setTimeout(fetchScreen, 700); } // a slash command may open a picker
     if (submit) {
-      S.pending.set(id, [...(S.pending.get(id) || []), { role: 'user', text, at: sentAt, queued: e.state === 'working' }]); S.awaiting.set(id, sentAt);
+      S.pending.set(id, [...(S.pending.get(id) || []), { role: 'user', text, at: sentAt, queued: e.state === 'working' }]); if (!/^\s*\//.test(text)) S.awaiting.set(id, sentAt); // a slash command (/usage, /model …) may run no model turn: nothing to wait for
       S.panel?.empId === id && renderChat(true, 'bottom');
     } else toast('입력만 해 두었어요 (Enter 는 보내지 않음)');
     setTimeout(() => { if (S.panel?.empId === id) { fetchChat(); if (S.panel.tab === 'screen') fetchScreen(); } }, 800);
