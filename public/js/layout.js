@@ -53,16 +53,20 @@ function orderDepts(ids, links) {
   return { edges: edges.filter((e) => level.get(e.to) > level.get(e.from)), linked: [...level].sort((a, b) => a[1] - b[1]).map(([id]) => id), standalone: [...ids].filter((id) => !touched.has(id)) };
 }
 
-// the lounge is a room like the others: sitters at desk scale in a grid that fills the floor height, so it widens
-// with the number of people resting (and the layout search shrinks everything else to make room)
-function loungeBox(items, z, x, roomH) {
+// the lounge: sitters in a grid filling the floor height. It may take at most maxW (~30% of the room), so when many
+// rest the sitters get smaller instead of the departments
+function loungeBox(items, z, roomH, maxW) {
   const f = Math.max(0.6, Math.min(1.5, z.u / 3)); // furniture scale (art is drawn at u=3)
-  const cellW = Math.max(z.sprW + 18, 96), cellH = z.sprH + 26;
   const top = SIGN_H + 12 + Math.round(70 * f); // sign + sofa strip
-  const rows = Math.max(1, Math.floor((roomH - top - 16) / cellH));
-  const cols = Math.max(1, Math.ceil(items.length / rows));
+  let sw = z.sprW, sh, cellW, cellH, rows, cols;
+  for (;;) {
+    sh = Math.round(sw * 26 / 24); cellW = Math.max(sw + 18, 78); cellH = sh + 22;
+    rows = Math.max(1, Math.floor((roomH - top - 16 - Math.round(76 * f)) / cellH)); cols = Math.max(1, Math.ceil(items.length / rows)); // keep the plant/aquarium row free
+    if (cols * cellW + 24 <= maxW || sw <= 26) break;
+    sw -= 2;
+  }
   const w = Math.max(Math.round(LOUNGE_W * f), cols * cellW + 24);
-  return { x, y: 6, w, h: Math.max(roomH, top + Math.min(rows, items.length || 1) * cellH + 16), f, items, cellW, cellH, cols, rows, top };
+  return { x: 0, y: 6, w, h: Math.max(roomH, top + Math.min(rows, items.length || 1) * cellH + 16), f, items, sw, sh, cellW, cellH, cols, rows, top };
 }
 
 export function computeLayout(model, u, R, availW, opts = {}) {
@@ -119,7 +123,7 @@ export function computeLayout(model, u, R, availW, opts = {}) {
   }
   for (let i = 0; i < L.wings.length - 1; i++) { const a = L.wings[i]; L.dividers.push({ x: a.x + a.w + WING_GAP / 2 - 5, y: zonesTop - 4, h: maxH + 8 }); }
   L.zonesEnd = x;
-  const lg = loungeBox(offline, z, 0, Math.max(LOUNGE_H0 * 0.6, zonesTop + maxH - 6));
+  const lg = loungeBox(offline, z, Math.max(LOUNGE_H0 * 0.6, zonesTop + maxH - 6), Math.max(LOUNGE_W, availW * 0.3));
   lg.x = Math.max(x + WING_GAP, availW - MARGIN - lg.w);
   L.lounge = lg;
   L.W = lg.x + lg.w + MARGIN;

@@ -96,14 +96,14 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     return h + '</section>';
   }
   function loungeHtml(L) {
-    const lg = L.lounge; const z = L.cfg; const sofa = sofaArt(); const lamp = lampArt(); const tank = tankArt(); const plant = plantArt(false);
+    const lg = L.lounge; const sofa = sofaArt(); const lamp = lampArt(); const tank = tankArt(); const plant = plantArt(false);
     const k = U3 * lg.f; const sofaW = Math.round(sofa.w * k), sofaX = Math.round((lg.w - sofaW) / 2);
     const px = (a, cls, pos) => `<span class="px ${cls}" style="${pos};width:${Math.round(a.w * k)}px;height:${Math.round(a.h * k)}px;background-image:${url(a)}"></span>`;
     const nRest = lg.items.filter((x) => x.rest).length, nOff = lg.items.length - nRest;
     const sit = lg.items.map((it, i) => {
       const c = Math.floor(i / lg.rows), r = i % lg.rows; // fill column by column, top to bottom
-      const x = 12 + c * lg.cellW + Math.round((lg.cellW - z.sprW) / 2), y = lg.top + r * lg.cellH;
-      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" title="${esc(`${it.title} · ${it.rest ? '쉬는 중' : '퇴근'} · ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;width:${z.sprW}px;height:${lg.cellH - 4}px"><span class="spr" style="--cw:${z.sprW}px;--ch:${z.sprH}px;${spriteStyle('idle', it.id)}"></span><span class="ltag" style="top:${z.sprH}px;max-width:${lg.cellW - 8}px"><i class="mdot" data-model="${esc(it.model)}"></i>${esc(it.title)}</span></button>`;
+      const x = 12 + c * lg.cellW + Math.round((lg.cellW - lg.sw) / 2), y = lg.top + r * lg.cellH;
+      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" title="${esc(`${it.title} · ${it.rest ? '쉬는 중' : '퇴근'} · ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;width:${lg.sw}px;height:${lg.cellH - 4}px"><span class="spr" style="--cw:${lg.sw}px;--ch:${lg.sh}px;${spriteStyle('idle', it.id)}"></span><span class="ltag" style="top:${lg.sh}px;max-width:${lg.cellW - 8}px"><i class="mdot" data-model="${esc(it.model)}"></i>${esc(it.title)}</span></button>`;
     }).join('');
     return `<section class="lounge" style="left:${lg.x}px;top:${lg.y}px;width:${lg.w}px;height:${lg.h}px" aria-label="휴게실, 쉬는 직원 ${nRest}명, 퇴근한 직원 ${nOff}명">
       <div class="rug"></div>

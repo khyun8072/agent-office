@@ -153,8 +153,8 @@ function buildModel() {
       id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: (MODEL_LABEL[e.model] || e.model) + (e.run ? ` · ${runLabel(e.run)}` : ''), state: e.state, pose: ef.pose,
       badge: ef.badge, badgeKind: ef.badgeKind, activity: e.activity || null, activityLabel: e.activityLabel || '',
       sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0, lastEventType: e.lastEventType || '', interrupted: S.interrupted.get(e.id) === e.lastEventAt, unread: hasUnread(e),
-      // waiting 30+ min with nothing new to read: goes to sit in the lounge (still online — click opens it as usual)
-      rest: e.state === 'idle' && !hasUnread(e) && Date.now() - (e.lastEventType === 'Attached' ? e.activeAt || 0 : e.lastEventAt || 0) > REST_MS,
+      // waiting 30+ min with nothing new to read: goes to sit in the lounge (still online — click opens it as usual); 팀장(★) stay at their desks
+      rest: !(d && leads.has(e.id)) && e.state === 'idle' && !hasUnread(e) && Date.now() - (e.lastEventType === 'Attached' ? e.activeAt || 0 : e.lastEventAt || 0) > REST_MS,
       ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
     };
   });
