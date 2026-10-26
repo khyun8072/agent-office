@@ -757,6 +757,35 @@ function approvalView(lines) {
   }
   return { raw: L.slice(start).join('\n'), question };
 }
+// a Claude permission dialog, in plain words: what kind of request, Claude's own note, the command/file (between ╌ rules), the question
+// measured layout: "─── / Bash command / [Tip: …] / <description> / ╌╌╌ / <command> / ╌╌╌ / Do you want to proceed? / ❯ 1. Yes …"
+const DLG_KIND = [[/^bash command/i, '명령 실행'], [/^create file/i, '새 파일 만들기'], [/^edit file|^edit notebook/i, '파일 고치기'], [/^(read file|read)$/i, '파일 읽기'], [/^fetch/i, '웹 페이지 가져오기'], [/^web ?search/i, '웹 검색'], [/^(tool use|mcp)/i, '외부 도구 사용'], [/^(delete|remove) file/i, '파일 지우기']];
+function parseDialog(lines) {
+  const L = lines || []; const o1 = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*]?\s*1[.)]\s/.test(l)); if (o1 < 0) return null;
+  const rule = L.slice(0, o1).findLastIndex((l) => /^\s*─{8,}\s*$/.test(l)); if (rule < 0 || o1 - rule > 60) return null;
+  const D = L.slice(rule + 1, o1); const qi = D.findLastIndex((l) => /\?\s*$/.test(l)); if (qi < 0) return null;
+  const titleI = D.findIndex((l) => l.trim()); if (titleI < 0 || titleI >= qi) return null;
+  const titleEn = D[titleI].trim(); const kind = DLG_KIND.find(([re]) => re.test(titleEn))?.[1] || '';
+  const dash = (l) => /^\s*╌{8,}\s*$/.test(l); const d1 = D.findIndex(dash); const d2 = D.findLastIndex(dash);
+  const note = (a, b) => D.slice(a, b).map((l) => l.trim()).filter((l) => l && !/^Tip:/i.test(l));
+  const body = d1 >= 0 && d2 > d1 ? D.slice(d1 + 1, d2).map((l) => l.replace(/^ /, '')).join('\n').replace(/^\n+|\s+$/g, '') : '';
+  const desc = d1 >= 0 && d1 < qi ? [...note(titleI + 1, d1), ...note(d2 + 1, qi)] : note(titleI + 1, qi);
+  const q = D[qi].trim(); let m;
+  const qKo = /^do you want to proceed\?$/i.test(q) ? '진행할까요?' : (m = /^do you want to create (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 만들까요?` : (m = /^do you want to make this edit to (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 이렇게 고칠까요?` : (m = /^do you want to (?:allow|let) .*?(fetch|read|use|run)/i.exec(q)) ? '허락할까요?' : '';
+  const isPath = (l) => /^[~.\w-]*\/\S*$/.test(l); // the file a Create/Edit dialog is about
+  return { kind, titleEn, files: desc.filter(isPath), desc: desc.filter((l) => !isPath(l)), body, question: q, questionKo: qKo };
+}
+// a permission option -> what pressing it means, in Korean (the English original stays under it)
+function optionKo(label) {
+  const t = label.replace(/\s+/g, ' ').trim(); let m;
+  if (/^yes$/i.test(t)) return '허락 — 이번 한 번만';
+  if (/^no\b/i.test(t)) return /tell claude/i.test(t) ? '거절 — Claude에게 다르게 하라고 말하기' : '거절';
+  if (/switch to auto mode/i.test(t)) return '허락 + 자동 모드로 바꾸기 (이후 결재는 Claude가 스스로 판단)';
+  if (/accept edits/i.test(t)) return '허락 + 이 세션 동안 파일 수정은 묻지 않기';
+  if ((m = /^yes, (?:and )?(?:always allow|don't ask again for) (.+?)(?: from this project| for this session)?$/i.exec(t))) return `허락 + 앞으로 묻지 않기: ${m[1].replace(/^access to /i, '')}${/from this project/i.test(t) ? ' (이 프로젝트)' : /for this session/i.test(t) ? ' (이 세션)' : ''}`;
+  if (/^yes\b/i.test(t)) return '허락 — ' + t.replace(/^yes,?\s*(and\s*)?/i, '');
+  return '';
+}
 // a ←/→ slider (Claude /effort): a line with the ▲ marker and the level names right under it
 function parseSlider(lines) {
   const L = lines || []; const i = L.findLastIndex((l) => l.includes('▲')); if (i < 0 || i + 1 >= L.length) return null;
@@ -772,17 +801,24 @@ function parseSlider(lines) {
 }
 function approvalHtml(id, lines, attrs) {
   const ch = parseChoices(lines); const v = approvalView(lines); const hints = parseHints(lines); const sl = ch.length ? null : parseSlider(lines);
+  const dlg = ch.length ? parseDialog(lines) : null;
   const rich = hints.some((h) => ['s', 'left', 'right', 'space'].includes(h.key));
   const typeable = /type to (filter|search)|to search\b|search ·|^\s*search\b/im.test((lines || []).slice(-6).join('\n'));
   // always offer ↑ ↓ Enter Esc; the footer adds the menu's own keys with their meaning
   const keys = [...hints]; for (const k of ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: 'Esc 취소' }[k] });
-  return `<div class="appr"><b>선택지</b> <small>— ↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.</small>
+  return `<div class="appr"><b>${dlg ? '결재' : '선택지'}</b> <small>— ${dlg ? '무엇을 허락할지 읽고 버튼을 누르세요.' : '↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.'}</small>
     ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
-    ${ch.length || sl ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
-    ${v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
-    ${ch.length ? `<div class="apprbtns">${ch.map((c) => `<button type="button" class="btn ghost${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${esc(trunc(c.label, 60))}</button>`).join('')}</div>` : ''}
+    ${dlg ? '' : ch.length || sl ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
+    ${dlg ? `<div class="dlg"><p class="dlgkind"><b>${esc(dlg.kind || dlg.titleEn)}</b> 허락 요청${dlg.kind ? ` <small>${esc(dlg.titleEn)}</small>` : ''}</p>
+      ${dlg.files.length ? `<p class="dlgdesc"><small>파일</small> <code>${esc(dlg.files.join(' '))}</code></p>` : ''}
+      ${dlg.desc.length ? `<p class="dlgdesc"><small>Claude 설명</small> ${esc(dlg.desc.join(' '))}</p>` : ''}
+      ${dlg.body ? `<pre class="dlgbody">${esc(dlg.body)}</pre>` : ''}
+      <p class="apprq">${esc(dlg.questionKo || dlg.question)}${dlg.questionKo ? ` <small>${esc(dlg.question)}</small>` : ''}</p></div>`
+    : v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
+    ${ch.length ? `<div class="apprbtns${dlg ? ' dlgopts' : ''}">${ch.map((c) => { const ko = dlg ? optionKo(c.label) : ''; return `<button type="button" class="btn ghost${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${ko ? `${esc(ko)}<small>${esc(trunc(c.label, 140))}</small>` : esc(trunc(c.label, 60))}</button>`; }).join('')}</div>` : ''}
     ${typeable ? `<form class="apprtype" ${attrs}><input data-atype autocomplete="off" spellcheck="false" placeholder="검색어 — 메뉴에 바로 입력돼요 (Enter 는 보내지 않음)" aria-label="메뉴 검색어"><button type="submit" class="btn ghost small">입력</button><button type="button" class="btn ghost small" data-akey="backspace" title="한 글자 지우기">⌫</button></form>` : ''}
     <div class="apprbtns keysrow">${keys.map((h) => `<button type="button" class="btn${h.key === 'enter' ? '' : ' ghost'}" data-akey="${h.key}" ${attrs}>${esc(h.label)}</button>`).join('')}</div>
+    ${dlg ? `<details class="apprmore"><summary>터미널 화면 그대로 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : ''}
     <small class="muted">${rich ? '항목을 누르거나 ↑↓ 로 커서를 옮긴 뒤, 「s 이 세션에만 적용」(지금 이 세션만 바뀜) 또는 「Enter」(앞으로 새로 여는 세션도 이 값으로 시작)로 확정하세요.' : ch.length ? '번호를 누르면 그 항목이 바로 선택돼요.' : '↑/↓ 로 고르고 Enter 로 확정해요.'}</small></div>`;
 }
 // a numbered picker is on screen: its footer says how to leave it, and option lines are there
@@ -1263,7 +1299,7 @@ function guideHtml() {
   <div class="gsec"><h3>일 시키기</h3><p>직원을 누르면 상세 아래쪽 입력창이 그 세션에 연결돼요. <b>Enter 보내기 · Shift+Enter 줄바꿈</b>(⌘/Ctrl+Enter 도 보내기, 한글 조합 중에는 보내지 않아요). ↑ 를 누르면 이전에 보낸 지시를 불러오고(보내지는 않아요), Esc 로 쓰던 글로 돌아와요.</p><p>작업 중인 세션의 입력창에서 <b>Esc</b> 만 눌러도 터미널처럼 바로 중단돼요(확인창 없음). ↑ 로 이전 지시를 보는 중이면 첫 Esc 는 쓰던 글로 돌아와요. 「■ 중단」 버튼은 진행 중인 도구가 있을 때만 한 번 물어요.</p><p>파일은 📎 버튼, 끌어다 놓기, 붙여넣기로 올리면 경로가 입력창에 들어가요.</p><p><code>/</code> 를 치면 명령·내 스킬·플러그인 스킬이 추천돼요(Tab 으로 채우기). <code>/model</code> <code>/effort</code> <code>/resume</code> 처럼 메뉴가 열리면 「선택지」에 항목과 그 메뉴의 키(예: 「s 이 세션에만」, 「Enter 기본값으로」, ←/→)가 버튼으로 나와요. 「이 세션에만」 같은 동작이 있는 메뉴에서는 항목을 누르면 커서만 옮기고, 아래 버튼으로 확정해요. 메뉴가 Ctrl+A 같은 키를 안내하면 그 버튼도 생기고, 「Type to search」 메뉴(<code>/config</code> <code>/resume</code>)에는 검색어 칸이 생겨요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
   <div class="gsec"><h3>새 일 시키기</h3><p>아래 막대 또는 위쪽의 「+ 새 일 시키기」를 누르면 새 세션을 만들 수 있어요. 부서(워크스페이스)와 에이전트(Claude / Codex)를 고르고 지시문을 적은 뒤 「만들기」(또는 Enter, 줄바꿈은 Shift+Enter)를 누르세요.</p><p>세션 제목은 지시를 보고 에이전트가 자동으로 지어요. 만들어지면 곧 사무실에 출근하고, 출근하면 자동으로 선택돼 상세가 열려요(최대 30초 기다려요).</p><p>지시문은 최대 8000자이고 기록에는 글자 수만 남아요. 체험 모드에서는 쓸 수 없어요.</p></div>
   <div class="gsec"><h3>알림</h3><p>위쪽 「🔔 알림 켜기」를 누르면 브라우저가 허용 여부를 물어요(누르기 전에는 묻지 않아요). 켜 두면 결재 요청 · 완료 · 확인 필요 때 알림이 떠요. 알림을 누르면 그 직원의 상세가 열려요.</p><p>같은 직원은 30초에 한 번만 알려요. 처음 연결된 순간의 상태는 알리지 않아요. 탭 제목의 <code>(N)</code> 은 결재 대기 + 미확인 보고 수이고 알림이 꺼져 있어도 표시돼요.</p><p>「결재 소리」를 켜면 결재 요청에만 짧은 소리가 나요. 차단돼 있으면 주소창 왼쪽 자물쇠 → 사이트 설정에서 「알림」을 허용으로 바꾸세요. Superset 안 브라우저 창은 알림을 지원하지 않을 수 있어 크롬에서 열어야 해요.</p></div>
-  <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 화이트보드 「결재 대기」를 눌러 여는 목록)에 「선택지」가 나와요. 화면에서 읽은 내용을 보고 번호 버튼을 누르세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
+  <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 화이트보드 「결재 대기」를 눌러 여는 목록)에 「결재」 상자가 나와요. 맨 위에 무슨 허락인지(명령 실행 · 새 파일 만들기 · 파일 고치기 …), Claude가 붙인 설명, 실행할 명령이나 파일 내용이 보이고, 그 아래 버튼마다 누르면 어떻게 되는지가 한국어로 적혀 있어요(작은 글씨는 원래 영어 문구). 터미널 화면 그대로 보고 싶으면 맨 아래 「터미널 화면 그대로 보기」를 펼치세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
   <div class="gsec"><h3>보이지 않는 것</h3><p>Claude 일반 채팅(claude.ai·데스크톱 앱)은 관측할 수 없어요. Superset 터미널에서 실행한 Claude Code·Codex만 보여요.</p></div>
   <div class="gsec"><h3>무엇이 실제로 전송되나요</h3><p>입력한 글은 고른 그 터미널에만, 직접 타이핑한 것처럼 들어가요. 이 앱은 인터넷으로 아무것도 보내지 않아요.</p><p>보낸 기록은 시각·글자 수만 <code>data/sent.log</code> 에 남고 내용은 저장하지 않아요.</p><p>「/clear 후 보내기」는 먼저 /clear 를 보내고 입력창이 비어 돌아올 때까지(최대 10초) 확인한 뒤 지시를 보내요. 확인이 안 되면 지시는 보내지 않아요.</p><p>상세 맨 아래 「세션 닫기」는 그 터미널을 닫아요. 닫아도 대화 기록 파일은 남아 Superset에서 이어서 열 수 있어요.</p></div>
   <div class="gsec"><h3>Superset 안에서 열기</h3><p>워크스페이스의 새 브라우저 탭에 이 앱(포트 4777)을 열어 둘 수 있어요. 서버는 로그인할 때 launchd 로 자동 시작돼요.</p>
