@@ -1,5 +1,5 @@
 // Pure layout for the office floor. One wide room: floors (projects) are wings side by side; inside a wing the
-// departments run left -> right by instruction hierarchy (the instructing one on the left, unlinked ones at the right end);
+// departments keep a fixed place: left -> right in the order they were created (instruction arrows may point either way);
 // desks sit in a compact grid. The room is laid out at many candidate scales and the biggest one that fits the box wins,
 // so the whole office is always visible. No DOM here.
 export const SIGN_H = 44, ZPADT = 8, ZPADB = 8, MARGIN = 10, GAPX = 14, WING_GAP = 34, BANNER_H = 28, LANE_H = 18, LOUNGE_W = 200, LOUNGE_H0 = 330;
@@ -40,19 +40,6 @@ function planZone(entries, z, R, extraW = 0) {
   return { cells, empty: false, nRows: ri, cols, w: Math.max(z.zmin, cols * z.colw + 2 * z.padX) + extraW, h: SIGN_H + ZPADT + y + ZPADB };
 }
 
-// department order inside one floor: BFS levels over departmentLinks (parent left of child), unlinked ones at the right end
-function orderDepts(ids, links) {
-  const edges = links.filter((l) => ids.has(l.from) && ids.has(l.to) && l.from !== l.to);
-  const touched = new Set(); edges.forEach((e) => { touched.add(e.from); touched.add(e.to); });
-  const out = new Map(), inn = new Map();
-  edges.forEach((e) => { (out.get(e.from) || out.set(e.from, []).get(e.from)).push(e); inn.set(e.to, (inn.get(e.to) || 0) + 1); });
-  const level = new Map();
-  const start = (id) => { if (level.has(id)) return; level.set(id, 0); const q = [id]; while (q.length) { const a = q.shift(); for (const e of out.get(a) || []) if (!level.has(e.to)) { level.set(e.to, level.get(a) + 1); q.push(e.to); } } };
-  [...touched].filter((id) => !inn.get(id)).sort().forEach(start);
-  [...touched].filter((id) => !level.has(id)).sort((a, b) => (out.get(b)?.length || 0) - (out.get(a)?.length || 0)).forEach(start);
-  return { edges: edges.filter((e) => level.get(e.to) > level.get(e.from)), linked: [...level].sort((a, b) => a[1] - b[1]).map(([id]) => id), standalone: [...ids].filter((id) => !touched.has(id)) };
-}
-
 // the lounge: sitters in a grid filling the floor height. It may take at most maxW (~30% of the room), so when many
 // rest the sitters get smaller instead of the departments
 function loungeBox(items, z, roomH, maxW) {
@@ -88,15 +75,17 @@ export function computeLayout(model, u, R, availW, opts = {}) {
       const plan = planZone(ents, z, R, opts.extraW || 0);
       zones.set(d.id, { id: d.id, title: d.name, custom: d.custom, branch: d.branch, count: ents.length, pal: pal++, plan, w: plan.w, h: plan.h, x: 0, y: 0 });
     }
-    const { edges, linked, standalone } = orderDepts(new Set(zones.keys()), model.links);
-    const order = [...linked, ...standalone.sort((a, c) => zones.get(a).title.localeCompare(zones.get(c).title, 'ko'))].map((id) => zones.get(id));
+    // fixed order (creation time, then name): who instructed whom must not reshuffle the room
+    const order = [...b.depts].sort((p, q) => (p.createdAt || 0) - (q.createdAt || 0) || String(p.name).localeCompare(String(q.name), 'ko')).map((d) => zones.get(d.id));
+    const edges = model.links.filter((l) => l.from !== l.to && zones.has(l.from) && zones.has(l.to));
     const x0 = x;
     order.forEach((zn, i) => { zn.x = x; x += zn.w + (i < order.length - 1 ? GAPX : 0); });
     const wing = { x: x0, w: x - x0, name: b.f.name, path: b.f.path || '', zones: order, edges: [] };
     for (const e of edges) wing.edges.push({ a: zones.get(e.from), c: zones.get(e.to), link: e });
     const lanes = []; // dotted lines run in lanes above the zones; interval packing incl. the label width
-    for (const e of wing.edges.sort((p, q) => (p.c.x - p.a.x) - (q.c.x - q.a.x))) {
-      const xa = e.a.x + e.a.w - 16, xb = e.c.x + 16; const mid = (xa + xb) / 2;
+    for (const e of wing.edges.sort((p, q) => Math.abs(p.c.x - p.a.x) - Math.abs(q.c.x - q.a.x))) {
+      const right = e.c.x > e.a.x; // arrow from the instructing zone to the instructed one, whichever side it is on
+      const xa = right ? e.a.x + e.a.w - 16 : e.a.x + 16, xb = right ? e.c.x + 16 : e.c.x + e.c.w - 16; const mid = (xa + xb) / 2;
       const lo = Math.min(xa, mid - 48), hi = Math.max(xb, mid + 48);
       let k = lanes.findIndex((ls) => ls.every(([l, h]) => hi < l - 4 || lo > h + 4));
       if (k < 0) { k = lanes.length; lanes.push([]); }
