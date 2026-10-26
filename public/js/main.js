@@ -152,7 +152,7 @@ function buildModel() {
     return {
       id: e.id, title: e.title || e.workspaceName || e.id, model: e.model, modelLabel: (MODEL_LABEL[e.model] || e.model) + (e.run ? ` · ${runLabel(e.run)}` : ''), state: e.state, pose: ef.pose,
       badge: ef.badge, badgeKind: ef.badgeKind, activity: e.activity || null, activityLabel: e.activityLabel || '',
-      sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0, lastEventType: e.lastEventType || '', interrupted: S.interrupted.get(e.id) === e.lastEventAt, unread: hasUnread(e),
+      sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0, lastEventType: e.lastEventType || '', interrupted: !!e.interrupted || S.interrupted.get(e.id) === e.lastEventAt, unread: hasUnread(e),
       // waiting 30+ min with nothing new to read: goes to sit in the lounge (still online — click opens it as usual); 팀장(★) stay at their desks
       rest: !(d && leads.has(e.id)) && e.state === 'idle' && !hasUnread(e) && Date.now() - (e.lastEventType === 'Attached' ? e.activeAt || 0 : e.lastEventAt || 0) > REST_MS,
       ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
@@ -729,7 +729,8 @@ function syncScreen() {
   if (!P.timer) {
     // screen reads are ~2ms now (host-service snapshot): the screen/menus refresh every 0.7s, the chat every ~2.8s
     let n = 0;
-    const tick = () => { if (n++ % 4 === 0) fetchChat(); if (P.tab === 'screen' || empById(P.empId)?.state === 'approval' || P.menuUntil > Date.now() || menuOpen(P.lines)) fetchScreen(); };
+    // the screen is also read every ~2.8s anyway, so a menu/panel opened in Superset itself (e.g. /usage typed there) shows up too
+    const tick = () => { const k = n++ % 4; if (k === 0) fetchChat(); if (k === 2 || P.tab === 'screen' || empById(P.empId)?.state === 'approval' || P.menuUntil > Date.now() || menuOpen(P.lines)) fetchScreen(); };
     tick(); P.timer = setInterval(() => { if (document.visibilityState === 'visible') tick(); }, 700);
   }
   renderApproval(P);
@@ -754,7 +755,7 @@ function approvalView(lines) {
   if (o1 >= 0) {
     const rule = L.slice(0, o1).findLastIndex((l) => /^\s*─{8,}\s*$/.test(l)); if (rule >= 0 && o1 - rule <= 40) start = rule + 1;
     const qi = L.slice(start, o1).findLastIndex((l) => /\?\s*$/.test(l)); if (qi >= 0) question = L[start + qi].trim();
-  }
+  } else { const top = L.findLastIndex((l) => /^\s*▔{8,}\s*$/.test(l)); if (top >= 0 && panelOpen(L)) start = top + 1; } // the whole settings panel
   return { raw: L.slice(start).join('\n'), question };
 }
 // a Claude permission dialog, in plain words: what kind of request, Claude's own note, the command/file (between ╌ rules), the question
@@ -801,12 +802,12 @@ function parseSlider(lines) {
 }
 function approvalHtml(id, lines, attrs) {
   const ch = parseChoices(lines); const v = approvalView(lines); const hints = parseHints(lines); const sl = ch.length ? null : parseSlider(lines);
-  const dlg = ch.length ? parseDialog(lines) : null;
+  const dlg = ch.length ? parseDialog(lines) : null; const panel = !ch.length && !sl && panelOpen(lines || []);
   const rich = hints.some((h) => ['s', 'left', 'right', 'space'].includes(h.key));
   const typeable = /type to (filter|search)|to search\b|search ·|^\s*search\b/im.test((lines || []).slice(-6).join('\n'));
   // always offer ↑ ↓ Enter Esc; the footer adds the menu's own keys with their meaning
-  const keys = [...hints]; for (const k of ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: 'Esc 취소' }[k] });
-  return `<div class="appr"><b>${dlg ? '결재' : '선택지'}</b> <small>— ${dlg ? '무엇을 허락할지 읽고 버튼을 누르세요.' : '↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.'}</small>
+  const keys = [...hints]; for (const k of panel ? ['left', 'right', 'up', 'down', 'esc'] : ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: panel ? 'Esc 닫기' : 'Esc 취소', left: '← 탭', right: '탭 →' }[k] });
+  return `<div class="appr${panel ? ' panel' : ''}"><b>${dlg ? '결재' : panel ? '설정 창' : '선택지'}</b> <small>— ${dlg ? '무엇을 허락할지 읽고 버튼을 누르세요.' : panel ? '← → 로 탭(Status·Config·Usage·Stats)을 바꾸고, ↑↓ 로 내려 보고, Esc 로 닫아요.' : '↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.'}</small>
     ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
     ${dlg ? '' : ch.length || sl ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
     ${dlg ? `<div class="dlg"><p class="dlgkind"><b>${esc(dlg.kind || dlg.titleEn)}</b> 허락 요청${dlg.kind ? ` <small>${esc(dlg.titleEn)}</small>` : ''}</p>
@@ -819,13 +820,18 @@ function approvalHtml(id, lines, attrs) {
     ${typeable ? `<form class="apprtype" ${attrs}><input data-atype autocomplete="off" spellcheck="false" placeholder="검색어 — 메뉴에 바로 입력돼요 (Enter 는 보내지 않음)" aria-label="메뉴 검색어"><button type="submit" class="btn ghost small">입력</button><button type="button" class="btn ghost small" data-akey="backspace" title="한 글자 지우기">⌫</button></form>` : ''}
     <div class="apprbtns keysrow">${keys.map((h) => `<button type="button" class="btn${h.key === 'enter' ? '' : ' ghost'}" data-akey="${h.key}" ${attrs}>${esc(h.label)}</button>`).join('')}</div>
     ${dlg ? `<details class="apprmore"><summary>터미널 화면 그대로 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : ''}
-    <small class="muted">${rich ? '항목을 누르거나 ↑↓ 로 커서를 옮긴 뒤, 「s 이 세션에만 적용」(지금 이 세션만 바뀜) 또는 「Enter」(앞으로 새로 여는 세션도 이 값으로 시작)로 확정하세요.' : ch.length ? '번호를 누르면 그 항목이 바로 선택돼요.' : '↑/↓ 로 고르고 Enter 로 확정해요.'}</small></div>`;
+    <small class="muted">${panel ? '' : rich ? '항목을 누르거나 ↑↓ 로 커서를 옮긴 뒤, 「s 이 세션에만 적용」(지금 이 세션만 바뀜) 또는 「Enter」(앞으로 새로 여는 세션도 이 값으로 시작)로 확정하세요.' : ch.length ? '번호를 누르면 그 항목이 바로 선택돼요.' : '↑/↓ 로 고르고 Enter 로 확정해요.'}</small></div>`;
 }
 // a numbered picker is on screen: its footer says how to leave it, and option lines are there
 // a picker is open: its footer says how to leave it, or numbered options sit at the very bottom with no input prompt after them
 // (confirm dialogs like "Switch model?" have no footer; a numbered list in a reply is always followed by the ❯/› prompt)
+// Claude's full-screen settings panel (/usage, /status, /config: "Settings  Status  Config  Usage  Stats" tabs) is taller than the
+// screen, so its footer is cut off and it has no numbered options: open while no input prompt follows the tab row
+const PANEL_RE = /^\s*Settings\s+Status\s+Config\s+Usage\b/;
+const panelOpen = (L) => { const i = L.findLastIndex((l) => PANEL_RE.test(l)); return i >= 0 && !L.slice(i + 1).some((l) => /^\s*[❯›]\s/.test(l)); };
 const menuOpen = (lines) => {
   const L = lines || []; if (/\besc to (cancel|go back|exit|close|clear)\b/i.test(L.slice(-8).join('\n'))) return true;
+  if (panelOpen(L)) return true;
   const o = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*↑↓]?\s*\d{1,2}[.)]\s+\S/.test(l));
   return o >= 0 && o >= L.length - 8 && !L.slice(o + 1).some((l) => /^\s*[❯›]\s*(?!\d)/.test(l) || /^\s*─{8,}/.test(l));
 };
