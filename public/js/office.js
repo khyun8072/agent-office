@@ -96,26 +96,23 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     return h + '</section>';
   }
   function loungeHtml(L) {
-    const lg = L.lounge; const sofa = sofaArt(); const lamp = lampArt(); const tank = tankArt(); const plant = plantArt(false);
-    const sofaW = sofa.w * U3, sofaX = Math.round((lg.w - sofaW) / 2) + 10;
-    const seatC = [15, 29.5, 43].map((n) => sofaX + n * U3);
-    const sit = lg.items.slice(0, lg.seated).map((it, i) => {
-      let x, y;
-      if (i < 3) { x = seatC[i] - 24; y = lg.sofaY + 8; } else { const k = i - 3; x = 14 + (k % lg.per) * 62 + 6; y = lg.rugY + Math.floor(k / lg.per) * 70; }
-      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;z-index:${i < 3 ? 2 : 1}"><span class="spr" style="${spriteStyle('idle', it.id)}"></span></button>`;
+    const lg = L.lounge; const z = L.cfg; const sofa = sofaArt(); const lamp = lampArt(); const tank = tankArt(); const plant = plantArt(false);
+    const k = U3 * lg.f; const sofaW = Math.round(sofa.w * k), sofaX = Math.round((lg.w - sofaW) / 2);
+    const px = (a, cls, pos) => `<span class="px ${cls}" style="${pos};width:${Math.round(a.w * k)}px;height:${Math.round(a.h * k)}px;background-image:${url(a)}"></span>`;
+    const nRest = lg.items.filter((x) => x.rest).length, nOff = lg.items.length - nRest;
+    const sit = lg.items.map((it, i) => {
+      const c = Math.floor(i / lg.rows), r = i % lg.rows; // fill column by column, top to bottom
+      const x = 12 + c * lg.cellW + Math.round((lg.cellW - z.sprW) / 2), y = lg.top + r * lg.cellH;
+      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" title="${esc(`${it.title} · ${it.rest ? '쉬는 중' : '퇴근'} · ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;width:${z.sprW}px;height:${lg.cellH - 4}px"><span class="spr" style="--cw:${z.sprW}px;--ch:${z.sprH}px;${spriteStyle('idle', it.id)}"></span><span class="ltag" style="top:${z.sprH}px;max-width:${lg.cellW - 8}px"><i class="mdot" data-model="${esc(it.model)}"></i>${esc(it.title)}</span></button>`;
     }).join('');
-    const list = lg.items.map((it) => `<button type="button" class="lrow" tabindex="-1" data-id="${esc(it.id)}"><i class="mdot" data-model="${esc(it.model)}"></i><span>${esc(it.title)}</span><em>${it.rest ? '쉬는 중 · ' : ''}${rel(it.lastEventAt)}</em></button>`).join('');
-    const px = (a, cls, pos) => `<span class="px ${cls}" style="${pos};width:${a.w * U3}px;height:${a.h * U3}px;background-image:${url(a)}"></span>`;
-    return `<section class="lounge" style="left:${lg.x}px;top:${lg.y}px;width:${lg.w}px;height:${lg.h}px;transform:scale(${lg.k})" aria-label="휴게실, 쉬는 직원 ${lg.items.filter((x) => x.rest).length}명, 퇴근한 직원 ${lg.items.filter((x) => !x.rest).length}명">
+    return `<section class="lounge" style="left:${lg.x}px;top:${lg.y}px;width:${lg.w}px;height:${lg.h}px" aria-label="휴게실, 쉬는 직원 ${nRest}명, 퇴근한 직원 ${nOff}명">
       <div class="rug"></div>
-      <div class="sign"><b>휴게실</b><i>${lg.items.length ? [lg.items.filter((x) => x.rest).length && `${lg.items.filter((x) => x.rest).length}명 쉬는 중`, lg.items.filter((x) => !x.rest).length && `${lg.items.filter((x) => !x.rest).length}명 퇴근`].filter(Boolean).join(' · ') : '비어 있음'}</i></div>
-      ${px(lamp, 'lamp', `left:${sofaX - 34}px;top:${lg.sofaY - 8}px`)}
-      ${px(sofa, 'sofa', `left:${sofaX}px;top:${lg.sofaY}px`)}
+      <div class="sign"><b>휴게실</b><i>${lg.items.length ? [nRest && `${nRest}명 쉬는 중`, nOff && `${nOff}명 퇴근`].filter(Boolean).join(' · ') : '비어 있음'}</i></div>
+      ${px(lamp, 'lamp', `left:${Math.max(4, sofaX - Math.round(34 * lg.f))}px;top:${SIGN_H + 4}px`)}
+      ${px(sofa, 'sofa', `left:${sofaX}px;top:${SIGN_H + 8}px`)}
       ${sit}
-      ${px(sofa, 'sofa front', `left:${sofaX}px;top:${lg.sofaY}px`)}
-      ${lg.items.length && lg.listH >= 40 ? `<div class="llist" style="top:${lg.listY}px;max-height:${lg.listH}px">${list}</div>` : ''}
-      <span class="px tank" style="left:${lg.w - tank.w * U3 - 14}px;bottom:14px;width:${tank.w * U3}px;height:${tank.h * U3}px;background-image:${url(tank)}"><span class="fish f1"></span><span class="fish f2"></span></span>
-      ${px(plant, 'lplant', 'left:16px;bottom:12px')}
+      <span class="px tank" style="left:${lg.w - Math.round(tank.w * k) - 10}px;bottom:10px;width:${Math.round(tank.w * k)}px;height:${Math.round(tank.h * k)}px;background-image:${url(tank)}"><span class="fish f1"></span><span class="fish f2"></span></span>
+      ${px(plant, 'lplant', 'left:10px;bottom:10px')}
     </section>`;
   }
   function edgesSvg(L) {
