@@ -1,17 +1,15 @@
-// The office: one wide dark pixel-art room that always fits its box. Back wall along the top, wooden floor, floors (projects)
-// as wings side by side, a carpet zone per department (Superset workspace), a desk per employee, a lounge at the far right.
-// Employees are the Codex-pet sprite sheets (CSS stepping).
+// The office (flat floor-plan look): one wide room that always fits its box. A slim header bar along the top, floors
+// (projects) as wings side by side, a panel per department (Superset workspace), a card per employee, a lounge at the far right.
+// Employees are colour avatars (colour from the id, first letter of the title) with a status dot.
 import { esc } from './md.js';
-import { desk, windowArt, doorArt, shelfArt, coolerArt, plantArt, lampArt, sofaArt, tankArt, alertArt, plankTile, carpetTile, wallTile, drawClock } from './pixelart.js';
 import { fitLayout, SIGN_H, ZPADT } from './layout.js';
 
-const U3 = 3; // lounge + wall furniture are drawn at u=3 and scaled as a whole
 // sprite sheet contract: pose -> [row, frames]
-export const POSES = { idle: [0, 6], wave: [3, 4], jump: [4, 5], failed: [5, 8], waiting: [6, 6], working: [7, 6], review: [8, 6] };
-const SCREEN = { working: 'work', waiting: 'alert', idle: 'idle', failed: 'unknown', review: 'report', jump: 'report', wave: 'idle' };
 const trunc = (t, n) => { const a = [...String(t ?? '')]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join(''); };
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
-const url = (a) => `url(${a.url})`;
+const hue = (id) => hash(id) % 360;
+const initial = (t) => [...String(t || '?').replace(/^[\s\[\]()/._-]+/, '')][0] || '?';
+const avatar = (it, style, cls = '') => `<span class="av${cls}" style="--h:${hue(it.id)};${style}" aria-hidden="true">${esc(initial(it.title))}<i class="sdot"></i></span>`;
 const rel = (ms) => { const s = Math.max(0, (Date.now() - ms) / 1000); return s < 60 ? '방금' : s < 3600 ? `${Math.floor(s / 60)}분 전` : s < 86400 ? `${Math.floor(s / 3600)}시간 전` : `${Math.floor(s / 86400)}일 전`; };
 
 // what the tag above a desk says, and the verb on the status line
@@ -35,61 +33,48 @@ export function describe(it) {
   return mk('대기', 'idle', 'waiting', '대기', '… 대기');
 }
 
-function spriteStyle(pose, id) {
-  const [row, n] = POSES[pose] || POSES.idle;
-  return `--row:${row};--n:${n};--dur:${(n * 0.16).toFixed(2)}s;animation-delay:-${hash(id) % 900}ms`;
-}
 
 export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn, onCtx }) {
   root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo w" data-bo="working" title="작업 중인 직원 강조"><span>작업 중</span><b id="bdWork">0</b></button><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기"><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo d" data-bo="done" title="완료 보고함 열기"><span>완료 보고(24h)</span><b id="bdDone">0</b></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
   const wall = root.querySelector('.wall'), world = root.querySelector('.world'), scaler = root.querySelector('.scaler'), hud = root.querySelector('.hud');
-  root.style.setProperty('--plank', url(plankTile())); root.style.setProperty('--wallt', url(wallTile()));
   let model = null, selectedId = null, lastSig = '', hoverEl = null, focusEl = null, bubble = null;
 
   // ---------- back wall (drawn once; its height follows the box) ----------
-  const A = { win: windowArt(), door: doorArt(), shelf: shelfArt(), cooler: coolerArt(), plant: plantArt(true) };
-  const art = (a, cls) => `<span class="px ${cls}" style="width:${a.w * U3}px;height:${a.h * U3}px;background-image:${url(a)}"></span>`;
   wall.innerHTML = `<div class="wallrow">
-    ${art(A.door, 'door')}
     <div class="board" aria-hidden="true"></div>
-    ${art(A.win, 'win w1')}${art(A.win, 'win w2')}${art(A.win, 'win w3')}
-    <div class="clockbox"><canvas id="clockCv" width="18" height="18" style="width:${18 * U3}px;height:${18 * U3}px" aria-hidden="true"></canvas><b id="clockTx" class="led" aria-label="현재 시각">--:--</b></div>
-    ${art(A.shelf, 'shelf')}${art(A.cooler, 'cooler')}${art(A.plant, 'wplant')}
-  </div><div class="baseboard"></div>`;
+    <div class="clockbox"><b id="clockTx" class="led" aria-label="현재 시각">--:--</b></div>
+  </div>`;
   const wallrow = wall.querySelector('.wallrow'), spacer = wall.querySelector('.board'), ov = root.querySelector('.boardov');
   const BOARD_W = 252, BOARD_H = 52;
-  const cv = wall.querySelector('#clockCv'), clockTx = wall.querySelector('#clockTx');
-  const tick = () => { const d = new Date(); drawClock(cv, d); clockTx.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const clockTx = wall.querySelector('#clockTx');
+  const tick = () => { const d = new Date(); clockTx.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   tick(); setInterval(tick, 10000);
 
   // ---------- floor ----------
   function cellHtml(c, zone, z) {
     const it = c.item; const d = describe(it); const lead = c.lead;
-    const dk = desk({ screen: SCREEN[it.pose] || 'idle', set: hash(it.id) >> 3, lead });
     const sel = it.id === selectedId;
     const deskW = lead ? z.leadW : z.deskW, deskH = lead ? z.leadH : z.deskH;
     const deskX = Math.round((z.colw - deskW) / 2), deskTop = lead ? z.leadTop : z.deskTop;
     const rowH = lead ? z.leadRowh : z.rowh, statTop = lead ? z.leadStat : z.statTop;
-    const sprX = deskX + (lead ? z.leadSprDx : z.sprDx);
-    const aw = Math.round(8 * z.u), ah = Math.round(10.67 * z.u);
+    const avTop = z.sprTop + 18, avS = Math.max(22, Math.min(z.colw - 16, deskTop + deskH - avTop - 4, Math.round(26 * z.u))); // the avatar sits where the sprite + desk were
     const label = `${it.title}, ${it.modelLabel}, ${zone.title}, ${d.full}, ${d.verb}, ${it.sourceText}`;
     const ints = it.interns || [];
-    const ihtml = ints.slice(0, 2).map((iv, j) => `<div class="intern" tabindex="0" role="img" data-iid="${esc(iv.id)}" data-model="${esc(it.model)}" style="top:${rowH + j * z.irow}px;--cw:${z.iw}px;--ch:${z.ih}px;height:${z.irow - 2}px" aria-label="${esc(`${it.title}의 인턴: ${iv.description || '설명 없음'}`)}"><span class="ispr" style="--row:7;--n:6;--dur:.96s;animation-delay:-${hash(iv.id) % 900}ms"></span><span class="itag">↳ ${esc(trunc(iv.description || '(설명 없음)', 24))}</span></div>`).join('')
+    const ihtml = ints.slice(0, 2).map((iv, j) => `<div class="intern" tabindex="0" role="img" data-iid="${esc(iv.id)}" data-model="${esc(it.model)}" style="top:${rowH + j * z.irow}px;--cw:${z.iw}px;--ch:${z.ih}px;height:${z.irow - 2}px" aria-label="${esc(`${it.title}의 인턴: ${iv.description || '설명 없음'}`)}"><span class="ispr" style="--cw:${Math.round(z.iw * 0.7)}px"></span><span class="itag">↳ ${esc(trunc(iv.description || '(설명 없음)', 24))}</span></div>`).join('')
       + (ints.length > 2 ? `<div class="intern more" style="top:${rowH + 2 * z.irow}px" data-more="${esc(it.id)}" tabindex="0" role="img" aria-label="인턴 ${ints.length - 2}명 더">+${ints.length - 2}</div>` : '');
     return `<div class="cell${sel ? ' sel' : ''}${lead ? ' lead' : ''}" data-state="${esc(it.state)}" style="left:${c.x}px;top:${c.y}px;width:${z.colw}px;height:${c.h}px">
       <button type="button" class="emp" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-bk="${esc(d.kind)}" data-pose="${esc(it.pose)}" aria-pressed="${sel}" aria-label="${esc(label)}" style="height:${rowH}px">
         <span class="glow" style="top:${z.sprTop}px;height:${deskTop + deskH - z.sprTop}px"></span>
         <span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}" style="max-width:${z.colw - 6}px">${esc(z.colw < 112 ? d.short : d.tag)}</span>
-        ${it.state === 'approval' ? `<span class="alert" style="left:${sprX + Math.round(z.sprW * 0.5)}px;top:${z.sprTop + Math.round(z.u * 2)}px;width:${aw}px;height:${ah}px;background-image:${url(alertArt())}"></span>` : ''}
-        <span class="spr" style="--cw:${z.sprW}px;--ch:${z.sprH}px;left:${sprX}px;top:${z.sprTop}px;${spriteStyle(it.pose, it.id)}"></span>
-        <span class="desk" style="width:${deskW}px;height:${deskH}px;left:${deskX}px;top:${deskTop}px;background-image:${url(dk)}"></span>
+        <span class="seat" data-k="${esc(d.kind)}" style="top:${z.sprTop + 10}px;height:${rowH - z.sprTop - 10}px"></span>
+        ${avatar(it, `left:${Math.round((z.colw - avS) / 2)}px;top:${avTop}px;width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.46)}px`)}
         <span class="stat${z.sl >= 2 ? ' two' : ''}${z.colw >= 120 ? ' dot' : ''}${z.colw >= 170 && z.sl === 1 ? ' verb' : ''}" style="top:${statTop}px;height:${z.statH}px;--lines:${z.sl}" data-k="${esc(d.kind)}"><i class="mdot" data-model="${esc(it.model)}"></i>${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}<b>${esc(it.title)}</b><em>${esc(d.verb)}</em></span>
         ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}" style="left:${deskX + 4}px;width:${z.colw - 2 * deskX - 8 > 20 ? z.colw - 2 * deskX - 8 : z.colw - 8}px;top:${statTop + z.statH - 3}px"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
         ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:${z.sprTop + 10}px">${esc(it.badge)}</span>` : ''}
       </button>${ihtml}</div>`;
   }
   function zoneHtml(zn, z) {
-    let h = `<section class="zone" data-pal="${zn.pal % 6}" style="left:${zn.x}px;top:${zn.y}px;width:${zn.w}px;height:${zn.h}px;--carpet:${url(carpetTile(zn.pal))}" aria-label="${esc(`${zn.title} 부서, ${zn.count}명`)}">
+    let h = `<section class="zone" data-pal="${zn.pal % 6}" style="left:${zn.x}px;top:${zn.y}px;width:${zn.w}px;height:${zn.h}px"aria-label="${esc(`${zn.title} 부서, ${zn.count}명`)}">
       <div class="carpet"></div>
       <div class="sign${zn.w < 150 ? ' tight' : ''}${zn.w < 130 ? ' tiny' : ''}" title="${esc(`${zn.title}${zn.branch ? ' · ' + zn.branch : ''}`)}"><b title="${esc(zn.title)}">${esc(zn.title)}</b>${zn.custom ? '<em class="ed" title="직접 지은 이름">✎</em>' : ''}${zn.branch ? `${zn.w >= 240 ? `<code>${esc(zn.branch)}</code>` : ''}` : ''}<i>${zn.count}</i><span class="zadd">${zn.w >= 330 ? ['claude', 'codex'].map((a) => `<button type="button" data-newws="${esc(zn.id)}" data-newagent="${a}" data-model="${a}" title="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션 만들기" aria-label="${esc(zn.title)} 에 새 ${a === 'claude' ? 'Claude' : 'Codex'} 세션"><span class="pl">+</span><span class="lg"> ${a === 'claude' ? 'Claude' : 'Codex'}</span></button>`).join('') + `<button type="button" data-newws="${esc(zn.id)}" data-newagent="shell" data-model="shell" title="${esc(zn.title)} 에 일반 터미널 열기" aria-label="${esc(zn.title)} 에 터미널 열기"><span class="pl">&gt;_</span></button>` : `<button type="button" class="zplus" data-zmenu="${esc(zn.id)}" aria-haspopup="menu" title="${esc(zn.title)} 에 새 세션 만들기" aria-label="${esc(zn.title)} 에 새 세션 만들기">+</button>`}</span></div>`;
     if (zn.plan.empty) h += '<p class="zempty">출근자 없음</p>';
@@ -97,23 +82,18 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     return h + '</section>';
   }
   function loungeHtml(L) {
-    const lg = L.lounge; const sofa = sofaArt(); const lamp = lampArt(); const tank = tankArt(); const plant = plantArt(false);
-    const k = U3 * lg.f; const sofaW = Math.round(sofa.w * k), sofaX = Math.round((lg.w - sofaW) / 2);
-    const px = (a, cls, pos) => `<span class="px ${cls}" style="${pos};width:${Math.round(a.w * k)}px;height:${Math.round(a.h * k)}px;background-image:${url(a)}"></span>`;
+    const lg = L.lounge;
     const nRest = lg.items.filter((x) => x.rest).length, nOff = lg.items.length - nRest;
+    const avS = Math.max(18, Math.min(30, lg.sw - 14));
     const sit = lg.items.map((it, i) => {
       const c = Math.floor(i / lg.rows), r = i % lg.rows; // fill column by column, top to bottom
-      const x = 12 + c * lg.cellW + Math.round((lg.cellW - lg.sw) / 2), y = lg.top + r * lg.cellH;
-      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" title="${esc(`${it.title} · ${it.rest ? '쉬는 중' : '퇴근'} · ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;width:${lg.sw}px;height:${lg.cellH - 4}px"><span class="spr" style="--cw:${lg.sw}px;--ch:${lg.sh}px;${spriteStyle('idle', it.id)}"></span><span class="ltag" style="top:${lg.sh}px;max-width:${lg.cellW - 8}px"><i class="mdot" data-model="${esc(it.model)}"></i>${esc(it.title)}</span></button>`;
+      const x = 12 + c * lg.cellW, y = lg.top + r * lg.cellH;
+      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" title="${esc(`${it.title} · ${it.rest ? '쉬는 중' : '퇴근'} · ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;width:${lg.cellW - 6}px;height:${lg.cellH - 6}px">${avatar(it, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.5)}px`)}<span class="ltag"><b>${esc(it.title)}</b><em>${it.rest ? '' : '퇴근 · '}${rel(it.lastEventAt)}</em></span></button>`;
     }).join('');
     return `<section class="lounge" style="left:${lg.x}px;top:${lg.y}px;width:${lg.w}px;height:${lg.h}px" aria-label="휴게실, 쉬는 직원 ${nRest}명, 퇴근한 직원 ${nOff}명">
       <div class="rug"></div>
       <div class="sign"><b>휴게실</b><i>${lg.items.length ? [nRest && `${nRest}명 쉬는 중`, nOff && `${nOff}명 퇴근`].filter(Boolean).join(' · ') : '비어 있음'}</i></div>
-      ${px(lamp, 'lamp', `left:${Math.max(4, sofaX - Math.round(34 * lg.f))}px;top:${SIGN_H + 4}px`)}
-      ${px(sofa, 'sofa', `left:${sofaX}px;top:${SIGN_H + 8}px`)}
       ${sit}
-      <span class="px tank" style="left:${lg.w - Math.round(tank.w * k) - 10}px;bottom:10px;width:${Math.round(tank.w * k)}px;height:${Math.round(tank.h * k)}px;background-image:${url(tank)}"><span class="fish f1"></span><span class="fish f2"></span></span>
-      ${px(plant, 'lplant', 'left:10px;bottom:10px')}
     </section>`;
   }
   function edgesSvg(L) {
@@ -199,7 +179,7 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     if (el.matches('.emp')) {
       const it = model?.items.find((x) => x.id === el.dataset.id); if (!it) return null;
       const d = describe(it); const a = it.activity;
-      return { html: `<b>${esc(it.title)}</b><code>${esc(d.full)}</code><span>${esc(it.activityLabel || '')} · ${esc(d.verb)}${a?.at && it.state !== 'offline' ? ` · ${rel(a.at)}` : ''}</span><em data-src="${esc(it.sourceKind)}">${esc(it.sourceText)}</em>`, anchor: el.querySelector('.spr') || el };
+      return { html: `<b>${esc(it.title)}</b><code>${esc(d.full)}</code><span>${esc(it.activityLabel || '')} · ${esc(d.verb)}${a?.at && it.state !== 'offline' ? ` · ${rel(a.at)}` : ''}</span><em data-src="${esc(it.sourceKind)}">${esc(it.sourceText)}</em>`, anchor: el.querySelector('.av') || el };
     }
     if (el.matches('.intern.more')) {
       const it = model?.items.find((x) => x.id === el.dataset.more); if (!it) return null;
