@@ -54,23 +54,23 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
   function cellHtml(c, zone, z) {
     const it = c.item; const d = describe(it); const lead = c.lead;
     const sel = it.id === selectedId;
-    const deskW = lead ? z.leadW : z.deskW, deskH = lead ? z.leadH : z.deskH;
-    const deskX = Math.round((z.colw - deskW) / 2), deskTop = lead ? z.leadTop : z.deskTop;
-    const rowH = lead ? z.leadRowh : z.rowh, statTop = lead ? z.leadStat : z.statTop;
-    const avTop = z.sprTop + 18, avS = Math.max(22, Math.min(z.colw - 16, deskTop + deskH - avTop - 4, Math.round(26 * z.u))); // the avatar sits where the sprite + desk were
+    const rowH = lead ? z.leadRowh : z.rowh;
+    const avS = Math.max(22, Math.min(34, Math.round(z.colw * 0.28)));
+    // second line: what it is doing right now (tool + target), otherwise how long ago it last moved
+    const acts = it.state === 'working' || it.state === 'approval' ? (d.full || d.tag) : `${rel(it.lastEventAt)} ${it.interrupted ? '멈춤' : it.state === 'offline' ? '퇴근' : '끝남'}`;
     const label = `${it.title}, ${it.modelLabel}, ${zone.title}, ${d.full}, ${d.verb}, ${it.sourceText}`;
     const ints = it.interns || [];
     const ihtml = ints.slice(0, 2).map((iv, j) => `<div class="intern" tabindex="0" role="img" data-iid="${esc(iv.id)}" data-model="${esc(it.model)}" style="top:${rowH + j * z.irow}px;--cw:${z.iw}px;--ch:${z.ih}px;height:${z.irow - 2}px" aria-label="${esc(`${it.title}의 인턴: ${iv.description || '설명 없음'}`)}"><span class="ispr" style="--cw:${Math.round(z.iw * 0.7)}px"></span><span class="itag">↳ ${esc(trunc(iv.description || '(설명 없음)', 24))}</span></div>`).join('')
       + (ints.length > 2 ? `<div class="intern more" style="top:${rowH + 2 * z.irow}px" data-more="${esc(it.id)}" tabindex="0" role="img" aria-label="인턴 ${ints.length - 2}명 더">+${ints.length - 2}</div>` : '');
     return `<div class="cell${sel ? ' sel' : ''}${lead ? ' lead' : ''}" data-state="${esc(it.state)}" style="left:${c.x}px;top:${c.y}px;width:${z.colw}px;height:${c.h}px">
       <button type="button" class="emp" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-bk="${esc(d.kind)}" data-pose="${esc(it.pose)}" aria-pressed="${sel}" aria-label="${esc(label)}" style="height:${rowH}px">
-        <span class="glow" style="top:${z.sprTop}px;height:${deskTop + deskH - z.sprTop}px"></span>
-        <span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}" style="max-width:${z.colw - 6}px">${esc(z.colw < 112 ? d.short : d.tag)}</span>
-        <span class="seat" data-k="${esc(d.kind)}" style="top:${z.sprTop + 10}px;height:${rowH - z.sprTop - 10}px"></span>
-        ${avatar(it, `left:${Math.round((z.colw - avS) / 2)}px;top:${avTop}px;width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.46)}px`)}
-        <span class="stat${z.sl >= 2 ? ' two' : ''}${z.colw >= 120 ? ' dot' : ''}${z.colw >= 170 && z.sl === 1 ? ' verb' : ''}" style="top:${statTop}px;height:${z.statH}px;--lines:${z.sl}" data-k="${esc(d.kind)}"><i class="mdot" data-model="${esc(it.model)}"></i>${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}<b>${esc(it.title)}</b><em>${esc(d.verb)}</em></span>
-        ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}" style="left:${deskX + 4}px;width:${z.colw - 2 * deskX - 8 > 20 ? z.colw - 2 * deskX - 8 : z.colw - 8}px;top:${statTop + z.statH - 3}px"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
-        ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:${z.sprTop + 10}px">${esc(it.badge)}</span>` : ''}
+        <span class="seat" data-k="${esc(d.kind)}" style="height:${rowH - 4}px">
+          <span class="hd">${avatar(it, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.48)}px`)}<span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}">${esc(z.colw - avS < 110 ? d.short : d.tag)}</span></span>
+          <span class="nm">${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}${esc(it.title)}</span>
+          <span class="ac" data-k="${esc(d.kind)}">${esc(acts)}</span>
+          ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
+        </span>
+        ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:4px">${esc(it.badge)}</span>` : ''}
       </button>${ihtml}</div>`;
   }
   function zoneHtml(zn, z) {
