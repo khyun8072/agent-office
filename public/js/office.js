@@ -62,7 +62,10 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     const it = c.item; const d = describe(it); const lead = c.lead;
     const sel = it.id === selectedId;
     const rowH = lead ? z.leadRowh : z.rowh;
-    const avS = Math.max(22, Math.min(34, Math.round(z.colw * 0.28)));
+    const avS = Math.max(18, Math.min(32, Math.round(z.colw * 0.24)));
+    // fit the card body to the cell: header (avatar row) + 1-2 name lines + 1 activity line, dropping what does not fit
+    const inner = rowH - 4 - 13 - avS - 5, nameLines = Math.max(1, Math.min(2, Math.floor((inner - 20) / 16))), showAc = inner - nameLines * 16 - 5 >= 14;
+    const narrow = z.colw - avS - 30 < 62;
     const nm = shortTitle(it.title, zone.title, zone.wing);
     // second line: what it is doing right now (tool + target), otherwise how long ago it last moved
     const acts = it.state === 'working' || it.state === 'approval' ? (d.full || d.tag) : `${rel(it.lastEventAt)} ${it.interrupted ? '멈춤' : it.state === 'offline' ? '퇴근' : '끝남'}`;
@@ -72,10 +75,10 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
       + (ints.length > 2 ? `<div class="intern more" style="top:${rowH + 2 * z.irow}px" data-more="${esc(it.id)}" tabindex="0" role="img" aria-label="인턴 ${ints.length - 2}명 더">+${ints.length - 2}</div>` : '');
     return `<div class="cell${sel ? ' sel' : ''}${lead ? ' lead' : ''}" data-state="${esc(it.state)}" style="left:${c.x}px;top:${c.y}px;width:${z.colw}px;height:${c.h}px">
       <button type="button" class="emp" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-bk="${esc(d.kind)}" data-pose="${esc(it.pose)}" aria-pressed="${sel}" aria-label="${esc(label)}" style="height:${rowH}px">
-        <span class="seat" data-k="${esc(d.kind)}" style="height:${rowH - 4}px">
-          <span class="hd">${avatar({ ...it, title: nm }, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.48)}px`)}<span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}">${esc(z.colw - avS < 110 ? d.short : d.tag)}</span></span>
+        <span class="seat${narrow ? ' narrow' : ''}" data-k="${esc(d.kind)}" style="height:${rowH - 4}px;--nl:${nameLines}">
+          <span class="hd">${avatar({ ...it, title: nm }, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.48)}px`)}<span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}">${esc(narrow ? d.short.replace(/^\S+\s/, '') : z.colw - avS < 110 ? d.short : d.tag)}</span></span>
           <span class="nm" title="${esc(it.title)}">${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}${esc(nm)}</span>
-          <span class="ac" data-k="${esc(d.kind)}">${esc(acts)}</span>
+          ${showAc ? `<span class="ac" data-k="${esc(d.kind)}" title="${esc(acts)}">${esc(acts)}</span>` : ''}
           ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
         </span>
         ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:4px">${esc(it.badge)}</span>` : ''}
@@ -95,8 +98,8 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     const avS = Math.max(18, Math.min(30, lg.sw - 14));
     const sit = lg.items.map((it, i) => {
       const c = Math.floor(i / lg.rows), r = i % lg.rows; // fill column by column, top to bottom
-      const x = 12 + c * lg.cellW, y = lg.top + r * lg.cellH;
-      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" title="${esc(`${it.title} · ${it.rest ? '쉬는 중' : '퇴근'} · ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;width:${lg.cellW - 6}px;height:${lg.cellH - 6}px">${avatar(it, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.5)}px`)}<span class="ltag"><b>${esc(it.title)}</b><em>${it.rest ? '' : '퇴근 · '}${rel(it.lastEventAt)}</em></span></button>`;
+      const cw = Math.floor((lg.w - 24) / lg.cols), x = 12 + c * cw, y = lg.top + r * lg.cellH; // cards share the whole lounge width
+      return `<button type="button" class="emp sit" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${it.rest ? 'idle' : 'offline'}" data-pose="idle" aria-pressed="${it.id === selectedId}" aria-label="${esc(`${it.title}, ${it.modelLabel}, 휴게실, ${it.rest ? '쉬는 중' : '퇴근'}, ${rel(it.lastEventAt)}`)}" title="${esc(`${it.title} · ${it.rest ? '쉬는 중' : '퇴근'} · ${rel(it.lastEventAt)}`)}" style="left:${x}px;top:${y}px;width:${cw - 6}px;height:${lg.cellH - 6}px">${avatar(it, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.5)}px`)}<span class="ltag"><b>${esc(it.title)}</b><em>${it.rest ? '' : '퇴근 · '}${rel(it.lastEventAt)}</em></span></button>`;
     }).join('');
     return `<section class="lounge" style="left:${lg.x}px;top:${lg.y}px;width:${lg.w}px;height:${lg.h}px" aria-label="휴게실, 쉬는 직원 ${nRest}명, 퇴근한 직원 ${nOff}명">
       <div class="rug"></div>
