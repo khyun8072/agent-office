@@ -8,6 +8,13 @@ import { fitLayout, SIGN_H, ZPADT } from './layout.js';
 const trunc = (t, n) => { const a = [...String(t ?? '')]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join(''); };
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const hue = (id) => hash(id) % 360;
+// card name: drop words the floor/department sign already says ("NER 청소기 학습데이터" on the NER floor -> "청소기 학습데이터")
+const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function shortTitle(title, ...ctx) {
+  const drop = new Set(ctx.flatMap((c) => String(c || '').split(/[\s/_\-·]+/)).map(norm).filter((w) => w.length >= 2));
+  const kept = String(title || '').split(/\s+/).filter((w) => !drop.has(norm(w)));
+  return kept.length && kept.join(' ').length >= 2 ? kept.join(' ') : String(title || '');
+}
 const initial = (t) => [...String(t || '?').replace(/^[\s\[\]()/._-]+/, '')][0] || '?';
 const avatar = (it, style, cls = '') => `<span class="av${cls}" style="--h:${hue(it.id)};${style}" aria-hidden="true">${esc(initial(it.title))}<i class="sdot"></i></span>`;
 const rel = (ms) => { const s = Math.max(0, (Date.now() - ms) / 1000); return s < 60 ? '방금' : s < 3600 ? `${Math.floor(s / 60)}분 전` : s < 86400 ? `${Math.floor(s / 3600)}시간 전` : `${Math.floor(s / 86400)}일 전`; };
@@ -56,6 +63,7 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     const sel = it.id === selectedId;
     const rowH = lead ? z.leadRowh : z.rowh;
     const avS = Math.max(22, Math.min(34, Math.round(z.colw * 0.28)));
+    const nm = shortTitle(it.title, zone.title, zone.wing);
     // second line: what it is doing right now (tool + target), otherwise how long ago it last moved
     const acts = it.state === 'working' || it.state === 'approval' ? (d.full || d.tag) : `${rel(it.lastEventAt)} ${it.interrupted ? '멈춤' : it.state === 'offline' ? '퇴근' : '끝남'}`;
     const label = `${it.title}, ${it.modelLabel}, ${zone.title}, ${d.full}, ${d.verb}, ${it.sourceText}`;
@@ -65,8 +73,8 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     return `<div class="cell${sel ? ' sel' : ''}${lead ? ' lead' : ''}" data-state="${esc(it.state)}" style="left:${c.x}px;top:${c.y}px;width:${z.colw}px;height:${c.h}px">
       <button type="button" class="emp" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-bk="${esc(d.kind)}" data-pose="${esc(it.pose)}" aria-pressed="${sel}" aria-label="${esc(label)}" style="height:${rowH}px">
         <span class="seat" data-k="${esc(d.kind)}" style="height:${rowH - 4}px">
-          <span class="hd">${avatar(it, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.48)}px`)}<span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}">${esc(z.colw - avS < 110 ? d.short : d.tag)}</span></span>
-          <span class="nm">${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}${esc(it.title)}</span>
+          <span class="hd">${avatar({ ...it, title: nm }, `width:${avS}px;height:${avS}px;font-size:${Math.round(avS * 0.48)}px`)}<span class="otag k-${d.kind}${d.kind === 'done' && Date.now() - it.lastEventAt < 10000 ? ' fresh' : ''}" title="${esc(d.tip)}">${esc(z.colw - avS < 110 ? d.short : d.tag)}</span></span>
+          <span class="nm" title="${esc(it.title)}">${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}${esc(nm)}</span>
           <span class="ac" data-k="${esc(d.kind)}">${esc(acts)}</span>
           ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
         </span>
@@ -138,6 +146,7 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     let h = edgesSvg(L);
     for (const b of L.wings) h += `<div class="band" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"><b>${esc(b.name)}</b><span title="${esc(b.path)}">${esc(b.path)}</span></div>`;
     for (const d of L.dividers) h += `<div class="divider" style="left:${d.x}px;top:${d.y}px;height:${d.h}px" aria-hidden="true"></div>`;
+    for (const w of L.wings) for (const zn of w.zones) zn.wing = w.name;
     for (const zn of L.zones) h += zoneHtml(zn, z);
     h += loungeHtml(L) + `<div class="echips">${chipsHtml(L)}</div>`;
     if (!m.items.length) h += '<p class="nobody">지금 보이는 직원이 없어요. 필터나 검색을 확인해 보세요.</p>';
