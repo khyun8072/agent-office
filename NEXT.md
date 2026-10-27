@@ -26,6 +26,7 @@
 - 앱 데이터(git 제외): `data/` — `sent.log`(본문 없음), `shells.json`, `uploads/`(7일 뒤 삭제), `reports-seen.json`, `projects.json`, `departments.json`
 
 ## 다음 (사용자가 요청하면)
+- UI 새 판: `ui-floorplan` 브랜치(작업 폴더 `~/agent-office-ui`)의 `NEXT.md` 「다음」 첫 항목에 계획이 있음(2026-10-27 합의, 아직 시작 안 함).
 - desktop-training 부서 정리: 사용자가 지우기로 했지만, 커밋 안 된 `06_학습-모델비교/deploy/DELIVERY.md`와 원격에 없는 브랜치 `model_training`이 있어 앱에서 경고만 확인하고 지우지 않음. 사용자가 직접 「부서 지우기…」로 지우기로 함.
 - 확인 못 한 것: 새 메시지가 도착하는 순간 대화창이 위로 튀지 않는지(b46d8a7). 결재 상자는 Edit(diff)·Fetch·MCP 창 실물로는 아직 안 봄 — 종류 이름이 표에 없으면 영어 제목 그대로 나옴.
 
