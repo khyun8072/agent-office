@@ -1,4 +1,4 @@
-# 인계 (2026-10-26 · 마지막 커밋 b46d8a7)
+# 인계 (2026-10-27 · 마지막 커밋 277e753)
 
 새 세션은 이 파일 → `CONTRACT.md`(규칙·데이터 출처·API) → `README.md`(사용법) 순서로 읽고 시작한다.
 
@@ -16,6 +16,8 @@
 - Esc 중단(2026-10-26): 대화 기록의 `[Request interrupted by user` / Codex `turn_aborted` 시각이 마지막 Start 이후면 서버가 idle + 「중단됨」으로 바꿈(앱 밖 Superset에서 눌러도). 다음 지시의 Start 가 오면 다시 작업 중.
 - 설정 창(2026-10-26): `/usage`·`/status`·`/config` 의 전체 화면 설정 창(탭 줄 `Settings Status Config Usage`)을 「설정 창」 상자로 보여 줌(←→ 탭, ↑↓, Esc 닫기). 상세가 열려 있으면 화면을 ~2.8초마다 읽어 Superset 에서 연 메뉴도 뜸.
 - 선택지·결재·설정 창 상자는 상세 패널의 입력창 바로 위(2026-10-26). `/`로 시작하는 명령을 보내면 「작업 중..」을 기다리지 않음(Start/Stop 이 안 오는 명령이 있어서).
+- 「분리됨」 세션(2026-10-26): Superset이 살아 있는 세션을 `end_reason='detached'`로 끝냄 처리하는 경우가 있음(그 세션이 터미널에서 `codex`를 실행한 직후 관찰). 터미널이 열려 있으면 대화 파일 끝의 마지막 시각 기록으로 상태를 정함 — 턴 종료 기록(turn_duration·stop_hook_summary·away_summary)이면 대기, 아니면 작업 중, 하루 넘으면 뺌(`observer.js` detachedState). 파일 수정 시각만 보면 안 됨: Claude가 턴이 끝난 뒤에도 파일 끝에 메타 정보를 덧붙임.
+- 대화창에서 `<task-notification>`(백그라운드 작업 완료 알림) 숨김(`transcript.js`).
 - 사이드바: 사용 한도(Claude 5시간·주간·오늘 +%p, Codex), 부서·층 탭, 열린 터미널.
 
 ## 자산
@@ -24,6 +26,7 @@
 - 앱 데이터(git 제외): `data/` — `sent.log`(본문 없음), `shells.json`, `uploads/`(7일 뒤 삭제), `reports-seen.json`, `projects.json`, `departments.json`
 
 ## 다음 (사용자가 요청하면)
+- 다른 세션이 보낸 메시지(회색 「↘ 이름 세션이 보낸 메시지」)를 기본은 접어서 보낸 세션 이름만 보이고, 누르면 본문이 펼쳐지게 바꾸기 — 사용자 요청(2026-10-27), 아직 안 함.
 - desktop-training 부서 정리: 사용자가 지우기로 했지만, 커밋 안 된 `06_학습-모델비교/deploy/DELIVERY.md`와 원격에 없는 브랜치 `model_training`이 있어 앱에서 경고만 확인하고 지우지 않음. 사용자가 직접 「부서 지우기…」로 지우기로 함.
 - 확인 못 한 것: 새 메시지가 도착하는 순간 대화창이 위로 튀지 않는지(b46d8a7). 결재 상자는 Edit(diff)·Fetch·MCP 창 실물로는 아직 안 봄 — 종류 이름이 표에 없으면 영어 제목 그대로 나옴.
 
