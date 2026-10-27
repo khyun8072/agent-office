@@ -26,6 +26,10 @@
 - 앱 데이터(git 제외): `data/` — `sent.log`(본문 없음), `shells.json`, `uploads/`(7일 뒤 삭제), `reports-seen.json`, `projects.json`, `departments.json`
 
 ## 다음 (사용자가 요청하면)
+- **UI 새 판 (`ui-floorplan` 브랜치, 사용자 합의 2026-10-27, 아직 시작 안 함)**: 픽셀 사무실이 「너무 스타듀밸리 같다」는 의견 → 그림체만 평면도 스타일로 바꾼 판. 시안 = `art/floorplan-mockup.html`(시안 2: 사람마다 이름 색 아바타 + 상태 점·라벨·왼쪽 색 막대, 휴게실은 이름·쉰 시간 카드).
+  - 규칙: 기능·배치는 그대로, 바꾸는 건 `public/`(그림·CSS)뿐. 지금처럼 **한 화면에 모든 세션**이 들어와야 함(시안 카드보다 작고 촘촘하게). 휴게실도 이름이 보이게.
+  - `main`(4777, 노트북 자동 업데이트)은 그대로 둠. 서버·`lib/` 수정은 `main`에서 하고 이 브랜치로 `git merge main`.
+  - 작업 폴더 `~/agent-office-ui`(git worktree). 띄우기: `PORT=4778 node server.js`. `data/`는 폴더마다 따로라 부서·읽음 기록이 비어 있음 — 필요하면 `~/agent-office/data/departments.json` 복사.
 - desktop-training 부서 정리: 사용자가 지우기로 했지만, 커밋 안 된 `06_학습-모델비교/deploy/DELIVERY.md`와 원격에 없는 브랜치 `model_training`이 있어 앱에서 경고만 확인하고 지우지 않음. 사용자가 직접 「부서 지우기…」로 지우기로 함.
 - 확인 못 한 것: 새 메시지가 도착하는 순간 대화창이 위로 튀지 않는지(b46d8a7). 결재 상자는 Edit(diff)·Fetch·MCP 창 실물로는 아직 안 봄 — 종류 이름이 표에 없으면 영어 제목 그대로 나옴.
 

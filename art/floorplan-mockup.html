@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>사무실 시안 2</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#10151f;--panel:#171e2c;--floor:#1a2232;--card:#222c40;--card2:#2a3550;--line:#2c3852;--ink:#f1f4fa;--mut:#a3adc4;
+--work:#34d399;--appr:#fbbf24;--rep:#60a5fa;--idle:#94a3b8;--stop:#cbd5e1;--lead:#fde047}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Noto Sans KR",system-ui,sans-serif}
+.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:18px 14px}
+.brand{font-weight:700;font-size:17px}.brand small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+.nav{margin-top:20px;display:grid;gap:4px}.nav a{color:var(--mut);padding:9px 10px;border-radius:8px}.nav a.on{background:var(--card);color:var(--ink)}
+main{padding:18px 22px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.top h1{font-size:19px;margin:0 auto 0 0}
+.stat{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--mut)}
+.stat b{font:500 17px "JetBrains Mono",monospace;color:var(--ink)}.stat::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
+.btn{background:#3b82f6;color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:500}
+.plan{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.15fr);gap:14px;position:relative}
+.col{display:grid;gap:14px;align-content:start}
+.floor{background:var(--floor);border:1px solid var(--line);border-radius:14px;padding:12px 12px 14px}
+.floor>h2{margin:2px 4px 10px;font-size:14px;display:flex;gap:8px;align-items:center}
+.floor>h2 em{font-style:normal;color:var(--mut);font-weight:400;font-size:12px}
+.depts{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.dept{background:var(--panel);border-radius:12px;padding:10px;border-top:3px solid var(--dc)}
+.dept h3{margin:0 2px 8px;font-size:13px;display:flex;justify-content:space-between;color:var(--ink)}
+.dept h3 span{color:var(--mut);font-weight:400}
+.desk{display:flex;gap:11px;align-items:center;padding:9px 10px;border-radius:10px;background:var(--card);border-left:4px solid var(--s);margin-top:7px;position:relative}
+.desk.sel{outline:2px solid #3b82f6}
+.av{position:relative;width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;font-weight:700;font-size:16px;color:#111827;background:var(--h)}
+.av .dot{position:absolute;right:-4px;bottom:-4px;width:14px;height:14px;border-radius:50%;background:var(--s);border:3px solid var(--card)}
+.av .star{position:absolute;left:-7px;top:-8px;font-size:15px;color:var(--lead);text-shadow:0 1px 2px #000}
+.av .ai{position:absolute;right:-6px;top:-6px;font:700 9px/1 "JetBrains Mono";padding:2px 3px;border-radius:4px;background:#0b0f17;color:var(--ac)}
+.working .dot{animation:blink 1.2s ease-in-out infinite}.approval .dot{animation:blink .6s ease-in-out infinite}
+@keyframes blink{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--s) 35%,transparent)}}
+.dt{min-width:0;flex:1}.dt b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dt small{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.pill{flex:none;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:999px;color:#0b0f17;background:var(--s)}
+.dt small code{font-family:"JetBrains Mono",monospace;font-size:12px;color:#d6dcea;overflow:hidden;text-overflow:ellipsis}
+.empty{color:var(--mut);font-size:13px;padding:14px 4px;opacity:.7}
+.lounge .list{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.lounge .desk{margin:0;padding:6px 8px;border-left-color:transparent;background:#1f283b}
+.lounge .av{width:30px;height:30px;font-size:13px;border-radius:9px;filter:saturate(.6)}
+.lounge .dt b{font-size:13.5px;color:#dfe5f1}.lounge .dt small{font-size:12px}
+.legend{display:flex;gap:16px;margin-top:14px;color:var(--mut);font-size:12.5px;flex-wrap:wrap}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c);vertical-align:-1px}
+svg.links{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:visible}
+.note{margin-top:14px;color:var(--mut);font-size:12.5px}
+@media (max-width:1000px){.app{grid-template-columns:1fr}aside{display:none}.plan{grid-template-columns:1fr}main{padding:16px}}
+</style></head><body>
+<div class="app">
+<aside><div class="brand">야근없는회사<small>AI 세션 현황</small></div>
+<nav class="nav"><a class="on">오피스</a><a>부서 · 층</a><a>완료 보고 <b style="float:right;color:var(--rep)">200</b></a></nav></aside>
+<main>
+<div class="top"><h1>전체 오피스</h1>
+<span class="stat" style="--c:var(--work)">작업 중 <b>4</b></span><span class="stat" style="--c:var(--appr)">결재 대기 <b>1</b></span><span class="stat" style="--c:var(--rep)">안 본 완료 <b>17</b></span>
+<button class="btn">+ 새 일 시키기</button></div>
+<div class="plan" id="plan"><svg class="links" id="links"></svg>
+<div class="col" id="left"></div><div class="col" id="right"></div></div>
+<div class="legend"><span style="--c:var(--work)">작업 중</span><span style="--c:var(--appr)">결재 대기</span><span style="--c:var(--rep)">완료 보고</span><span style="--c:var(--idle)">대기</span><span style="--c:var(--stop)">중단됨</span><span style="--c:var(--lead)">★ 팀장</span></div>
+<p class="note">시안 2 — 모양을 보여 주기 위한 예시입니다. 점선은 지시 관계(팀장 → 팀원)입니다.</p>
+</main></div>
+<script>
+const ST={working:['var(--work)','작업 중'],approval:['var(--appr)','결재 대기'],report:['var(--rep)','완료 보고'],idle:['var(--idle)','대기'],stop:['var(--stop)','중단됨']};
+const hue=(s)=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h};
+function desk(p){const[c,label]=ST[p.st];const h=hue(p.t);
+const act=p.st==='working'?`<code>${p.a}</code>`:p.a?`<span>${p.a}</span>`:'';
+return `<div class="desk ${p.st}${p.sel?' sel':''}" ${p.id?`id="${p.id}"`:''} style="--s:${c}"><div class="av" style="--h:hsl(${h} 70% 72%)">${p.t[0]}${p.lead?'<span class="star">★</span>':''}${p.cx?'<span class="ai" style="--ac:#93c5fd">CX</span>':''}<span class="dot"></span></div>
+<div class="dt"><b>${p.t}</b><small><span class="pill">${label}</span>${act}</small></div></div>`}
+const floors=[
+ {col:'left',name:'NER',n:'35명',depts:[
+  {name:'local',dc:'#60a5fa',p:[{id:'hub',t:'NER 보고 허브 세션',st:'report',a:'2분 전',lead:1},{t:'업무보고 ClickUp 시간기록',st:'idle',a:'1시간 전'},{t:'NER 작업 흐름도',st:'idle',a:'20분 전'}]},
+  {name:'open_extract',dc:'#a78bfa',p:[{id:'sup',t:'NER-supervise',st:'working',a:'Bash · watch_sessions.sh',lead:1},{t:'NER-night',st:'idle',a:'15분 전',lead:1},{t:'skill-sujeong',st:'idle',a:'3시간 전'}]},
+  {name:'NER-카테고리',dc:'#f472b6',p:[{id:'c1',t:'냉장고 NER v29 학습데이터',st:'approval',a:'명령 실행',sel:1},{id:'c2',t:'휴대폰 v6 평가 애매 칸',st:'working',a:'Edit · ground_pred.py'},{t:'그래픽카드 NER v11 보정',st:'working',a:'Read · 평가_v11.md'},{t:'커피_차 coreset v15c2',st:'stop',a:'Esc'},{t:'SSD NER 질문지 답',st:'report',a:'안 봄'}]},
+  {name:'desktop-training',dc:'#64748b',p:[]}]},
+ {col:'left',name:'개인 작업',n:'7명',depts:[
+  {name:'/doctor',dc:'#34d399',p:[{t:'야근없는회사 agent-office',st:'working',a:'Write · office-floorplan.html'},{t:'Capafy AI 유아용 영상 수익화',st:'idle',a:'5분 전'}]},
+  {name:'codex',dc:'#93c5fd',p:[{t:'논문 읽기 시작',st:'idle',a:'2시간 전',cx:1},{t:'자소서·CV 기록 확인',st:'idle',a:'1일 전',cx:1}]}]},
+];
+const lounge=['NER 디지털카메라 라벨러 답','HDD 질문지','NER 냉장고 v28','태블릿 v2','NER 청소기 v10','렌즈 v23 브랜드 라벨','복합기_프린터 라벨러','세탁기 NER 어댑터','JEV 관련 논문','전기밥솥 NER 질문지','가습기_공기청정기 c13','토너 NER','에어컨 NER','침실가구 NER 답','제습기 NER','키보드 NER','확인하고 계약 서류','NER 2차 질문지','check_question_filter','SSD NER v3','HANDOFF 실전 50만 원'];
+const mins=[35,42,48,55,61,70,78,90,95,110,120,140,150,180,200,240,300,360,420,600,900];
+for(const f of floors){document.getElementById(f.col).insertAdjacentHTML('beforeend',`<section class="floor"><h2>${f.name} <em>${f.n}</em></h2><div class="depts">${f.depts.map(d=>`<div class="dept" style="--dc:${d.dc}"><h3>${d.name}<span>${d.p.length}명</span></h3>${d.p.map(desk).join('')||'<div class="empty">출근자 없음</div>'}</div>`).join('')}</div></section>`)}
+const ago=(m)=>m<60?`${m}분째 쉼`:`${Math.floor(m/60)}시간째 쉼`;
+document.getElementById('right').innerHTML=`<section class="floor lounge"><h2>휴게실 <em>30분 넘게 쉬는 ${lounge.length}명 · 오래 쉰 순</em></h2><div class="list">${lounge.map((t,i)=>`<div class="desk" style="--s:var(--idle)"><div class="av" style="--h:hsl(${hue(t)} 60% 70%)">${t[0]}</div><div class="dt"><b>${t}</b><small>${ago(mins[i])}</small></div></div>`).join('')}</div></section>`;
+function draw(){const plan=document.getElementById('plan'),svg=document.getElementById('links'),r=plan.getBoundingClientRect();
+const pt=(id)=>{const b=document.querySelector('#'+id+' .av').getBoundingClientRect();return[b.left+b.width/2-r.left,b.top+b.height/2-r.top]};
+svg.innerHTML=[['sup','c1'],['sup','c2'],['hub','sup']].map(([a,b])=>{const[x1,y1]=pt(a),[x2,y2]=pt(b),mx=(x1+x2)/2;
+return `<path d="M${x1} ${y1} C${mx} ${y1-34},${mx} ${y2-34},${x2} ${y2}" fill="none" stroke="#93c5fd" stroke-opacity=".7" stroke-width="1.6" stroke-dasharray="5 5"/>`}).join('')}
+addEventListener('load',draw);addEventListener('resize',draw);
+</script>
+</body></html>
