@@ -13,9 +13,8 @@ export function sizes(u, sl = 1) {
   const statTop = deskTop + deskH + 2, leadStat = leadTop + leadH + 2;
   const iw = Math.round(16 * u);
   return {
-    // card geometry (flat look): avatar row + `sl` name lines + one activity line; a bit wider than tall
-    u, sl, statH, colw: Math.round(48 * u), deskW, deskH, deskTop, leadTop, leadH, leadW, statTop, leadStat,
-    rowh: Math.round(14 * u) + 16 * sl + 44, leadRowh: Math.round(14 * u) + 16 * sl + 44, sprW: Math.round(24 * u), sprH: Math.round(26 * u), sprTop: Math.round(12 * Math.min(1, u / 2)),
+    u, sl, statH, colw: Math.round(deskW + 20 * u / 3), deskW, deskH, deskTop, leadTop, leadH, leadW, statTop, leadStat,
+    rowh: statTop + statH + 3, leadRowh: leadStat + statH + 3, sprW: Math.round(24 * u), sprH: Math.round(26 * u), sprTop: Math.round(12 * Math.min(1, u / 2)),
     sprDx: Math.round(8 * u / 3), leadSprDx: Math.round(32 * u / 3), iw, ih: Math.round(iw * 208 / 192), irow: Math.round(iw * 208 / 192) + 6,
     padX: Math.max(6, Math.round(10 * u / 3)), zmin: Math.round(34 * u) + 40, zempty: 136, compact: u < 1.8,
   };
@@ -48,7 +47,7 @@ function loungeBox(items, z, roomH, maxW) {
   const top = SIGN_H + 12 + Math.round(70 * f); // sign + sofa strip
   let sw = z.sprW, sh, cellW, cellH, rows, cols;
   for (;;) {
-    sh = Math.round(sw * 26 / 24); cellW = Math.max(sw + 18, 120); cellH = 46; // one row: small avatar + name + rest time
+    sh = Math.round(sw * 26 / 24); cellW = Math.max(sw + 18, 78); cellH = sh + 22;
     rows = Math.max(1, Math.floor((roomH - top - 16 - Math.round(76 * f)) / cellH)); cols = Math.max(1, Math.ceil(items.length / rows)); // keep the plant/aquarium row free
     if (cols * cellW + 24 <= maxW || sw <= 26) break;
     sw -= 2;
@@ -138,7 +137,7 @@ function nameScore(model, z) {
 // costs < 15% of the scale). The winner is laid out again with the leftover width/height spread over the zones.
 function search(model, W, H, sl) {
   let best = null;
-  for (let u = 3.6; u >= 2.1; u -= 0.05) { // cards need ~100px for a readable name; below that the whole floor is scaled instead
+  for (let u = 3.6; u >= 0.8; u -= 0.05) {
     for (let R = 1; R <= 10; R++) {
       const L = computeLayout(model, u, R, W, { sl });
       if (L.W <= W && L.height <= H) return { fit: true, u, R, sl, L, score: u * Math.min(1, nameScore(model, L.cfg) / 8) };
@@ -149,7 +148,7 @@ function search(model, W, H, sl) {
   return best;
 }
 export function fitLayout(model, W, H) {
-  const cands = [2, 3].map((sl) => search(model, W, H, sl)); // cards always get 2+ name lines
+  const cands = [1, 2, 3].map((sl) => search(model, W, H, sl));
   const fits = cands.filter((c) => c.fit);
   const pick = fits.length ? fits.reduce((a, b) => (b.score > a.score ? b : a)) : cands.reduce((a, b) => (b.eff > a.eff ? b : a));
   if (!pick.fit) return pick.L;
