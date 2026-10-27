@@ -683,10 +683,11 @@ html,body{overscroll-behavior:none}
 .emp{--sc:var(--s-idle)}
 .emp[data-bk=work]{--sc:var(--s-work)}.emp[data-bk=alert]{--sc:var(--s-alert)}.emp[data-bk=done],.emp[data-bk=report]{--sc:var(--s-done)}
 .emp[data-bk=stopped]{--sc:var(--s-stop)}.emp[data-bk=unknown],.emp[data-bk=stale]{--sc:var(--s-unknown)}.emp[data-bk=off]{--sc:#5b6478}
-.av{position:absolute;z-index:2;display:grid;place-items:center;border-radius:28%;font-weight:700;line-height:1;color:#111827;background:hsl(var(--h) 68% 72%);box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.av{position:absolute;z-index:2;display:grid;place-items:center;border-radius:28%;font-weight:700;line-height:1;color:#111827;background:var(--claude);box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .av .sdot{position:absolute;right:-4px;bottom:-4px;width:30%;height:30%;min-width:10px;min-height:10px;max-width:16px;max-height:16px;border-radius:50%;background:var(--sc);border:3px solid #212b42}
 .emp[data-bk=work] .sdot{animation:sdot 1.2s ease-in-out infinite}.emp[data-bk=alert] .sdot{animation:sdot .6s ease-in-out infinite}
 @keyframes sdot{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--sc) 35%,transparent)}}
+.emp[data-model=codex] .av{background:var(--codex);border-radius:50%}
 .emp[data-state=idle] .av{filter:saturate(.55);opacity:.85}
 .emp[data-state=approval] .glow{display:none}
 .emp[data-state=approval] .seat{background:#3a2f14;border-color:var(--s-alert)}

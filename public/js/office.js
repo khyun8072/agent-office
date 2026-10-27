@@ -6,8 +6,6 @@ import { fitLayout, SIGN_H, ZPADT } from './layout.js';
 
 // sprite sheet contract: pose -> [row, frames]
 const trunc = (t, n) => { const a = [...String(t ?? '')]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join(''); };
-const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
-const hue = (id) => hash(id) % 360;
 // card name: drop words the floor/department sign already says ("NER 청소기 학습데이터" on the NER floor -> "청소기 학습데이터")
 const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function shortTitle(title, ...ctx) {
@@ -16,7 +14,7 @@ function shortTitle(title, ...ctx) {
   return kept.length && kept.join(' ').length >= 2 ? kept.join(' ') : String(title || '');
 }
 const initial = (t) => [...String(t || '?').replace(/^[\s\[\]()/._-]+/, '')][0] || '?';
-const avatar = (it, style, cls = '') => `<span class="av${cls}" style="--h:${hue(it.id)};${style}" aria-hidden="true">${esc(initial(it.title))}<i class="sdot"></i></span>`;
+const avatar = (it, style, cls = '') => `<span class="av${cls}" style="${style}" aria-hidden="true">${esc(initial(it.title))}<i class="sdot"></i></span>`;
 const rel = (ms) => { const s = Math.max(0, (Date.now() - ms) / 1000); return s < 60 ? '방금' : s < 3600 ? `${Math.floor(s / 60)}분 전` : s < 86400 ? `${Math.floor(s / 3600)}시간 전` : `${Math.floor(s / 86400)}일 전`; };
 
 // what the tag above a desk says, and the verb on the status line
