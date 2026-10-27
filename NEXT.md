@@ -6,7 +6,7 @@
 - 저장소: GitHub 비공개 `khyun8072/agent-office`, `main`, 원격과 같음. 서버는 이 Mac의 launchd `com.kyeonghyun.agent-office`(포트 4777). 정적 파일은 매번 다시 읽어서 프런트 수정은 새로고침만 하면 되고, 서버 코드(`server.js`, `lib/`)를 고치면 `launchctl kickstart -k gui/$(id -u)/com.kyeonghyun.agent-office`.
 - 다른 컴퓨터: `./install.sh [--with-statusline] [--auto-update]`. 자동 업데이트는 15분마다 ff-only pull 후 서버를 다시 켜고, 열린 화면은 버전이 바뀌면 스스로 새로고침함(`tools/update.sh`, `data/update.log`). 노트북 설치는 사용자가 확인함(2026-10-26).
 - 빨라진 경로: 화면 읽기는 host-service `terminal.snapshot`(~2ms), 글 보내기는 `terminal.send`, 키는 `terminal.writeInput`. 실패하면 `superset` CLI로 돌아감. 모두 Superset 비공식 경로.
-- 대화창: 다른 세션이 보낸 메시지는 회색 「↘ 이름 세션이 보낸 메시지」, `<pasted_content>`·`[Image #N]` 정리, 「전송됨」은 순서로 짝지음, 읽던 메시지 위치 고정.
+- 대화창: 다른 세션이 보낸 메시지는 기본으로 접혀 「▸ ↘ 이름 세션이 보낸 메시지 · 펼치기」 한 줄만 보이고 누르면 본문이 펼쳐짐(2026-10-27, `.peerhd`), `<pasted_content>`·`[Image #N]` 정리, 「전송됨」은 순서로 짝지음, 읽던 메시지 위치 고정.
 - 결재 상자(2026-10-26): Claude 권한 창을 풀어서 보여 줌 — 종류(명령 실행·새 파일 만들기·파일 고치기…)·파일 경로·Claude 설명·명령/내용·질문 번역, 버튼마다 한국어 뜻 + 작은 영어 원문. 터미널 원문은 맨 아래 접힘. `parseDialog`/`optionKo`(main.js). 실제 Bash·Write 창으로 확인, 결재 대기 목록에서 「4. 거절」 한 번 클릭으로 바로 거절됨.
 - 선택지 상자: 번호 메뉴·확인 창·`/effort` 슬라이더를 읽어 버튼으로 보여 줌. 메뉴 맨 아래 키 안내(Enter/s/←→/Space/Ctrl+?)가 버튼이 되고, 상자에 초점이 있으면 방향키가 메뉴로 감. `/config`·`/resume`은 검색어 칸이 생김. `/` 치면 명령 + 내 스킬·플러그인 스킬 추천.
 - 사무실: 30분 넘게 대기(Attached는 활동으로 안 침)인 팀원은 휴게실로 감. 휴게실은 폭의 약 30%까지만 쓰고, 넘치면 휴게실 캐릭터를 작게 그림. 팀장(★) = 24시간 안에 `superset agents create|terminals send`로 일을 시켰거나, DONE/BLOCKED 보고를 받았거나, 「[… 지시]」 메시지를 보낸 세션. 지금 팀장은 NER 보고 허브 세션(=ner-c0), NER-night, NER-supervise.
@@ -26,7 +26,6 @@
 - 앱 데이터(git 제외): `data/` — `sent.log`(본문 없음), `shells.json`, `uploads/`(7일 뒤 삭제), `reports-seen.json`, `projects.json`, `departments.json`
 
 ## 다음 (사용자가 요청하면)
-- 다른 세션이 보낸 메시지(회색 「↘ 이름 세션이 보낸 메시지」)를 기본은 접어서 보낸 세션 이름만 보이고, 누르면 본문이 펼쳐지게 바꾸기 — 사용자 요청(2026-10-27), 아직 안 함.
 - desktop-training 부서 정리: 사용자가 지우기로 했지만, 커밋 안 된 `06_학습-모델비교/deploy/DELIVERY.md`와 원격에 없는 브랜치 `model_training`이 있어 앱에서 경고만 확인하고 지우지 않음. 사용자가 직접 「부서 지우기…」로 지우기로 함.
 - 확인 못 한 것: 새 메시지가 도착하는 순간 대화창이 위로 튀지 않는지(b46d8a7). 결재 상자는 Edit(diff)·Fetch·MCP 창 실물로는 아직 안 봄 — 종류 이름이 표에 없으면 영어 제목 그대로 나옴.
 

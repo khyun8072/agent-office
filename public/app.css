@@ -571,6 +571,9 @@ body.resizing{user-select:none;cursor:col-resize}
 .sign.tiny>i:not(.mdot){display:none}.sign.tiny{padding:0 3px}
 /* message from another session (cross-session): left, muted, so it reads as neither me nor the answer */
 .msg.peer{align-self:flex-start;max-width:88%}
+.peerhd{border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:6px;font-size:.78rem;padding:3px 10px;text-align:left;cursor:pointer}
+.peerhd:hover{background:var(--card2);color:var(--ink)}
+.peerhd span{opacity:.7;margin-left:4px}
 .peer .bub{background:#2a2f45;color:#c9cde0;border:1px dashed #5a6286;border-bottom-left-radius:4px;font-size:.88rem}
 .comp.dropping{outline:2px dashed var(--amber);outline-offset:2px}
 /* plan usage cards (replace the old status counts) */

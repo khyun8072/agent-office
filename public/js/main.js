@@ -634,7 +634,10 @@ function msgHtml(P, m, i, latest, extra = '') {
   const key = `${m.role}:${m.at || i}`;
   const collapsible = !latest && lines > COLLAPSE_LINES; const open = !collapsible || P.expanded.has(key);
   const more = collapsible ? `<button type="button" class="more" data-more="${esc(key)}">${open ? '접기' : `더 보기 (${lines}줄)`}</button>` : '';
-  if (m.role === 'peer') return `<div class="msg peer" data-mk="${esc(key)}"><small>↘ ${esc(m.from || '다른 세션')} 세션이 보낸 메시지</small><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}</small></div>`;
+  if (m.role === 'peer') { // folded by default: sender only, click to read
+    const show = P.expanded.has(key);
+    return `<div class="msg peer" data-mk="${esc(key)}"><button type="button" class="peerhd" data-more="${esc(key)}" aria-expanded="${show}">${show ? '▾' : '▸'} ↘ ${esc(m.from || '다른 세션')} 세션이 보낸 메시지 <span>${show ? '접기' : `펼치기 · ${lines}줄`}</span></button>${show ? `<div class="bub">${esc(m.text).replace(/\n/g, '<br>')}</div>` : ''}<small>${fmtTime(m.at)}</small></div>`;
+  }
   if (m.role === 'user') return `<div class="msg me" data-mk="${esc(key)}"><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
   return `<article class="msg ai" data-mk="${esc(key)}"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
 }
