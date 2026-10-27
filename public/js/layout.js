@@ -47,7 +47,7 @@ function loungeBox(items, z, roomH, maxW) {
   const top = SIGN_H + 12 + Math.round(70 * f); // sign + sofa strip
   let sw = z.sprW, sh, cellW, cellH, rows, cols;
   for (;;) {
-    sh = Math.round(sw * 26 / 24); cellW = Math.max(sw + 18, 78); cellH = sh + 22;
+    sh = Math.round(sw * 26 / 24); cellW = Math.max(sw + 18, 104); cellH = sh + 26; // room for a 2-line name under the avatar
     rows = Math.max(1, Math.floor((roomH - top - 16 - Math.round(76 * f)) / cellH)); cols = Math.max(1, Math.ceil(items.length / rows)); // keep the plant/aquarium row free
     if (cols * cellW + 24 <= maxW || sw <= 26) break;
     sw -= 2;
