@@ -9,6 +9,7 @@ import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
 import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists } from './lib/observer.js';
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
 import { readReport, readRecent, readChat } from './lib/transcript.js';
+import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone } from './lib/screen.js';
 
 const PORT = Number(process.env.PORT) || 4777;
@@ -380,6 +381,7 @@ async function handleInterrupt(req, res, q) {
   if (t.emp.state !== 'working' && t.emp.state !== 'approval') return sendJson(res, 409, { ok: false, error: '지금 작업 중이 아니에요' });
   const r = await rawWrite(t.emp.workspaceId, t.emp.id, '\x1b');
   logSent(t.emp, 0, r.ok, 'interrupt');
+  if (r.ok) noteInterrupt(t.emp.id, Date.now());
   sendJson(res, 200, r);
 }
 async function handleChat(res, q) {
