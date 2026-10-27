@@ -1054,6 +1054,9 @@ function wireComposer(root, getId) {
     { const h = f('hint'); const cx = ctxOf(e); h.hidden = !(cx && cx.pct >= 80); }
     c.text.placeholder = e?.state === 'offline' ? '퇴근한 세션에는 보낼 수 없어요' : `이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시${canStop(e) ? ' · Esc 중단' : ''}`;
   };
+  // renderDetail re-mounts the panel, which ends an IME (Korean) composition mid-syllable: hold it until the syllable is done
+  c.text.addEventListener('compositionstart', () => { S.composing = true; });
+  c.text.addEventListener('compositionend', () => { S.composing = false; if (S.detailHeld) { S.detailHeld = false; setTimeout(() => renderDetail(true), 0); } });
   c.text.addEventListener('input', () => {
     const id = getId(); S.drafts.set('bar:' + id, c.text.value); c.grow(); if (!c.histSet) c.hist.idx = -1; c.slashRender();
     for (const o of Object.values(S.panel?.comps || {})) if (o !== c && o.getId() === id) { o.text.value = c.text.value; o.grow(); }
@@ -1337,6 +1340,7 @@ function renderDetail(force) {
   const box = $('#detail');
   const e = allEmployees().find((x) => x.id === S.selectedId);
   if (!e) { box.innerHTML = ''; return; }
+  if (S.composing && S.panel?.empId === e.id) { S.detailHeld = true; return; }
   const ef = effective(e);
   const key = JSON.stringify([e, ef.pose, S.demo, ctxOf(e)?.pct]);
   if (!force && !changed('detail', key)) return;
