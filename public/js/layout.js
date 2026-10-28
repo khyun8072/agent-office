@@ -41,8 +41,8 @@ function planZone(entries, z, R, extraW = 0) {
 }
 
 // the lounge: sitters in a grid filling the floor height. It may take at most maxW (~30% of the room), so when many
-// rest the sitters get smaller instead of the departments
-function loungeBox(items, z, roomH, maxW) {
+// rest the sitters get smaller instead of the departments. extraW = spare room width that widens the cells so names show
+function loungeBox(items, z, roomH, maxW, extraW = 0) {
   const f = Math.max(0.6, Math.min(1.5, z.u / 3)); // furniture scale (art is drawn at u=3)
   const top = SIGN_H + 12 + Math.round(70 * f); // sign + sofa strip
   let sw = z.sprW, sh, cellW, cellH, rows, cols;
@@ -52,6 +52,7 @@ function loungeBox(items, z, roomH, maxW) {
     if (cols * cellW + 24 <= maxW || sw <= 26) break;
     sw -= 2;
   }
+  cellW += Math.max(0, Math.min(170 - cellW, Math.floor(extraW / cols)));
   const w = Math.max(Math.round(LOUNGE_W * f), cols * cellW + 24);
   return { x: 0, y: 6, w, h: Math.max(roomH, top + Math.min(rows, items.length || 1) * cellH + 16), f, items, sw, sh, cellW, cellH, cols, rows, top };
 }
@@ -112,7 +113,8 @@ export function computeLayout(model, u, R, availW, opts = {}) {
   }
   for (let i = 0; i < L.wings.length - 1; i++) { const a = L.wings[i]; L.dividers.push({ x: a.x + a.w + WING_GAP / 2 - 5, y: zonesTop - 4, h: maxH + 8 }); }
   L.zonesEnd = x;
-  const lg = loungeBox(offline, z, Math.max(LOUNGE_H0 * 0.6, zonesTop + maxH - 6), Math.max(LOUNGE_W, availW * 0.3));
+  // the lounge may be as tall as the whole box (opts.H), so with few or empty departments the sitters stack down instead of in one long row
+  const lg = loungeBox(offline, z, Math.max(LOUNGE_H0 * 0.6, zonesTop + maxH - 6, (opts.H || 0) - 20), Math.max(LOUNGE_W, availW * 0.3), opts.lgExtraW || 0);
   lg.x = Math.max(x + WING_GAP, availW - MARGIN - lg.w);
   L.lounge = lg;
   L.W = lg.x + lg.w + MARGIN;
@@ -139,7 +141,7 @@ function search(model, W, H, sl) {
   let best = null;
   for (let u = 3.6; u >= 0.8; u -= 0.05) {
     for (let R = 1; R <= 10; R++) {
-      const L = computeLayout(model, u, R, W, { sl });
+      const L = computeLayout(model, u, R, W, { sl, H });
       if (L.W <= W && L.height <= H) return { fit: true, u, R, sl, L, score: u * Math.min(1, nameScore(model, L.cfg) / 8) };
       const eff = u * Math.min(1, W / L.W, H / L.height);
       if (!best || eff > best.eff) best = { eff, fit: false, u, R, sl, L, score: 0 };
@@ -155,5 +157,5 @@ export function fitLayout(model, W, H) {
   const nz = pick.L.zones.length || 1;
   const slack = pick.L.lounge.x - WING_GAP - pick.L.zonesEnd; // free width between the last wing and the lounge
   const extraW = Math.max(0, Math.min(46, Math.floor(slack / nz) - 2));
-  return computeLayout(model, pick.u, pick.R, W, { sl: pick.sl, extraW, fillH: H });
+  return computeLayout(model, pick.u, pick.R, W, { sl: pick.sl, extraW, fillH: H, H, lgExtraW: Math.max(0, slack - nz * (extraW + 2)) });
 }
