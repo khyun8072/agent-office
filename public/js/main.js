@@ -1077,25 +1077,7 @@ function wireComposer(root, getId) {
     c.hmenu.hidden = false; c.hmenu._l = l;
   });
   c.hmenu.addEventListener('click', (ev) => { const b = ev.target.closest('[data-h]'); if (!b) return; c.text.value = c.hmenu._l[Number(b.dataset.h)] || ''; c.hmenu.hidden = true; c.text.dispatchEvent(new Event('input', { bubbles: true })); c.text.focus(); });
-  // files: picked, dropped or pasted -> server keeps a copy (browsers hide the real path) -> its absolute path goes in at the cursor
-  const insertPath = (p) => {
-    const t = (/\s/.test(p) ? `"${p}"` : p) + ' '; const a = c.text.selectionStart, b = c.text.selectionEnd, v = c.text.value;
-    const pre = a > 0 && !/\s$/.test(v.slice(0, a)) ? ' ' : '';
-    c.text.value = v.slice(0, a) + pre + t + v.slice(b); c.text.selectionStart = c.text.selectionEnd = a + pre.length + t.length;
-    c.text.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-  const addFiles = async (files) => {
-    for (const fl of files) {
-      c.err.textContent = `「${trunc(fl.name, 30)}」 올리는 중…`;
-      try {
-        const res = await fetch(api('/api/upload?name=' + encodeURIComponent(fl.name)), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fl });
-        const b = await res.json().catch(() => ({}));
-        if (!res.ok || !b.ok) throw new Error(b.error || `HTTP ${res.status}`);
-        insertPath(b.path); c.err.textContent = '';
-      } catch (err) { c.err.textContent = `파일을 올리지 못했어요: ${err.message}`; return; }
-    }
-    c.text.focus();
-  };
+  const addFiles = (files) => uploadFiles(c.text, c.err, files);
   f('attach').addEventListener('click', () => f('file').click());
   f('file').addEventListener('change', () => { const l = [...f('file').files]; f('file').value = ''; if (l.length) addFiles(l); });
   c.text.addEventListener('paste', (ev) => { const l = [...(ev.clipboardData?.files || [])]; if (!l.length) return; ev.preventDefault(); addFiles(l); });
@@ -1108,17 +1090,40 @@ function wireComposer(root, getId) {
   c.load(); c.render();
   return c;
 }
+// files: picked, dropped or pasted -> server keeps a copy (browsers hide the real path) -> its absolute path goes in at the cursor
+function insertPath(text, p) {
+  const t = (/\s/.test(p) ? `"${p}"` : p) + ' '; const a = text.selectionStart, b = text.selectionEnd, v = text.value;
+  const pre = a > 0 && !/\s$/.test(v.slice(0, a)) ? ' ' : '';
+  text.value = v.slice(0, a) + pre + t + v.slice(b); text.selectionStart = text.selectionEnd = a + pre.length + t.length;
+  text.dispatchEvent(new Event('input', { bubbles: true }));
+}
+async function uploadFiles(text, errEl, files) {
+  for (const fl of files) {
+    errEl.textContent = `「${trunc(fl.name, 30)}」 올리는 중…`;
+    try {
+      const res = await fetch(api('/api/upload?name=' + encodeURIComponent(fl.name)), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fl });
+      const b = await res.json().catch(() => ({}));
+      if (!res.ok || !b.ok) throw new Error(b.error || `HTTP ${res.status}`);
+      insertPath(text, b.path); errEl.textContent = '';
+    } catch (err) { errEl.textContent = `파일을 올리지 못했어요: ${err.message}`; return; }
+  }
+  text.focus();
+}
 // a file dropped anywhere in the window (chat, office, ...) goes to the open session's composer; never let the browser open it
-function dropTarget() { const P = S.panel; if (!P || S.demo) return null; return P.comps.panel || null; }
+function dropTarget() {
+  if (!$('#newDlg').hidden) return { root: $('#newForm'), addFiles: (l) => uploadFiles(nd.prompt, nd.err, l) };
+  const P = S.panel; if (!P || S.demo) return null; return P.comps.panel || null;
+}
+const clearDropping = () => { document.body.classList.remove('filedrag'); $('#newForm').classList.remove('dropping'); for (const c of Object.values(S.panel?.comps || {})) c.root.classList.remove('dropping'); };
 document.addEventListener('dragover', (ev) => {
   if (![...(ev.dataTransfer?.types || [])].includes('Files')) return;
   ev.preventDefault(); const c = dropTarget(); ev.dataTransfer.dropEffect = c ? 'copy' : 'none';
   document.body.classList.toggle('filedrag', !!c); if (c) c.root.classList.add('dropping');
 });
-document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget) { document.body.classList.remove('filedrag'); for (const c of Object.values(S.panel?.comps || {})) c.root.classList.remove('dropping'); } });
+document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget) clearDropping(); });
 document.addEventListener('drop', (ev) => {
   const l = [...(ev.dataTransfer?.files || [])]; if (!l.length) return; ev.preventDefault();
-  document.body.classList.remove('filedrag'); for (const c of Object.values(S.panel?.comps || {})) c.root.classList.remove('dropping');
+  clearDropping();
   const c = dropTarget(); if (!c) { toast('먼저 직원을 눌러 대화창을 연 뒤 파일을 놓아 주세요'); return; }
   c.addFiles(l);
 });
@@ -1298,6 +1303,9 @@ function initNew() {
   $('#newDlg').addEventListener('mousedown', (e) => { if (e.target.id === 'newDlg') closeNew(); });
   $('#newForm').addEventListener('input', renderNew); $('#newForm').addEventListener('change', renderNew);
   $('#newForm').addEventListener('submit', (e) => { e.preventDefault(); submitNew(); });
+  $('#newAttach').addEventListener('click', () => $('#newFile').click());
+  $('#newFile').addEventListener('change', () => { const l = [...$('#newFile').files]; $('#newFile').value = ''; if (l.length) uploadFiles(nd.prompt, nd.err, l); });
+  nd.prompt.addEventListener('paste', (ev) => { const l = [...(ev.clipboardData?.files || [])]; if (!l.length) return; ev.preventDefault(); uploadFiles(nd.prompt, nd.err, l); });
   nd.prompt.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) || isEnterSend(ev)) { ev.preventDefault(); if (nd.prompt.value.trim()) submitNew(); } });
   $('#notifyBtn').addEventListener('click', toggleNotify);
   $('#beepToggle').addEventListener('change', (e) => { S.notify.beep = e.target.checked; saveNotifyPref(BEEP_KEY, S.notify.beep); if (S.notify.beep) beep(); });
