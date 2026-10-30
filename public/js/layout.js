@@ -57,6 +57,57 @@ function loungeBox(items, z, roomH, maxW, extraW = 0) {
   return { x: 0, y: 6, w, h: Math.max(roomH, top + Math.min(rows, items.length || 1) * cellH + 16), f, items, sw, sh, cellW, cellH, cols, rows, top };
 }
 
+// dotted instruction lines run in lanes above the zones; interval packing incl. the label width. Returns the lane count.
+function packLanes(edges) {
+  const lanes = [];
+  for (const e of edges.sort((p, q) => Math.abs(p.c.x - p.a.x) - Math.abs(q.c.x - q.a.x))) {
+    const right = e.c.x > e.a.x; // arrow from the instructing zone to the instructed one, whichever side it is on
+    const xa = right ? e.a.x + e.a.w - 16 : e.a.x + 16, xb = right ? e.c.x + 16 : e.c.x + e.c.w - 16; const mid = (xa + xb) / 2;
+    const lo = Math.min(xa, mid - 48), hi = Math.max(xb, mid + 48);
+    let k = lanes.findIndex((ls) => ls.every(([l, h]) => hi < l - 4 || lo > h + 4));
+    if (k < 0) { k = lanes.length; lanes.push([]); }
+    lanes[k].push([lo, hi]); Object.assign(e, { lane: k, xa, xb, mid });
+  }
+  return lanes.length;
+}
+// tall, narrow box (e.g. the detail panel is open): departments wrap onto several rows and the lounge becomes a strip
+// below them, so the height is used instead of shrinking one long row. A floor split over rows gets a band per row;
+// instruction lines are drawn only between departments on the same row.
+function wrapPlace(L, z, availW, offline) {
+  const rows = []; let cur = null;
+  for (const w of L.wings) {
+    let seg = null;
+    for (const zn of w.zones) {
+      const gap = seg ? GAPX : cur && cur.segs.length ? WING_GAP : 0;
+      if (!cur || (cur.segs.length && cur.x + gap + zn.w > availW - MARGIN)) { cur = { segs: [], x: MARGIN }; rows.push(cur); seg = null; }
+      if (!seg) { if (cur.segs.length) cur.x += WING_GAP; seg = { w, zones: [], x: cur.x }; cur.segs.push(seg); } else cur.x += GAPX;
+      zn.x = cur.x; cur.x += zn.w; seg.zones.push(zn);
+    }
+  }
+  const bands = []; let y = 6, right = MARGIN;
+  for (const row of rows) {
+    let lanes = 0; const edges = [];
+    for (const sg of row.segs) { const es = sg.w.edges.filter((e) => sg.zones.includes(e.a) && sg.zones.includes(e.c)); lanes = Math.max(lanes, packLanes(es)); edges.push(...es); }
+    const top = y - 6 + BANNER_H + 14 + lanes * LANE_H; let h = 0;
+    for (const sg of row.segs) {
+      const end = sg.zones.at(-1).x + sg.zones.at(-1).w;
+      bands.push({ x: sg.x, w: end - sg.x, y, h: BANNER_H, name: sg.w.name, path: sg.w.path });
+      for (const zn of sg.zones) { zn.y = top; h = Math.max(h, zn.h); L.zones.push(zn); }
+    }
+    for (const e of edges) { e.laneY = top - 8 - e.lane * LANE_H; L.edges.push(e); }
+    right = Math.max(right, row.x); y = top + h + 14;
+  }
+  L.wings = bands; L.lanes = 0;
+  const lw = Math.max(right - MARGIN, LOUNGE_W), f = Math.max(0.6, Math.min(1.5, z.u / 3));
+  const cellH = Math.round(z.sprW * 26 / 24) + 22, cols = Math.max(1, Math.floor((lw - 24) / Math.max(z.sprW + 18, 78)));
+  const roomH = SIGN_H + 12 + Math.round(70 * f) + 16 + Math.round(76 * f) + Math.max(1, Math.ceil(offline.length / cols)) * cellH;
+  const lg = loungeBox(offline, z, roomH, lw);
+  Object.assign(lg, { x: MARGIN, y, w: Math.max(lg.w, lw) });
+  L.lounge = lg; L.zonesEnd = right;
+  L.W = Math.max(right, lg.x + lg.w) + MARGIN;
+  L.height = lg.y + lg.h + 14;
+  return L;
+}
 export function computeLayout(model, u, R, availW, opts = {}) {
   const z = sizes(u, opts.sl || 1);
   const online = model.items.filter((i) => i.state !== 'offline' && !i.rest);
@@ -83,20 +134,12 @@ export function computeLayout(model, u, R, availW, opts = {}) {
     order.forEach((zn, i) => { zn.x = x; x += zn.w + (i < order.length - 1 ? GAPX : 0); });
     const wing = { x: x0, w: x - x0, name: b.f.name, path: b.f.path || '', zones: order, edges: [] };
     for (const e of edges) wing.edges.push({ a: zones.get(e.from), c: zones.get(e.to), link: e });
-    const lanes = []; // dotted lines run in lanes above the zones; interval packing incl. the label width
-    for (const e of wing.edges.sort((p, q) => Math.abs(p.c.x - p.a.x) - Math.abs(q.c.x - q.a.x))) {
-      const right = e.c.x > e.a.x; // arrow from the instructing zone to the instructed one, whichever side it is on
-      const xa = right ? e.a.x + e.a.w - 16 : e.a.x + 16, xb = right ? e.c.x + 16 : e.c.x + e.c.w - 16; const mid = (xa + xb) / 2;
-      const lo = Math.min(xa, mid - 48), hi = Math.max(xb, mid + 48);
-      let k = lanes.findIndex((ls) => ls.every(([l, h]) => hi < l - 4 || lo > h + 4));
-      if (k < 0) { k = lanes.length; lanes.push([]); }
-      lanes[k].push([lo, hi]); Object.assign(e, { lane: k, xa, xb, mid });
-    }
-    L.lanes = Math.max(L.lanes, lanes.length);
+    L.lanes = Math.max(L.lanes, packLanes(wing.edges));
     L.wings.push(wing);
     x += WING_GAP;
   }
   x = Math.max(MARGIN, x - WING_GAP);
+  if (opts.wrap) return wrapPlace(L, z, availW, offline);
   const zonesTop = BANNER_H + 14 + L.lanes * LANE_H;
   let maxH = 0;
   const fillZ = opts.fillH ? opts.fillH - zonesTop - 14 : 0; // zones grow to the floor height; desk rows spread (capped) over the extra
@@ -141,10 +184,13 @@ function search(model, W, H, sl) {
   let best = null;
   for (let u = 3.6; u >= 0.8; u -= 0.05) {
     for (let R = 1; R <= 10; R++) {
-      const L = computeLayout(model, u, R, W, { sl, H });
-      if (L.W <= W && L.height <= H) return { fit: true, u, R, sl, L, score: u * Math.min(1, nameScore(model, L.cfg) / 8) };
-      const eff = u * Math.min(1, W / L.W, H / L.height);
-      if (!best || eff > best.eff) best = { eff, fit: false, u, R, sl, L, score: 0 };
+      // wrapped rows may also be laid out wider than the box and scaled down as a whole (that shrinks the fixed-size signs too)
+      for (const [wrap, k] of H > W * 0.9 ? [[false, 1], [true, 1], [true, 1.5], [true, 2], [true, 3]] : [[false, 1]]) {
+        const L = computeLayout(model, u, R, W * k, { sl, H: H * k, wrap });
+        if (L.W <= W && L.height <= H) return { fit: true, u, R, sl, L, wrap, score: u * Math.min(1, nameScore(model, L.cfg) / 8) };
+        const eff = u * Math.min(1, W / L.W, H / L.height);
+        if (!best || eff > best.eff) best = { eff, fit: false, u, R, sl, L, score: 0 };
+      }
     }
   }
   return best;
@@ -154,6 +200,7 @@ export function fitLayout(model, W, H) {
   const fits = cands.filter((c) => c.fit);
   const pick = fits.length ? fits.reduce((a, b) => (b.score > a.score ? b : a)) : cands.reduce((a, b) => (b.eff > a.eff ? b : a));
   if (!pick.fit) return pick.L;
+  if (pick.wrap) return pick.L;
   const nz = pick.L.zones.length || 1;
   const slack = pick.L.lounge.x - WING_GAP - pick.L.zonesEnd; // free width between the last wing and the lounge
   const extraW = Math.max(0, Math.min(46, Math.floor(slack / nz) - 2));
