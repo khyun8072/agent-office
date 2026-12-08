@@ -1,5 +1,5 @@
 // lib/decisions: reading the cards file, a broken file, sent records vs the card's own update, the one-line answer, the review-file check,
-// the user's own moves on a card (보류 · 다시 꺼내기).
+// the user's own moves on a card (보류 · 다시 꺼내기 · 닫기 · 다시 열기).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -71,6 +71,28 @@ test('보류는 열린 카드만 · 다시 꺼내기는 보류 카드만 — 보
   // a card held by the tool has no record of what it was: back to 「답 필요」
   const j = rawCards(); j.items[0].status = '보류'; fs.writeFileSync(CARDS, JSON.stringify(j)); await dec.refresh(); await dec.refresh();
   assert.equal((await dec.moveCard('H1', 'unhold')).card.status, '답 필요');
+});
+
+test('닫기: 열린 · 보류 카드를 「끝」으로(「사용자가 화면에서 닫음」 한 줄), 다시 열기는 화면에서 닫은 카드만 닫기 전 상태로', async () => {
+  fs.writeFileSync(CARDS, JSON.stringify({ reply_terminal: 'term-top', items: [card('C1'), card('C2'), card('C3', { status: '끝' }), card('C4', { status: '전달됨' })] }));
+  await dec.refresh(); await dec.refresh();
+  const c = await dec.moveCard('C1', 'close', '사유는 안 씀');
+  assert.equal(c.card.status, '끝'); assert.equal(c.card.closedByUser, true); assert.equal(c.card.thread.at(-1).text, '사용자가 화면에서 닫음'); assert.equal(c.card.thread.at(-1).who, '사용자');
+  assert.equal(rawCards().items[0].closed.from, '답 필요'); assert.equal(dec.decisionsView().count, 1);
+  assert.match((await dec.moveCard('C1', 'close')).error, /「끝」 카드에는 할 수 없어요/);
+  assert.match((await dec.moveCard('C4', 'close')).error, /「전달됨」 카드에는 할 수 없어요/);
+  // a card the session ended itself was not closed here: no way back from this screen
+  assert.equal(dec.decisionsView().items.find((i) => i.id === 'C3').closedByUser, false);
+  assert.match((await dec.moveCard('C3', 'reopen')).error, /화면에서 닫은 카드만/);
+  assert.match((await dec.moveCard('C2', 'reopen')).error, /「답 필요」 카드에는 할 수 없어요/);
+  const o = await dec.moveCard('C1', 'reopen');
+  assert.equal(o.card.status, '답 필요'); assert.equal(o.card.closedByUser, false); assert.equal(rawCards().items[0].closed, undefined);
+  assert.equal(o.card.thread.at(-1).text, '다시 엶'); assert.equal(dec.decisionsView().count, 2);
+  // a held card can be closed too, and comes back held (with its reason)
+  await dec.moveCard('C2', 'hold', '다음 주'); assert.equal((await dec.moveCard('C2', 'close')).card.status, '끝');
+  assert.equal(rawCards().items[1].closed.from, '보류');
+  const h = await dec.moveCard('C2', 'reopen');
+  assert.equal(h.card.status, '보류'); assert.equal(h.card.held.reason, '다음 주'); assert.equal(dec.decisionsView().count, 1);
 });
 
 test('검수 파일 열기: 아는 폴더 안 .html/.md 만, HOME 바로 아래 폴더는 뿌리로 안 침', async () => {
