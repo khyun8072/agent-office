@@ -1,5 +1,5 @@
-import { empById, fetchScreen, layout, linkHtml, showErr, syncDisabled } from './chat.js';
-import { $, $$, S, allEmployees, api, floorName, fmtTime, pad, post, rel, toast, visibleEmployees } from './common.js';
+import { empById, fetchScreen, layout, showErr, syncDisabled } from './chat.js';
+import { S, api, pad, post, toast } from './common.js';
 import { esc } from './md.js';
 
 // ---- approval choices (parsed from the screen text)
@@ -32,7 +32,9 @@ export function parseDialog(lines) {
   const rule = L.slice(0, o1).findLastIndex((l) => /^\s*─{8,}\s*$/.test(l)); if (rule < 0 || o1 - rule > 60) return null;
   const D = L.slice(rule + 1, o1); const qi = D.findLastIndex((l) => /\?\s*$/.test(l)); if (qi < 0) return null;
   const titleI = D.findIndex((l) => l.trim()); if (titleI < 0 || titleI >= qi) return null;
-  const titleEn = D[titleI].trim(); const kind = DLG_KIND.find(([re]) => re.test(titleEn))?.[1] || '';
+  // several requests in a row put their count on the title line: "Read file          1 of 4"
+  const tm = /^(.*?)\s{2,}(\d+) of (\d+)$/.exec(D[titleI].trim()); const titleEn = tm ? tm[1] : D[titleI].trim(); const step = tm ? `${tm[3]}개 중 ${tm[2]}번째` : '';
+  const kind = DLG_KIND.find(([re]) => re.test(titleEn))?.[1] || '';
   const dash = (l) => /^\s*╌{8,}\s*$/.test(l); const d1 = D.findIndex(dash); const d2 = D.findLastIndex(dash);
   const note = (a, b) => D.slice(a, b).map((l) => l.trim()).filter((l) => l && !/^Tip:/i.test(l));
   const body = d1 >= 0 && d2 > d1 ? D.slice(d1 + 1, d2).map((l) => l.replace(/^ (│ ?)?/, '')).join('\n').replace(/^\n+|\s+$/g, '') : '';
@@ -44,14 +46,17 @@ export function parseDialog(lines) {
   const isPath = (l, i) => /^[~.\w-]*\/\S*$/.test(l) || (fileDlg && i === 0 && /^[^\s/]+\.\w{1,8}$/.test(l));
   const files = desc.filter(isPath); const rest = desc.filter((l, i) => !isPath(l, i));
   // 「무엇을 하려는지」 in one line: the file, else the command's first line, else Claude's first line
-  const target = files[0] || (/^bash/i.test(titleEn) && body ? body.split('\n').find((l) => l.trim())?.trim() || '' : '') || rest[0] || '';
-  return { kind, titleEn, files, desc: rest, body, target, question: q, questionKo: qKo };
+  // (a tool call shown as the body, "Read(/path/a.png)", stands for its argument)
+  const call = /^[A-Z]\w*\((.+)\)$/.exec(body.trim());
+  const target = files[0] || (/^bash/i.test(titleEn) && body ? body.split('\n').find((l) => l.trim())?.trim() || '' : '') || (call ? call[1] : '') || rest[0] || '';
+  return { kind, titleEn, step, files, desc: rest, body: call && !/^bash/i.test(titleEn) ? '' : body, target, question: q, questionKo: qKo };
 }
 // a permission option -> what pressing it means, in Korean (the English original stays under it)
 export function optionKo(label) {
   const t = label.replace(/\s+/g, ' ').replace(/[‘’]/g, "'").trim(); let m; // the screen writes "don’t
   if (/^yes$/i.test(t)) return '허락 — 이번 한 번만';
   if (/^no\b/i.test(t)) return /tell claude/i.test(t) ? '거절 — Claude에게 다르게 하라고 말하기' : '거절';
+  if ((m = /^yes, allow (reading|writing|editing) (?:from|to|in) (.+?) during this session$/i.exec(t))) return `허락 + 이 세션 동안 묻지 않기: ${m[2]} ${{ reading: '읽기', writing: '쓰기', editing: '고치기' }[m[1].toLowerCase()]}`;
   if (/switch to auto mode/i.test(t)) return '허락 + 자동 모드로 바꾸기 (이후 결재는 Claude가 스스로 판단)';
   if (/accept edits/i.test(t)) return '허락 + 이 세션 동안 파일 수정은 묻지 않기';
   if ((m = /^yes, (?:and )?(?:always allow|don't ask again for):? (.+?)(?: from this project| for this session)?$/i.exec(t))) return `허락 + 앞으로 묻지 않기: ${m[1].replace(/^access to /i, '')}${/from this project/i.test(t) ? ' (이 프로젝트)' : /for this session/i.test(t) ? ' (이 세션)' : ''}`;
@@ -81,7 +86,7 @@ export function approvalHtml(id, lines, attrs) {
   return `<div class="appr${panel ? ' panel' : ''}"><b>${dlg ? '결재' : panel ? '설정 창' : '선택지'}</b> <small>— ${dlg ? '무엇을 허락할지 읽고 버튼을 누르세요.' : panel ? '← → 로 탭(Status·Config·Usage·Stats)을 바꾸고, ↑↓ 로 내려 보고, Esc 로 닫아요.' : '↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.'}</small>
     ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
     ${dlg ? '' : ch.length || sl ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
-    ${dlg ? `<div class="dlg"><p class="dlgwhat" title="${esc(dlg.titleEn)}"><b>${esc(dlg.kind || dlg.titleEn)}</b>${dlg.target ? ` <code>${esc(dlg.target.length > 160 ? dlg.target.slice(0, 160) + '…' : dlg.target)}</code>` : ' 허락 요청'}</p>
+    ${dlg ? `<div class="dlg"><p class="dlgwhat" title="${esc(dlg.titleEn)}"><b>${esc(dlg.kind || dlg.titleEn)}</b>${dlg.step ? ` <small>${esc(dlg.step)}</small>` : ''}${dlg.target ? ` <code>${esc(dlg.target.length > 160 ? dlg.target.slice(0, 160) + '…' : dlg.target)}</code>` : ' 허락 요청'}</p>
       ${dlg.files.length > 1 ? `<p class="dlgdesc"><small>파일</small> <code>${esc(dlg.files.join(' '))}</code></p>` : ''}
       ${dlg.desc.length ? `<p class="dlgdesc"><small>Claude 설명</small> ${esc(dlg.desc.join(' '))}</p>` : ''}
       ${dlg.body && dlg.body !== dlg.target ? `<pre class="dlgbody">${esc(dlg.body)}</pre>` : ''}
@@ -180,43 +185,15 @@ export async function answerKey(id, key) {
   try { await post('/api/key', { employeeId: id, key }); }
   catch (err) { if (S.panel && S.panel.empId === id) showErr(`키를 보내지 못했어요: ${err.message}`); else toast(`키를 보내지 못했어요: ${err.message}`); }
   if (P && S.panel === P) { P.busy = false; syncDisabled(); }
-  setTimeout(() => { if (S.panel?.empId === id) fetchScreen(); refreshModalScreens(); }, 80);
+  setTimeout(() => { if (S.panel?.empId === id) fetchScreen(); }, 80);
 }
-// ---- waiting modal: approval choices for each waiting item
-export async function refreshModalScreens() {
-  if (!S.modalOpen || S.demo) return;
-  const ids = (S.data?.waiting || []).filter((w) => w.kind === 'approval').map((w) => w.employeeId);
-  await Promise.all(ids.map(async (id) => {
-    try { const r = await fetch(api('/api/screen', { id })); const b = await r.json(); if (r.ok && b.ok !== false) S.screens.set(id, { lines: b.lines || [], at: Date.now() }); } catch { /* ignore */ }
+// ---- screens of approvals shown in the 「결정」 view (a card shows that session's permission dialog); one read in flight per session
+const screenBusy = new Set();
+export async function refreshApprovalScreens(ids) {
+  if (S.demo) return;
+  await Promise.all(ids.filter((id) => !screenBusy.has(id)).map(async (id) => {
+    screenBusy.add(id);
+    try { const r = await fetch(api('/api/screen', { id })); const b = await r.json(); if (r.ok && b.ok !== false) S.screens.set(id, { lines: b.lines || [], at: Date.now() }); } catch { /* keep the last screen */ }
+    finally { screenBusy.delete(id); }
   }));
-  if (S.modalOpen) renderModal();
 }
-
-// ================= waiting modal =================
-export function renderModal() {
-  const m = $('#modal'); m.hidden = !S.modalOpen;
-  if (!S.modalOpen) return;
-  const all = S.data?.waiting || [];
-  const f = S.waitFilter;
-  const cnt = { all: all.length, answer: all.filter((w) => w.kind === 'answer').length, approval: all.filter((w) => w.kind === 'approval').length };
-  $('#waitSeg').innerHTML = [['all', '전체'], ['answer', '응답'], ['approval', '결재']].map(([k, l]) => `<button type="button" aria-pressed="${f === k}" data-wf="${k}">${l} <i>${cnt[k]}</i></button>`).join('');
-  const list = all.filter((w) => f === 'all' || w.kind === f).sort((a, b) => a.since - b.since);
-  const emps = new Map(allEmployees().map((e) => [e.id, e]));
-  $('#waitList').innerHTML = list.length ? list.map((w) => {
-    const e = emps.get(w.employeeId);
-    const lk = e ? [linkHtml('원래 채팅 열기', e.links?.superset || e.links?.codex)].filter(Boolean)[0] : '';
-    const inView = visibleEmployees().some((x) => x.id === w.employeeId);
-    return `<article class="witem" data-kind="${esc(w.kind)}"><header><span class="kindchip" data-kind="${esc(w.kind)}">${w.kind === 'approval' ? '결재' : '응답'}</span><h3>${esc(w.title || e?.title || '(제목 없음)')}</h3></header>
-      <dl><dt>요청 시각</dt><dd>${fmtTime(w.since)} · ${rel(w.since)}</dd><dt>층</dt><dd>${esc(floorName(w.floorKey))}</dd></dl>
-      ${w.kind === 'approval' && !S.demo ? approvalHtml(w.employeeId, S.screens.get(w.employeeId)?.lines, `data-emp="${esc(w.employeeId)}"`) : ''}
-      <div class="links">${lk || '<span class="muted">원래 링크 정보 없음</span>'}${inView ? `<button type="button" class="btn ${w.kind === 'approval' ? '' : 'ghost'}" data-pick="${esc(w.employeeId)}">${w.kind === 'approval' ? '상세 열기' : '직원 보기'}</button>` : ''}</div></article>`;
-  }).join('') : '<p class="muted pad">대기 중인 항목이 없어요.</p>';
-  for (const pre of $$('#waitList .apprraw')) pre.scrollTop = pre.scrollHeight;
-}
-export function openModal() {
-  S.modalOpen = true; refreshModalScreens(); clearInterval(S.modalTimer);
-  S.modalTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshModalScreens(); }, 3000);
-  S.modalFrom = document.activeElement; renderModal(); $('#modalClose').focus();
-}
-
-export function closeModal() { S.modalOpen = false; clearInterval(S.modalTimer); $('#modal').hidden = true; (document.contains(S.modalFrom) ? S.modalFrom : $('#map'))?.focus?.(); }

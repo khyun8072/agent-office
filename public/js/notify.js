@@ -76,7 +76,7 @@ export function notifyDiff(prev, next) {
   for (const e of next.employees || []) {
     const o = before.get(e.id); if (!o) continue;
     const id = `${e.id}:${e.lastEventAt}`;
-    if (e.state === 'approval' && o.state !== 'approval') out.push({ id, empId: e.id, kind: 'approval', title: `결재 요청 · ${title(e)}`, body: e.workspaceName || '' });
+    if (e.state === 'approval' && o.state !== 'approval') out.push({ id, empId: e.id, kind: 'approval', title: `결재 요청 · ${title(e)}`, body: e.workspaceName || '', open: () => openDecisions({ id: 'appr:' + id }) }); // = that 결재 card
     else if (e.state === 'unknown' && o.state !== 'unknown') out.push({ id, empId: e.id, kind: 'check', title: `확인 필요 · ${title(e)}`, body: e.workspaceName || '' });
   }
   const oldReports = new Set((prev.reports || []).map((r) => r.id)); const byId = new Map((next.employees || []).map((e) => [e.id, e]));

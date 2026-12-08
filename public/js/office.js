@@ -41,7 +41,7 @@ function spriteStyle(pose, id) {
 }
 
 export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn, onCtx, onDecision }) {
-  root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기" hidden><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo q" data-bo="decision" title="결정 대기 카드 열기"><span>결정 대기</span><span class="bon"><b id="bdDec">0</b><em id="bdUrg" hidden></em></span></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
+  root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo a" data-bo="approval" title="결재 카드 열기 (결정 화면 맨 위)" hidden><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo q" data-bo="decision" title="결정 대기 카드 열기"><span>결정 대기</span><span class="bon"><b id="bdDec">0</b><em id="bdUrg" hidden></em></span></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
   const wall = root.querySelector('.wall'), world = root.querySelector('.world'), scaler = root.querySelector('.scaler'), hud = root.querySelector('.hud');
   root.style.setProperty('--plank', url(plankTile())); root.style.setProperty('--wallt', url(wallTile()));
   let model = null, selectedId = null, lastSig = '', hoverEl = null, focusEl = null, bubble = null;
