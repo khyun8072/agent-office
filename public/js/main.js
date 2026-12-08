@@ -11,7 +11,7 @@ const S = {
   data: null, conn: 'connecting', connErr: null, gen: 0,
   models: { claude: true, codex: true, agy: true, opencode: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
   selectedId: null, view: 'office',
-  waitFilter: 'all', modalOpen: false, decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decDoneOpen: false, decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false,
+  waitFilter: 'all', modalOpen: false, decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decDoneOpen: false, decMore: new Set(), decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false,
   acceptMode: 'auto', acks: {},
   seqs: new Map(), played: new Set(),
   detail: { id: null, key: '' },
@@ -1473,23 +1473,52 @@ const decUnseen = (i) => !!(i.changed && i.changed.at > (i.seenAt || 0));
 const decNewKeys = (i) => new Set((i.changed?.what || []).map((w) => /^안\s*(\S+?)\s*추가/.exec(w)?.[1]).filter(Boolean));
 // list (left): one line per card — status dot · id · the question clamped to two lines
 const decItem = (i) => `<button type="button" class="ditem" data-dsel="${esc(i.id)}" data-st="${esc(i.status)}" aria-current="${i.id === S.decSel}"><span class="ddot" title="${esc(i.status)}"></span><span class="dit"><span class="ditop"><b class="did">${esc(i.id)}</b>${i.urgent && decIsOpen(i) ? '<span class="durg">급함</span>' : ''}${decUnseen(i) ? '<span class="dchg">바뀜</span>' : ''}${decIsOpen(i) ? '' : `<span class="dstx">${esc(i.status)}</span>`}</span><span class="dask">${esc(i.ask || '(정할 것 없음)')}</span></span></button>`;
-// detail (right): meta · question · open button · names · options with the recommendation on its button · thread; the answer bar sits below the scroller
+// one option: its mark, its name and (new cards) what picking it does; the recommended one carries the tag and the reason under it
+function decOptionHtml(i, o, rec, nk) {
+  const isRec = o.key === rec.key;
+  const inner = `<b class="dk">${esc(o.key)}</b><span class="dotx"><span class="dname${o.effect ? ' big' : ''}">${esc(o.text)}</span>${o.effect ? `<span class="deff">${esc(o.effect)}</span>` : ''}</span>`
+    + `${nk.has(o.key) ? '<span class="dtag new">새 안</span>' : ''}${isRec ? '<span class="dtag">추천</span>' : ''}`;
+  const btn = `<button type="button" class="dopt" data-dopt="${esc(i.id)}" data-k="${esc(o.key)}">${inner}</button>`;
+  return `<div class="doptw${isRec ? ' rec' : ''}">${btn}${isRec && rec.why ? `<p class="dwhy">${esc(rec.why)}</p>` : ''}</div>`;
+}
+// 예시: one row per example — 「지금」 and 「맞는 값」 in different colours; the last two columns only when some row has them
+function decExamplesHtml(i) {
+  const cols = [['name', '예시'], ['now', '지금'], ['want', '맞는 값'], ['why', '왜']].filter(([k], n) => n < 2 || i.examples.some((e) => e[k]));
+  return `<section class="dsec dkey"><h4>예시</h4><table class="dex"><thead><tr>${cols.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead>`
+    + `<tbody>${i.examples.map((e) => `<tr>${cols.map(([k, l]) => `<td class="dex-${k}" data-l="${l}">${esc(e[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`;
+}
+const decThreadHtml = (t) => `<li class="${t.who === '사용자' ? 'me' : 'ai'}${t.local ? ' local' : ''}"><small>${esc(t.who || '?')}${t.at ? ' · ' + hhmm(t.at) : ''}${t.local ? ' · 전달됨 (결정목록이 아직 기록하기 전)' : ''}</small><div>${esc(t.text).replace(/\n/g, '<br>')}</div></li>`;
+// detail (right). New cards (problem · examples): meta · question · 뭐가 문제인지 · 예시 · 어떻게 할지 · review file · detail folded under 「더 보기」 · thread.
+// Older cards (neither): meta · question · detail · review file · names · options · thread, as before. The answer bar sits below the scroller.
 function decDetail(i) {
   const err = S.decErr.get(i.id); const sending = S.decSending.has(i.id); const rec = decRec(i); const lab = i.review ? decOpenLabel(i.review) : ''; const nk = decNewKeys(i);
+  const fresh = !!(i.problem || i.examples.length);
+  const meta = `${decProjects().length > 1 ? `<span>${esc(i.project)}</span>` : ''}<span>${esc(i.category)}</span><b class="did">${esc(i.id)}</b><span class="dst" data-st="${esc(i.status)}">${esc(i.status)}</span>`
+    + `${i.urgent && decIsOpen(i) ? '<span class="durg">급함</span>' : ''}${i.bet ? `<span>벌 ${esc(i.bet)}</span>` : ''}`;
+  const problem = i.problem ? `<section class="dsec dkey"><h4>뭐가 문제인지</h4><ul class="dprob">${i.problem.split('\n').filter((l) => l.trim()).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></section>` : '';
+  const review = i.review
+    ? `<p class="drev">${lab ? `<button type="button" class="btn" data-dreview="${esc(i.id)}">${lab}</button> ` : '<span class="muted">검수 파일</span> '}<code title="${esc(i.review)}">${esc(lab ? i.review.split('/').pop() : i.review)}</code></p>`
+    : '';
+  const names = i.names.length ? `<section class="dsec"><h4>상품명 원문 ${i.names.length}줄</h4><ol class="dnames">${i.names.map((n) => `<li>${esc(n)}</li>`).join('')}</ol></section>` : '';
+  const hint = ' <small>누르면 답 칸에 들어가요</small>';
+  const options = (i.options.length ? `<section class="dsec${fresh ? ' dkey' : ''}"><h4>${fresh ? '어떻게 할지' : '안'}${hint}</h4><div class="dopts">${i.options.map((o) => decOptionHtml(i, o, rec, nk)).join('')}</div></section>` : '')
+    + (!rec.key && rec.why ? `<p class="drec"><b>추천</b> ${esc(rec.why)}</p>` : '');
+  const detail = i.detail ? `<div class="ddetail md">${renderMarkdown(i.detail)}</div>` : '';
+  const more = detail ? `<details class="dmore" data-dmore="${esc(i.id)}" ${S.decMore.has(i.id) ? 'open' : ''}><summary>더 보기</summary>${detail}</details>` : '';
+  const thread = i.thread.length ? `<section class="dsec"><h4>주고받은 말</h4><ol class="dthread">${i.thread.map(decThreadHtml).join('')}</ol></section>` : '';
+  const answer = `<div class="dans">${err ? `<p class="errtxt">${esc(err)}</p>` : ''}<div class="dansrow">`
+    + `<textarea data-dans="${esc(i.id)}" rows="2" aria-label="${esc(i.id)} 답" placeholder="답 — Enter 보내기 · Shift+Enter 줄바꿈 (줄바꿈은 「 / 」로 바뀌어 한 줄로 가요)"></textarea>`
+    + `<button type="button" class="btn" data-dsend="${esc(i.id)}" ${sending ? 'disabled' : ''}>${sending ? '보내는 중…' : '보내기'}</button></div></div>`;
+  const body = fresh ? [problem, i.examples.length ? decExamplesHtml(i) : '', names, options, review, more, thread] : [detail, review, names, options, thread];
   return `<div class="ddet" data-did="${esc(i.id)}"><div class="ddscroll"><div class="ddin">
     <button type="button" class="dback" data-dback>← 목록</button>
-    <p class="dmeta">${decProjects().length > 1 ? `<span>${esc(i.project)}</span>` : ''}<span>${esc(i.category)}</span><b class="did">${esc(i.id)}</b><span class="dst" data-st="${esc(i.status)}">${esc(i.status)}</span>${i.urgent && decIsOpen(i) ? '<span class="durg">급함</span>' : ''}${i.bet ? `<span>벌 ${esc(i.bet)}</span>` : ''}</p>
+    <p class="dmeta">${meta}</p>
     ${i.badStatus ? '<p class="dwarn">상태 값 이상 — 「답 필요」로 봤어요</p>' : ''}
     ${i.changed ? `<p class="dchgline"><span class="dchg">바뀜</span> ${hhmm(i.changed.at)}${i.changed.what.length ? ' — ' + esc(i.changed.what.join(' · ')) : ''}</p>` : ''}
     <h3 class="dq" tabindex="-1">${esc(i.ask || '(정할 것 없음)')}</h3>
-    ${i.detail ? `<div class="ddetail md">${renderMarkdown(i.detail)}</div>` : ''}
-    ${i.review ? `<p class="drev">${lab ? `<button type="button" class="btn" data-dreview="${esc(i.id)}">${lab}</button> ` : '<span class="muted">검수 파일</span> '}<code title="${esc(i.review)}">${esc(lab ? i.review.split('/').pop() : i.review)}</code></p>` : ''}
-    ${i.names.length ? `<section class="dsec"><h4>상품명 원문 ${i.names.length}줄</h4><ol class="dnames">${i.names.map((n) => `<li>${esc(n)}</li>`).join('')}</ol></section>` : ''}
-    ${i.options.length ? `<section class="dsec"><h4>안 <small>누르면 답 칸에 들어가요</small></h4><div class="dopts">${i.options.map((o) => `<div class="doptw${o.key === rec.key ? ' rec' : ''}"><button type="button" class="dopt" data-dopt="${esc(i.id)}" data-k="${esc(o.key)}"><b class="dk">${esc(o.key)}</b><span>${esc(o.text)}</span>${nk.has(o.key) ? '<span class="dtag new">새 안</span>' : ''}${o.key === rec.key ? '<span class="dtag">추천</span>' : ''}</button>${o.key === rec.key && rec.why ? `<p class="dwhy">${esc(rec.why)}</p>` : ''}</div>`).join('')}</div></section>` : ''}
-    ${!rec.key && rec.why ? `<p class="drec"><b>추천</b> ${esc(rec.why)}</p>` : ''}
-    ${i.thread.length ? `<section class="dsec"><h4>주고받은 말</h4><ol class="dthread">${i.thread.map((t) => `<li class="${t.who === '사용자' ? 'me' : 'ai'}${t.local ? ' local' : ''}"><small>${esc(t.who || '?')}${t.at ? ' · ' + hhmm(t.at) : ''}${t.local ? ' · 전달됨 (결정목록이 아직 기록하기 전)' : ''}</small><div>${esc(t.text).replace(/\n/g, '<br>')}</div></li>`).join('')}</ol></section>` : ''}
+    ${body.filter(Boolean).join('\n    ')}
   </div></div>
-  <div class="dans">${err ? `<p class="errtxt">${esc(err)}</p>` : ''}<div class="dansrow"><textarea data-dans="${esc(i.id)}" rows="2" aria-label="${esc(i.id)} 답" placeholder="답 — Enter 보내기 · Shift+Enter 줄바꿈 (줄바꿈은 「 / 」로 바뀌어 한 줄로 가요)"></textarea><button type="button" class="btn" data-dsend="${esc(i.id)}" ${sending ? 'disabled' : ''}>${sending ? '보내는 중…' : '보내기'}</button></div></div></div>`;
+  ${answer}</div>`;
 }
 function renderDecisions(dec, force) {
   const box = $('#waitList');
@@ -1543,6 +1572,7 @@ function wireDecisions() {
   box.addEventListener('compositionend', () => { S.decComposing = false; if (S.decHeld) { S.decHeld = false; setTimeout(rerenderDec, 0); } });
   box.addEventListener('keydown', (e) => { const t = e.target.closest('[data-dans]'); if (t && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendDecision(t.dataset.dans); } });
   box.addEventListener('toggle', (e) => { const d = e.target.closest?.('[data-ddone]'); if (d) S.decDoneOpen = d.open; }, true);
+  box.addEventListener('toggle', (e) => { const d = e.target.closest?.('[data-dmore]'); if (d) S.decMore[d.open ? 'add' : 'delete'](d.dataset.dmore); }, true);
   box.addEventListener('click', async (e) => {
     const sl = e.target.closest('[data-dsel]'); if (sl) { S.decSel = sl.dataset.dsel; S.decPane = 'detail'; rerenderDec(); box.querySelector('.ddet .dq')?.focus?.({ preventScroll: true }); return; }
     if (e.target.closest('[data-dall]')) { S.decEmp = null; rerenderDec(); return; }

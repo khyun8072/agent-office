@@ -17,6 +17,9 @@ STATUSES = ["답 필요", "검수뷰 확인", "전달됨", "끝"]
 OPEN_STATUSES = ["답 필요", "검수뷰 확인"]
 USER = "사용자"  # 그 밖의 who 는 답을 다는 세션 이름(결정목록 · 감독-제습기 …) — 화면에서 왼쪽 말풍선
 ONE_CATEGORY = "카드 하나에는 카테고리 하나만 — 여러 카테고리면 카드를 나눈다"
+# 이보다 길면 add · edit 가 저장한 뒤 「길다」 한 줄을 찍는다(거절하지 않는다 · check 는 보지 않는다)
+LONG = {"ask": 60, "problem_lines": 2, "problem_line": 60, "examples": 3, "option": 20, "effect": 60, "recommend": 50, "detail": 300}
+EXAMPLE_COLS = ("name", "now", "want", "why")
 
 
 class Corrupt(Exception):
@@ -87,27 +90,42 @@ def validate_item(item, names):
         bad.append("ask 가 비어 있다")
     elif "\n" in ask or "\r" in ask:
         bad.append("ask 에 줄바꿈이 있다")
-    elif len(ask) > 200:
-        bad.append(f"ask 가 {len(ask)}자다(200자 이하)")
-    if item.get("status") in ("답 필요", "검수뷰 확인") and isinstance(ask, str):
-        # 열린 카드는 화면에서 사용자가 바로 읽는다 — 정할 것은 짧은 물음 하나, 상황은 detail 에
-        if len(ask) > 90:
-            bad.append(f"열린 카드의 ask 가 {len(ask)}자다(90자 이하 · 물음 하나만 — 상황과 근거는 --detail 에)")
+    opts = [o for o in item.get("options") or [] if isinstance(o, dict)]
+    if item.get("status") in OPEN_STATUSES and isinstance(ask, str):
+        # 열린 카드는 화면에서 사용자가 바로 읽는다 — 꼴만 본다(길이는 warn_long 이 알려 준다)
         if not ask.rstrip().endswith("?"):
             bad.append("열린 카드의 ask 는 물음표로 끝나는 물음이어야 한다")
         if "…" in ask or "..." in ask:
-            bad.append("ask 에 줄임표가 있다(상품명 · 내용을 줄이지 않는다 — 긴 것은 --detail 에)")
-        det = item.get("detail") or ""
-        for head in ("지금 상황", "안을 고르면"):
-            if head not in det:
-                bad.append(f"열린 카드의 detail 에 「{head}」 단락이 없다(run_rules §8 카드 글 틀)")
+            bad.append("ask 에 줄임표가 있다(상품명 · 내용을 줄이지 않는다 — 상황은 --problem 에)")
+        if not str(item.get("problem") or "").strip():
+            bad.append("열린 카드에 problem 이 없다 — 뭐가 문제인지 --problem 에 적는다")
+        if item.get("status") == "답 필요":
+            if len(opts) < 2:
+                bad.append(f"「답 필요」 카드의 안이 {len(opts)}개다(2개 이상) — 고를 안을 --option 으로 적는다")
+            for o in opts:
+                if not str(o.get("effect") or "").strip():
+                    bad.append(f"안 {o.get('key')} 에 effect 가 없다 — 고르면 생기는 일을 --effect \"{o.get('key')}=…\" 로 적는다")
+        rec = item.get("recommend") or ""
+        if rec.strip() and not any(o.get("key") and rec.strip().startswith(o["key"]) for o in opts):
+            bad.append("recommend 는 안 기호로 시작해야 한다(예: 「ⓐ — 이유」)")
+    if not isinstance(item.get("problem", ""), str):
+        bad.append("problem 이 글이 아니다")
+    exs = item.get("examples", [])
+    if not isinstance(exs, list):
+        bad.append("examples 가 목록이 아니다")
+    else:
+        for e in exs:
+            if not isinstance(e, dict) or not all(isinstance(e.get(c, ""), str) for c in EXAMPLE_COLS) or not e.get("name") or not e.get("now"):
+                bad.append(f"examples 줄은 name · now 가 있는 글 칸({' · '.join(EXAMPLE_COLS)})이어야 한다: {e}")
+            elif e["name"].rstrip().endswith(("…", "...")):
+                bad.append(f"examples 의 상품명이 잘렸다: {e['name']}")
     rv = item.get("review")
     if rv and not os.path.isabs(os.path.expanduser(rv)):
         bad.append(f"review 가 절대 경로가 아니다: {rv}")
     elif rv and not os.path.exists(os.path.expanduser(rv)):
         bad.append(f"review 경로가 없다: {rv}")
     if rv and os.path.splitext(rv)[1].lower() not in VIEWABLE:
-        bad.append(f"review 는 사람이 열어 볼 파일({' · '.join(VIEWABLE)})만 된다 — 판단할 내용은 --detail 에 적는다: {rv}")
+        bad.append(f"review 는 사람이 열어 볼 파일({' · '.join(VIEWABLE)})만 된다 — 판단할 내용은 --problem · --example 에 적는다: {rv}")
     if not isinstance(item.get("detail", ""), str):
         bad.append("detail 이 글이 아니다")
     for n in item.get("names") or []:
@@ -127,6 +145,59 @@ def validate_item(item, names):
                 and isinstance(ch.get("what"), list) and ch["what"]):
             bad.append("changed 는 at 문자열 · 비지 않은 what 리스트여야 한다")
     return bad
+
+
+def rec_reason(item):
+    """추천에서 안 기호와 구분 글자를 뗀 이유."""
+    rec = (item.get("recommend") or "").strip()
+    key = next((o["key"] for o in item.get("options") or [] if o.get("key") and rec.startswith(o["key"])), "")
+    return rec[len(key):].lstrip(" \t—–:·-")
+
+
+def warn_long(item):
+    """길어 보이는 칸마다 한 줄(저장은 이미 됐다) — 장황한 카드를 쓴 세션이 스스로 줄이게."""
+    out = []
+    hint = "결정에 필요한 것만 남길 수 있는지 본다"
+
+    def over(label, n, limit, unit="자"):
+        if n > limit:
+            out.append(f"길다: {label} {n}{unit} — {hint}")
+    over("ask", len(item.get("ask") or ""), LONG["ask"])
+    lines = [l for l in (item.get("problem") or "").splitlines() if l.strip()]
+    over("problem", len(lines), LONG["problem_lines"], "줄")
+    for n, l in enumerate(lines, 1):
+        over(f"problem {n}째 줄", len(l), LONG["problem_line"])
+    over("예시", len(item.get("examples") or []), LONG["examples"], "줄")
+    for o in item.get("options") or []:
+        over(f"안 {o.get('key')} 이름", len(o.get("text") or ""), LONG["option"])
+        over(f"안 {o.get('key')} effect", len(o.get("effect") or ""), LONG["effect"])
+    over("추천 이유", len(rec_reason(item)), LONG["recommend"])
+    over("detail", len(item.get("detail") or ""), LONG["detail"])
+    return out
+
+
+def parse_example(raw):
+    """「<예시 전체> || <지금> || <맞는 값> || <왜>」 → dict. 칸은 2~4개, 앞의 둘은 꼭."""
+    cols = [c.strip() for c in raw.split("||")]
+    if not 2 <= len(cols) <= 4 or not cols[0] or not cols[1]:
+        return None
+    return dict(zip(EXAMPLE_COLS, cols + [""] * (4 - len(cols))))
+
+
+def set_effects(opts, effects, what=None):
+    """--effect "ⓐ=…" 들을 그 key 의 안에 넣는다. 잘못된 것이 있으면 이유 글."""
+    for raw in effects:
+        if "=" not in raw:
+            return f"--effect 는 key=고르면 생기는 일 꼴이어야 한다: {raw}"
+        k, t = raw.split("=", 1)
+        cur = next((x for x in opts if x.get("key") == k), None)
+        if cur is None:
+            return f"--effect 의 안 {k} 가 없다(--option 으로 먼저 적는다)"
+        if cur.get("effect", "") != t:
+            cur["effect"] = t
+            if what is not None and f"안 {k} 추가" not in what and f"안 {k} 글 바뀜" not in what:
+                what.append(f"안 {k} 글 바뀜")
+    return None
 
 
 def fail(msg, code=1):
@@ -154,7 +225,13 @@ def cmd_add(a):
         if "=" not in o:
             return fail(f"✗ {a.id} --option 은 key=설명 꼴이어야 한다: {o}")
         k, t = o.split("=", 1)
-        options.append({"key": k, "text": t})
+        options.append({"key": k, "text": t, "effect": ""})
+    err = set_effects(options, a.effect)
+    if err:
+        return fail(f"✗ {a.id} {err}")
+    examples = [parse_example(e) for e in a.example]
+    if None in examples:
+        return fail(f"✗ {a.id} --example 은 「예시 전체 || 지금 || 맞는 값 || 왜」 꼴이어야 한다(칸 2~4개 · 앞의 둘은 꼭)")
     a.category = a.category.replace("/", "_")
     if a.detail_file:
         a.detail = open(os.path.expanduser(a.detail_file), encoding="utf-8").read().strip()
@@ -165,6 +242,7 @@ def cmd_add(a):
         if not a.reply_terminal:
             return fail(f"✗ {a.id} NER 밖 카드는 답 받을 터미널이 있어야 한다(--reply-terminal 또는 SUPERSET_TERMINAL_ID)")
     item = {"id": a.id, "category": a.category, "bet": a.bet, "ask": a.ask,
+            "problem": "\n".join(a.problem), "examples": examples,
             "names": a.name, "options": options, "recommend": a.recommend,
             "review": a.review, "detail": a.detail, "project": a.project,
             "reply_terminal": a.reply_terminal, "urgent": a.urgent, "status": a.status, "thread": [],
@@ -175,6 +253,7 @@ def cmd_add(a):
     data["items"].append(item)
     save(a.file, data)
     print(f"추가: {a.id} ({a.category})")
+    print("\n".join(warn_long(item)), end="\n" if warn_long(item) else "")
     return 0
 
 
@@ -223,7 +302,7 @@ def cmd_edit(a):
         k, t = o.split("=", 1)
         cur = next((x for x in opts if x.get("key") == k), None)
         if cur is None:
-            opts.append({"key": k, "text": t})
+            opts.append({"key": k, "text": t, "effect": ""})
             what.append(f"안 {k} 추가")
         elif cur.get("text") != t:
             cur["text"] = t
@@ -233,11 +312,27 @@ def cmd_edit(a):
             return fail(f"✗ {a.id} 뺄 안 {k} 가 없다")
         new["options"] = opts = [x for x in opts if x.get("key") != k]
         what.append(f"안 {k} 뺌")
+    err = set_effects(opts, a.effect, what)
+    if err:
+        return fail(f"✗ {a.id} {err}")
+    if a.clear_examples and new.get("examples"):
+        new["examples"] = []
+        what.append("예시 비움")
+    more = [parse_example(e) for e in a.example]
+    if None in more:
+        return fail(f"✗ {a.id} --example 은 「예시 전체 || 지금 || 맞는 값 || 왜」 꼴이어야 한다(칸 2~4개 · 앞의 둘은 꼭)")
+    more = [e for e in more if e not in new.setdefault("examples", [])]
+    if more:
+        new["examples"].extend(more)
+        what.append(f"예시 {len(more)}줄 추가")
+    if a.problem:
+        a.problem = "\n".join(a.problem)
     if a.review:
         a.review = os.path.abspath(os.path.expanduser(a.review))
     if a.detail_file:
         a.detail = open(os.path.expanduser(a.detail_file), encoding="utf-8").read().strip()
-    for field, arg, label in (("detail", a.detail, "설명 바뀜"),
+    for field, arg, label in (("problem", a.problem or None, "문제 바뀜"),
+                              ("detail", a.detail, "설명 바뀜"),
                               ("recommend", a.recommend, "추천 바뀜"),
                               ("ask", a.ask, "정할 것 바뀜"),
                               ("review", a.review, "검수뷰 바뀜")):
@@ -263,6 +358,7 @@ def cmd_edit(a):
     item.update(new)
     save(a.file, data)
     print(f"바뀜: {a.id} — {' · '.join(what)}")
+    print("\n".join(warn_long(new)), end="\n" if warn_long(new) else "")
     return 0
 
 
@@ -289,10 +385,14 @@ def cmd_list(a):
         for i in g:
             mark = "급 " if i.get("urgent") else ""
             print(f"  {mark}{i.get('id')} [{i.get('status')}] {i.get('ask')}")
+            for pl in (i.get("problem") or "").splitlines():
+                print(f"    문제: {pl}")
+            for e in i.get("examples") or []:
+                print("    예시: " + " || ".join(e.get(c, "") for c in EXAMPLE_COLS if e.get(c)))
             for n in i.get("names") or []:
                 print(f"    상품명: {n}")
             for o in i.get("options") or []:
-                print(f"    {o.get('key')} {o.get('text')}")
+                print(f"    {o.get('key')} {o.get('text')}" + (f" → {o['effect']}" if o.get("effect") else ""))
             if i.get("recommend"):
                 print(f"    추천: {i['recommend']}")
             for dl in (i.get("detail") or "").splitlines():
@@ -334,13 +434,16 @@ def build():
     s.add_argument("--category", required=True)
     s.add_argument("--ask", required=True)
     s.add_argument("--bet", default="")
+    s.add_argument("--problem", action="append", default=[], help="뭐가 문제인지 — 줄 하나에 사실 하나(여러 번 쓰면 여러 줄)")
+    s.add_argument("--example", action="append", default=[], help="예시 한 줄: 「예시 전체 || 지금 || 맞는 값 || 왜」(뒤 두 칸은 없어도 됨)")
     s.add_argument("--name", action="append", default=[])
-    s.add_argument("--option", action="append", default=[])
+    s.add_argument("--option", action="append", default=[], help="안: 「ⓐ=안 이름」")
+    s.add_argument("--effect", action="append", default=[], help="그 안을 고르면 생기는 일: 「ⓐ=…」")
     s.add_argument("--recommend", default="")
     s.add_argument("--review", default="")
     s.add_argument("--project", default="NER", help="부서(프로젝트) 이름 — NER 이 아니면 카테고리는 자유이고 답은 올린 세션 터미널로 간다")
     s.add_argument("--reply-terminal", default="", help="이 카드의 답을 받을 터미널 id(NER 밖 카드는 기본 = 지금 세션 SUPERSET_TERMINAL_ID)")
-    s.add_argument("--detail", default="", help="판단할 내용(여러 줄 · 무엇을 정하는지 항목으로)")
+    s.add_argument("--detail", default="", help="더 볼 배경 · 긴 목록(없어도 됨 — 화면에서 「더 보기」로 접힌다)")
     s.add_argument("--detail-file", help="--detail 을 파일에서 읽는다")
     s.add_argument("--urgent", action="store_true")
     s.add_argument("--status", choices=["답 필요", "검수뷰 확인"], default="답 필요")
@@ -348,7 +451,11 @@ def build():
     s = sub.add_parser("edit")
     s.add_argument("--id", required=True)
     s.add_argument("--ask")
+    s.add_argument("--problem", action="append", default=[], help="뭐가 문제인지를 통째로 바꾼다(여러 번 쓰면 여러 줄)")
+    s.add_argument("--example", action="append", default=[], help="예시 줄을 더한다")
+    s.add_argument("--clear-examples", action="store_true", help="예시를 모두 지운다(같이 준 --example 은 그 뒤에 더한다)")
     s.add_argument("--option", action="append", default=[])
+    s.add_argument("--effect", action="append", default=[])
     s.add_argument("--drop-option", action="append", default=[])
     s.add_argument("--recommend")
     s.add_argument("--review")

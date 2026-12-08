@@ -25,7 +25,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 | 화면·결재 선택지 | host-service `terminal.snapshot`(약 2ms, 실패하면 `superset terminals read`) |
 | 부서 간 지시 | transcript의 `superset agents create`/`terminals send` 호출, 24시간 |
 | 인턴 | 결과가 아직 없는 `Agent`/`Task` 도구 호출 |
-| 결정 대기 카드 | `data/decisions.json`(어느 프로젝트 세션이든 `tools/decision_cards.py` 로 씀, 앱은 읽기만 · 시험은 `DECISIONS_FILE`·`DECISIONS_SENT`·`DECISIONS_SEEN` 환경변수로 바꿈). 꼴: `{updated, reply_terminal, items:[{id, category, bet, ask, names[], options[{key,text}], recommend, review, urgent, status(답 필요·검수뷰 확인·전달됨·끝, 그 밖은 답 필요로 봄), thread[{who,at,text}], updated, detail(판단할 내용, 마크다운), changed{at, what[]}, project(없으면 NER), reply_terminal(카드별, 없으면 맨 위 값)}]}`. 없거나 깨지면 0 |
+| 결정 대기 카드 | `data/decisions.json`(어느 프로젝트 세션이든 `tools/decision_cards.py` 로 씀, 앱은 읽기만 · 시험은 `DECISIONS_FILE`·`DECISIONS_SENT`·`DECISIONS_SEEN` 환경변수로 바꿈). 꼴: `{updated, reply_terminal, items:[{id, category, bet, ask, problem(뭐가 문제인지 · 줄바꿈으로 여러 줄), examples[{name,now,want,why}], names[], options[{key,text,effect(고르면 생기는 일)}], recommend, review, urgent, status(답 필요·검수뷰 확인·전달됨·끝, 그 밖은 답 필요로 봄), thread[{who,at,text}], updated, detail(더 볼 배경, 마크다운 · 없어도 됨), changed{at, what[]}, project(없으면 NER), reply_terminal(카드별, 없으면 맨 위 값)}]}`. 없거나 깨지면 0 |
 | 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
 
 ## 상태 → 화면
@@ -38,7 +38,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 
 ## 결정 대기 판
 - 화이트보드는 「결정 대기 N」 한 칸(0 이면 강조색 없이, 열린 급함 카드가 있으면 「급함 N」)과 결재가 1 이상일 때만 뜨는 「결재 대기」뿐이다.
-- 화이트보드 「결정 대기 N」(N = 답 필요 + 검수뷰 확인) → 대기 목록의 「결정」 칸(「전체」에는 안 넣음). 카테고리별 묶음(project 가 둘 이상이면 부서 → 카테고리), 급함 위, 전달됨·끝은 맨 아래 접힘. 왼쪽 목록 + 오른쪽 상세(760px 아래는 한 칸). 상세에 `detail` 을 정할 것 바로 아래 연한 상자로 전부 보인다.
+- 화이트보드 「결정 대기 N」(N = 답 필요 + 검수뷰 확인) → 대기 목록의 「결정」 칸(「전체」에는 안 넣음). 카테고리별 묶음(project 가 둘 이상이면 부서 → 카테고리), 급함 위, 전달됨·끝은 맨 아래 접힘. 왼쪽 목록 + 오른쪽 상세(760px 아래는 한 칸). 상세는 정할 것 아래로 「뭐가 문제인지」(`problem`) · 「예시」(`examples` 표 — 예시 · 지금 · 맞는 값 · 왜, 좁으면 줄마다 카드) · 「어떻게 할지」(안 이름 + `effect`, 추천 안에 딱지와 이유) · 검수 파일 · `detail`(「더 보기」로 접힘) · 주고받은 말 순서다. `problem` 과 `examples` 가 없는 옛 카드는 `detail` 을 정할 것 바로 아래 연한 상자로 전부 보이고 그 아래 상품명 · 안이 온다.
 - 바뀜: `changed.at` 이 그 카드를 연 시각보다 새로우면 목록 줄에 「바뀜」, 상세 위에 「바뀜 HH:MM — what」, what 의 「안 ⓧ 추가」는 그 안 버튼에 「새 안」. 상세에 보이면 연 것으로 친다(`/api/decisions/seen`).
 - 세션별: 답 받을 터미널(카드 `reply_terminal`, 없으면 맨 위)이 그 직원인 열린 카드 수를 책상에 「결정 N」, 직원 상세의 「결정 N」 버튼은 그 세션 카드만 걸러 연다(「전체 보기」로 풀림). 화이트보드 수는 전체.
 - 답 보내기: 브라우저는 {카드 id, 답}만 보낸다. 서버가 그 카드의 답 받을 터미널(카드 `reply_terminal`, 없으면 맨 위 `reply_terminal`)을 현재 스냅샷에서 찾아 `[<카테고리> <id>] <답>` 한 줄(줄바꿈은 ` / `)로 보낸다. 못 찾으면 보내지 않고 입력한 답은 남긴다.
