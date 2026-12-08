@@ -163,7 +163,7 @@ function buildModel() {
   const links = (S.data?.departmentLinks || []).map((l) => ({ from: l.from, to: l.to, count: l.count, lastAt: l.lastAt, lastPreview: l.lastPreview }));
   const online = items.filter((i) => i.state !== 'offline');
   const stats = {
-    employees: online.length, interns: online.reduce((n, i) => n + i.interns.length, 0), working: online.filter((i) => i.state === 'working').length,
+    employees: online.length, interns: online.reduce((n, i) => n + i.interns.filter((x) => !x.doneAt).length, 0), working: online.filter((i) => i.state === 'working').length,
     approval: (S.data?.waiting || []).filter((w) => w.kind === 'approval').length, done24: S.data?.reportsCount ?? reportsList().length, demo: S.demo,
   };
   return { items, floors, depts: dl, links, stats };
@@ -522,7 +522,7 @@ function orgHtml(e) {
     <dt>상위</dt><dd>${o.parentId ? pick(o.parentId) : '<span class="muted">없음</span>'}</dd>
     <dt>하위</dt><dd>${(o.childIds || []).length ? `<span class="orglist">${o.childIds.map(pick).join('')}</span>` : '<span class="muted">없음</span>'}</dd>
     <dt>마지막 지시</dt><dd>${o.lastInstructionAt ? `${fmtTime(o.lastInstructionAt)} (${rel(o.lastInstructionAt)})${o.lastInstructionPreview ? `<p class="preview">${esc(trunc(o.lastInstructionPreview, 200))}</p>` : ''}` : '<span class="muted">기록 없음</span>'}</dd>
-    <dt>인턴</dt><dd>${interns.length ? `<ul class="interns">${interns.map((i) => `<li><b>${esc(i.description || '(설명 없음)')}</b>${i.subagentType ? ` <code>${esc(i.subagentType)}</code>` : ''}${i.startedAt ? ` <small>${rel(i.startedAt)} 시작</small>` : ''}</li>`).join('')}</ul>` : '<span class="muted">실행 중인 인턴 없음</span>'}</dd></dl></section>`;
+    <dt>인턴</dt><dd>${interns.length ? `<ul class="interns">${interns.map((i) => `<li>${i.doneAt ? '✓ ' : ''}<b>${esc(i.description || '(설명 없음)')}</b>${i.subagentType ? ` <code>${esc(i.subagentType)}</code>` : ''}${i.startedAt ? ` <small>${rel(i.startedAt)} 시작</small>` : ''}</li>`).join('')}</ul>` : '<span class="muted">실행 중인 인턴 없음</span>'}</dd></dl></section>`;
 }
 // ---- chat / screen panel (persistent element: re-rendering the detail must not wipe scroll or focus)
 const KEYS = [['enter', 'Enter'], ['esc', 'Esc'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['tab', 'Tab'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['ctrl-c', 'Ctrl+C']];
@@ -661,7 +661,8 @@ function renderChatView(P, v, force, mode) {
   const sentAt = S.awaiting.get(id);
   if (sentAt && (msgs.some((m) => m.role === 'assistant' && (m.at || 0) > sentAt) || (e && e.lastEventType === 'Stop' && e.lastEventAt > sentAt))) S.awaiting.delete(id);
   const working = S.awaiting.has(id) || e?.state === 'working';
-  const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length, !!m.queued]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded]]);
+  const runI = (e?.org?.interns || []).filter((x) => !x.doneAt);
+  const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length, !!m.queued]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded], runI.map((x) => x.id)]);
   if (mode === 'bottom') v.stick = true;
   if (!force && sig === v.sig) return;
   const count = msgs.length + pend.length; const grew = v.sig !== '' && (count > v.count || sig !== v.sig);
@@ -676,7 +677,8 @@ function renderChatView(P, v, force, mode) {
   box.innerHTML = (P.chatErr ? `<p class="errtxt">대화를 읽지 못했어요: ${esc(P.chatErr)}</p>` : '') +
     (P.chat == null && !P.chatErr ? '<p class="muted pad">불러오는 중…</p>' : !msgs.length && !pend.length ? '<p class="muted pad">표시할 대화가 없어요.</p>' : '') +
     msgs.map((m, i) => msgHtml(P, m, i, i === msgs.length - 1)).join('') + pend.map((p, i) => msgHtml(P, p, -1 - i, true, p.queued ? ' · 전송됨 · 대기열에 들어가요 — 지금 작업이 끝나면 읽어요' : ' · 전송됨')).join('') +
-    (working ? '<div class="msg ai"><div class="bub typing" aria-label="작업 중">작업 중<span>.</span><span>.</span><span>.</span></div></div>' : '');
+    (working ? '<div class="msg ai"><div class="bub typing" aria-label="작업 중">작업 중<span>.</span><span>.</span><span>.</span></div></div>' : '') +
+    (runI.length ? `<div class="subchip" title="${esc(runI.map((x) => x.description || '(설명 없음)').join('\n'))}">🐥 인턴 ${runI.length}명 작업 중 · ${esc(trunc(runI[0].description || '(설명 없음)', 30))}${runI.length > 1 ? ` 외 ${runI.length - 1}` : ''}</div>` : '');
   if (!live) return; // hidden: restoreScroll() runs when it is shown again
   if (stick) { box.scrollTop = box.scrollHeight; v.stick = true; if (v.pill) v.pill.hidden = true; }
   else {

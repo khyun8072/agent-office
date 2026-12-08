@@ -73,8 +73,8 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     const sprX = deskX + (lead ? z.leadSprDx : z.sprDx);
     const aw = Math.round(8 * z.u), ah = Math.round(10.67 * z.u);
     const label = `${it.title}, ${it.modelLabel}, ${zone.title}, ${d.full}, ${d.verb}, ${it.sourceText}`;
-    const ints = it.interns || [];
-    const ihtml = ints.slice(0, 2).map((iv, j) => `<div class="intern" tabindex="0" role="img" data-iid="${esc(iv.id)}" data-model="${esc(it.model)}" style="top:${rowH + j * z.irow}px;--cw:${z.iw}px;--ch:${z.ih}px;height:${z.irow - 2}px" aria-label="${esc(`${it.title}의 인턴: ${iv.description || '설명 없음'}`)}"><span class="ispr" style="--row:7;--n:6;--dur:.96s;animation-delay:-${hash(iv.id) % 900}ms"></span><span class="itag">↳ ${esc(trunc(iv.description || '(설명 없음)', 24))}</span></div>`).join('')
+    const ints = it.interns || []; const nRun = ints.filter((x) => !x.doneAt).length;
+    const ihtml = ints.slice(0, 2).map((iv, j) => `<div class="intern${iv.doneAt ? ' done' : ''}" tabindex="0" role="img" data-iid="${esc(iv.id)}" data-model="${esc(it.model)}" style="top:${rowH + j * z.irow}px;--cw:${z.iw}px;--ch:${z.ih}px;height:${z.irow - 2}px" aria-label="${esc(`${it.title}의 인턴: ${iv.description || '설명 없음'}${iv.doneAt ? ' (끝남)' : ''}`)}"><span class="ispr" style="--row:7;--n:6;--dur:.96s;animation-delay:-${hash(iv.id) % 900}ms"></span><span class="itag">${iv.doneAt ? '✓' : '↳'} ${esc(trunc(iv.description || '(설명 없음)', 24))}</span></div>`).join('')
       + (ints.length > 2 ? `<div class="intern more" style="top:${rowH + 2 * z.irow}px" data-more="${esc(it.id)}" tabindex="0" role="img" aria-label="인턴 ${ints.length - 2}명 더">+${ints.length - 2}</div>` : '');
     return `<div class="cell${sel ? ' sel' : ''}${lead ? ' lead' : ''}" data-state="${esc(it.state)}" style="left:${c.x}px;top:${c.y}px;width:${z.colw}px;height:${c.h}px">
       <button type="button" class="emp" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-bk="${esc(d.kind)}" data-pose="${esc(it.pose)}" aria-pressed="${sel}" aria-label="${esc(label)}" style="height:${rowH}px">
@@ -86,6 +86,7 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
         <span class="stat${z.sl >= 2 ? ' two' : ''}${z.colw >= 120 ? ' dot' : ''}${z.colw >= 170 && z.sl === 1 ? ' verb' : ''}" style="top:${statTop}px;height:${z.statH}px;--lines:${z.sl}" data-k="${esc(d.kind)}"><i class="mdot" data-model="${esc(it.model)}"></i>${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}<b>${esc(it.title)}</b><em>${esc(d.verb)}</em></span>
         ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}" style="left:${deskX + 4}px;width:${z.colw - 2 * deskX - 8 > 20 ? z.colw - 2 * deskX - 8 : z.colw - 8}px;top:${statTop + z.statH - 3}px"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
         ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:${z.sprTop + 10}px">${esc(it.badge)}</span>` : ''}
+        ${nRun ? `<span class="ibd" title="${esc(`인턴(subagent) ${nRun}명 작업 중`)}" style="top:${z.sprTop + (it.badge ? 32 : 10)}px">🐥${nRun}</span>` : ''}
       </button>${ihtml}</div>`;
   }
   function zoneHtml(zn, z) {
