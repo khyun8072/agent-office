@@ -7,10 +7,11 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 의존성 없음. Node 22.5+ 내장 모듈만(`node:http`, `node:sqlite`, `node:fs`, `node:child_process`). npm 설치·번들러 없음.
 - 서버는 **127.0.0.1에만** 연다. Host·Origin 검사. 밖으로 나가는 네트워크 없음. **관측을 위한 모델 호출 0회**(화면에 표시).
 - 앱 밖의 파일은 **읽기만** 한다. `host.db`는 `{ readOnly: true }`. Superset·Claude·Codex 설정·기록을 바꾸지 않는다.
-  예외는 사용자가 누른 동작뿐: 세션에 입력 보내기, 새 세션·워크스페이스·터미널 만들기, 닫기, 중단(Esc).
+  예외는 사용자가 누른 동작뿐: 세션에 입력 보내기, 새 세션·워크스페이스·터미널 만들기, 닫기, 중단(Esc), 결정 카드의 검수 파일 열기(macOS `open`).
   `install.sh --with-statusline`만 Claude `settings.json`에 상태줄 한 항목을 넣는다(백업 후, 기존 상태줄이 있으면 그대로 둠).
 - 앱이 쓰는 파일은 `data/`(git 제외)에만: `projects.json`, `departments.json`, `reports-seen.json`, `shells.json`,
-  `sent.log`(시각·대상·글자 수·성공 여부만, **본문 없음**), `uploads/`(7일 뒤 자동 삭제), `server.log`.
+  `sent.log`(시각·대상·글자 수·성공 여부만, **본문 없음**), `uploads/`(7일 뒤 자동 삭제), `server.log`,
+  `decisions-seen.json`(결정 카드 id → 이 앱에서 마지막으로 연 시각, 「바뀜」 딱지용 · 없어진 카드는 지운다), `decisions-sent.json`(결정 카드에 보낸 답 — 카드 id · **답 본문** · 시각. json 의 그 카드 `updated` 가 보낸 시각을 넘으면 지운다. 본문을 두는 유일한 파일).
 - 확인한 사실(이벤트)과 추정을 구분한다. 모르면 「상태 확인 필요」. 조용하다고 「완료」로 바꾸지 않는다.
 - transcript는 끝부분만 읽는다(보통 2MB, 대화 탭은 턴이 모자랄 때 24MB까지). 실제 경로가 홈 밖이거나 `.jsonl`이 아니면 거부.
 - 입력을 보낼 대상은 **서버의 현재 스냅샷**에서만 찾는다(브라우저가 준 터미널 id를 믿지 않음). 일반 터미널은 이 앱이 만든 것(`shells.json`)만.
@@ -24,6 +25,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 | 화면·결재 선택지 | host-service `terminal.snapshot`(약 2ms, 실패하면 `superset terminals read`) |
 | 부서 간 지시 | transcript의 `superset agents create`/`terminals send` 호출, 24시간 |
 | 인턴 | 결과가 아직 없는 `Agent`/`Task` 도구 호출 |
+| 결정 대기 카드 | `~/Desktop/connect_wave/.agent_workspace/NER/결정대기_카드.json`(NER 결정목록 등 카드를 올리는 세션이 씀, 읽기만 · 시험은 `DECISIONS_FILE`·`DECISIONS_SENT`·`DECISIONS_SEEN` 환경변수로 바꿈). 꼴: `{updated, reply_terminal, items:[{id, category, bet, ask, names[], options[{key,text}], recommend, review, urgent, status(답 필요·검수뷰 확인·전달됨·끝, 그 밖은 답 필요로 봄), thread[{who,at,text}], updated, detail(판단할 내용, 마크다운), changed{at, what[]}, project(없으면 NER), reply_terminal(카드별, 없으면 맨 위 값)}]}`. 없거나 깨지면 0 |
 | 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
 
 ## 상태 → 화면
@@ -34,9 +36,17 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 글: host-service `terminal.send`(붙여넣기, 약 0.5초 — 실패하면 `superset terminals send`). Claude에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함).
 - 키(Esc·방향키·Tab·숫자·Enter·Ctrl+C): Superset host-service의 `terminal.writeInput`(토큰은 `~/.superset/host/*/manifest.json`에서 읽기만). 비공식 경로라 Superset 업데이트로 깨질 수 있다.
 
+## 결정 대기 판
+- 화이트보드는 「결정 대기 N」 한 칸(0 이면 강조색 없이, 열린 급함 카드가 있으면 「급함 N」)과 결재가 1 이상일 때만 뜨는 「결재 대기」뿐이다.
+- 화이트보드 「결정 대기 N」(N = 답 필요 + 검수뷰 확인) → 대기 목록의 「결정」 칸(「전체」에는 안 넣음). 카테고리별 묶음(project 가 둘 이상이면 부서 → 카테고리), 급함 위, 전달됨·끝은 맨 아래 접힘. 왼쪽 목록 + 오른쪽 상세(760px 아래는 한 칸). 상세에 `detail` 을 정할 것 바로 아래 연한 상자로 전부 보인다.
+- 바뀜: `changed.at` 이 그 카드를 연 시각보다 새로우면 목록 줄에 「바뀜」, 상세 위에 「바뀜 HH:MM — what」, what 의 「안 ⓧ 추가」는 그 안 버튼에 「새 안」. 상세에 보이면 연 것으로 친다(`/api/decisions/seen`).
+- 세션별: 답 받을 터미널(카드 `reply_terminal`, 없으면 맨 위)이 그 직원인 열린 카드 수를 책상에 「결정 N」, 직원 상세의 「결정 N」 버튼은 그 세션 카드만 걸러 연다(「전체 보기」로 풀림). 화이트보드 수는 전체.
+- 답 보내기: 브라우저는 {카드 id, 답}만 보낸다. 서버가 그 카드의 답 받을 터미널(카드 `reply_terminal`, 없으면 맨 위 `reply_terminal`)을 현재 스냅샷에서 찾아 `[<카테고리> <id>] <답>` 한 줄(줄바꿈은 ` / `)로 보낸다. 못 찾으면 보내지 않고 입력한 답은 남긴다.
+- 검수 파일 열기: realpath 가 `~/Desktop/connect_wave/workspace/NER/` · `~/.paradev/worktrees/NER/` · `~/Desktop/connect_wave/.agent_workspace/NER/` 아래일 때만. `.html` 은 `open -a "ego lite"`, `.tsv`·`.csv`·`.md` 는 기본 앱, 그 밖은 경로 글자만.
+
 ## HTTP API (`PORT`, 기본 4777)
 - 읽기: `GET /api/state`, `/api/events`(SSE), `/api/report?id=`, `/api/employee?id=`, `/api/chat?id=`, `/api/screen?id=`, `/api/usage`, `/api/shells`, `/api/shells/screen?id=`, `GET·PUT /api/projects/info`, `/api/departments/info`(409 충돌 감지)
-- 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`
+- 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`, `/api/decisions/send`({id, text}), `/api/decisions/open`({id}), `/api/decisions/seen`({id})
 - `?demo=1`: 가상 데이터, 모든 동작 거부.
 
 ## 캐릭터

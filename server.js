@@ -13,6 +13,7 @@ import { openCodeFooter } from './lib/opencode.js';
 import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone } from './lib/screen.js';
+import { decisionsView, findCard, markSent, markSeen, reviewPath, CARD_ID_RE } from './lib/decisions.js';
 
 const PORT = Number(process.env.PORT) || 4777;
 const HOST = '127.0.0.1';
@@ -32,8 +33,14 @@ const MIME = {
 };
 
 // ---------- snapshots ----------
-// the code version this server runs (git HEAD at start): open pages reload themselves when it changes after an update
-const APP_VERSION = (() => {
+// the code version this server runs (git HEAD + a hash of public/ at start): open pages reload themselves when it changes after a restart,
+// also for page changes not committed yet
+const PUBLIC_HASH = (() => {
+  const h = crypto.createHash('sha1');
+  const walk = (d) => { for (const n of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) { const f = path.join(d, n.name); if (n.isDirectory()) walk(f); else h.update(n.name).update(fs.readFileSync(f)); } };
+  try { walk(PUBLIC_DIR); return h.digest('hex').slice(0, 8); } catch { return 'x'; }
+})();
+const GIT_HEAD = (() => {
   try {
     const g = path.join(path.dirname(new URL(import.meta.url).pathname), '.git'); const head = fs.readFileSync(path.join(g, 'HEAD'), 'utf8').trim();
     if (!head.startsWith('ref: ')) return head.slice(0, 12);
@@ -41,8 +48,9 @@ const APP_VERSION = (() => {
     const line = fs.readFileSync(path.join(g, 'packed-refs'), 'utf8').split('\n').find((l) => l.endsWith(' ' + ref)); return line ? line.slice(0, 12) : 'dev';
   } catch { return 'dev'; }
 })();
+const APP_VERSION = `${GIT_HEAD}-${PUBLIC_HASH}`;
 function snapshot(demo, recent) {
-  return { ...(demo ? buildDemoSnapshot(Date.now(), demoInfo, demoDept) : buildSnapshot({ recent })), version: APP_VERSION };
+  return { ...(demo ? buildDemoSnapshot(Date.now(), demoInfo, demoDept) : { ...buildSnapshot({ recent }), decisions: decisionsView() }), version: APP_VERSION };
 }
 const hashOf = (snap) => crypto.createHash('sha1').update(JSON.stringify({ ...snap, observedAt: 0 })).digest('hex');
 
@@ -298,6 +306,36 @@ async function handleSend(req, res, q) {
   if (body.text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `내용이 너무 길어요 (최대 ${MAX_TEXT}자)` });
   if (body.clearFirst === true) return await clearAndSend(res, t.emp, body.text);
   await deliver(res, t.emp, body.text, body.submit !== false);
+}
+// 「결정 대기」 card answer -> the NER decision session's terminal as one line `[<카테고리> <id>] <답>`.
+// The target comes from the cards json (server side) and must be a live session in the current snapshot.
+async function handleDecisionSend(req, res) {
+  const body = await readBody(req, 64 * 1024);
+  const id = String(body.id || ''); if (!CARD_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
+  const { card, replyTerminal } = findCard(id); if (!card) return sendJson(res, 404, { ok: false, error: '카드를 찾을 수 없어요' });
+  const answer = typeof body.text === 'string' ? body.text.trim().replace(/\s*\r?\n\s*/g, ' / ') : '';
+  if (!answer) return sendJson(res, 400, { ok: false, error: '보낼 답이 비어 있어요' });
+  const text = `[${card.category} ${card.id}] ${answer}`;
+  if (text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `답이 너무 길어요 (최대 ${MAX_TEXT}자)` });
+  const t = resolveTarget(replyTerminal, false);
+  if (!t.emp) return sendJson(res, 200, { ok: false, error: '결정목록 세션을 찾지 못해 보내지 않았어요 (세션이 바뀌었으면 결정목록이 카드 파일을 고칠 때까지 기다려 주세요)' });
+  const cleared = await clearInputLine(t.emp);
+  const r = await sendTerm(t.emp.workspaceId, t.emp.id, text, true);
+  logSent(t.emp, text.length, r.ok, 'decision');
+  if (r.ok) markSent(card.id, answer);
+  sendJson(res, 200, cleared ? { ...r, clearedLine: clip(cleared, 200) } : r);
+}
+async function handleDecisionSeen(req, res) {
+  const body = await readBody(req);
+  const id = String(body.id || ''); if (!CARD_ID_RE.test(id) || !findCard(id).card) return sendJson(res, 404, { ok: false, error: '카드를 찾을 수 없어요' });
+  markSeen(id); sendJson(res, 200, { ok: true });
+}
+async function handleDecisionOpen(req, res) {
+  const body = await readBody(req);
+  const id = String(body.id || ''); if (!CARD_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
+  const { card } = findCard(id); if (!card) return sendJson(res, 404, { ok: false, error: '카드를 찾을 수 없어요' });
+  const r = await reviewPath(card); if (r.error) return sendJson(res, 200, { ok: false, error: r.error });
+  execFile('open', r.how === 'ego' ? ['-a', 'ego lite', r.path] : [r.path], { timeout: 10000 }, (err, out, errOut) => sendJson(res, 200, err ? { ok: false, error: clip(errOut || err.message, 300) } : { ok: true, how: r.how }));
 }
 // /clear -> wait until the agent prompt is idle and empty again (poll 500ms, max 10s) -> send the text. Never sends the text if the clear is unconfirmed.
 const CLEAR_WAIT_MS = 10000, CLEAR_POLL_MS = 500;
@@ -748,6 +786,9 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/workspaces/create') { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 만들 수 없어요' }); return await handleWsCreate(req, res); }
       if (p === '/api/shells' || p.startsWith('/api/shells/')) { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 쓸 수 없어요' }); return await handleShells(req, res, p); }
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
+      if (req.method === 'POST' && p === '/api/decisions/send') return q.get('demo') === '1' ? sendJson(res, 403, { ok: false, error: '체험 모드에서는 보낼 수 없어요' }) : await handleDecisionSend(req, res);
+      if (req.method === 'POST' && p === '/api/decisions/seen') return q.get('demo') === '1' ? sendJson(res, 403, { ok: false, error: '체험 모드' }) : await handleDecisionSeen(req, res);
+      if (req.method === 'POST' && p === '/api/decisions/open') return q.get('demo') === '1' ? sendJson(res, 403, { ok: false, error: '체험 모드에서는 열 수 없어요' }) : await handleDecisionOpen(req, res);
       if (req.method === 'POST' && p === '/api/upload') return await handleUpload(req, res, q);
       if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);
       if (req.method === 'POST' && p === '/api/create') return await handleCreate(req, res, q);
