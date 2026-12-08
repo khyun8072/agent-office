@@ -94,6 +94,8 @@ python3 $T add --project help-ai-bot --id B1 --category 배포 \
   --recommend 'ⓑ — 틀린 2건이 자주 묻는 질문입니다.'
 # 고치기 — 안 · 추천 · 물음이 바뀌면 화면에 「바뀜」이 뜬다
 python3 $T edit --id B1 --option 'ⓒ=두 건만 막고 배포' --effect 'ⓒ=그 두 질문에는 답하지 않습니다.' --recommend 'ⓒ — 오늘 내보내되 틀린 답은 막습니다.'
+# 상품명 원문 비우기 — --clear-names (같이 준 --name 은 비운 뒤에 더한다 · 화면에 「바뀜 — 상품명 비움」)
+python3 $T edit --id B1 --clear-names
 # 대화 남기기 — who 는 「사용자」 또는 이 세션 이름(화면 왼쪽 말풍선)
 python3 $T say --id B1 --who help-ai-bot --text '용어집 초안은 docs/용어.md 에 있습니다'
 # 끝내기

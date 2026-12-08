@@ -403,3 +403,14 @@ def test_missing_queue_skips_category_check(tmp_path):
     assert _run(f, q, "add", "--id", "C1", "--category", "아무거나", "--ask", OK_ASK, *OK_CARD).returncode == 0
     assert _run(f, q, "check").returncode == 0
     assert json.loads(f.read_text())["items"][0]["category"] == "아무거나"
+
+
+def test_edit_clear_names(env):
+    edit_env(env)
+    assert run(env, "edit", "--id", "A611", "--name", "상품 가").returncode == 0
+    r = run(env, "edit", "--id", "A611", "--clear-names", "--name", "상품 나")
+    assert r.returncode == 0, r.stderr
+    assert card(env, "A611")["names"] == ["상품 나"]
+    assert card(env, "A611")["changed"]["what"] == ["상품명 비움", "상품명 1줄 추가"]
+    assert run(env, "edit", "--id", "A611", "--clear-names").returncode == 0 and card(env, "A611")["names"] == []
+    assert run(env, "edit", "--id", "A611", "--clear-names").returncode == 1  # 비울 것 없음 = 바뀐 것 없음
