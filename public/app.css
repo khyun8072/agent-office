@@ -654,3 +654,16 @@ html,body{overscroll-behavior:none}
 .pnl [data-p=approval] .apprraw{max-height:min(30vh,220px)}
 .pnl [data-p=approval] .dlgbody{max-height:min(24vh,200px)}
 .pnl [data-p=approval] .appr.panel .apprraw{max-height:min(38vh,360px)}
+/* Antigravity (agy): green so it does not blur with Claude's orange; its own sprite sheet (same 8x9 grid as claude.png) */
+:root{--agy:#7fd18b}
+.dot.agy,.mdot[data-model=agy],.model[data-model=agy]{background:var(--agy)}
+.emp[data-model=agy] .spr,.intern[data-model=agy] .ispr{background-image:url(sprites/agy.png)}
+.ugrp{margin:4px 0 0;font-size:.72rem;color:var(--mut)}
+.agspr.agy{background-image:url(sprites/agy.png)}
+.zmenu button[data-model=agy]{background:#2f7a4d}
+.sign .zadd button[data-model=agy]{background:#2f7a4d;box-shadow:inset 0 0 0 1px #9fe0b4}
+/* OpenCode: violet, with its own sprite sheet */
+:root{--oc:#b48cff}
+.dot.opencode,.mdot[data-model=opencode],.model[data-model=opencode]{background:var(--oc)}
+.emp[data-model=opencode] .spr,.intern[data-model=opencode] .ispr,.agspr.opencode{background-image:url(sprites/opencode.png)}
+.zmenu button[data-model=opencode],.sign .zadd button[data-model=opencode]{background:#6b4fb8}

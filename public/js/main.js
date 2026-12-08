@@ -4,12 +4,12 @@ import { createOffice } from './office.js';
 // ================= state =================
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const MODEL_LABEL = { claude: 'Claude', codex: 'Codex', unknown: '알 수 없음' };
+const MODEL_LABEL = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', opencode: 'OpenCode', unknown: '알 수 없음' };
 const S = {
   demo: new URLSearchParams(location.search).get('demo') === '1',
   panel: null, drafts: new Map(), pending: new Map(), awaiting: new Map(), screens: new Map(),
   data: null, conn: 'connecting', connErr: null, gen: 0,
-  models: { claude: true, codex: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
+  models: { claude: true, codex: true, agy: true, opencode: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
   selectedId: null, view: 'office',
   waitFilter: 'all', modalOpen: false,
   acceptMode: 'auto', acks: {},
@@ -75,7 +75,7 @@ function allEmployees() { return S.data?.employees || []; }
 function baseFiltered() { // model + recent filters (no floor / search)
   return allEmployees().filter((e) => {
     if (e.state === 'offline' && !S.recent) return false;
-    if ((e.model === 'claude' && !S.models.claude) || (e.model === 'codex' && !S.models.codex)) return false;
+    if (S.models[e.model] === false) return false;
     return true;
   });
 }
@@ -189,9 +189,9 @@ function renderOffice() { if (S.data) { fitOfficeBox(); office.render(buildModel
 // ================= sidebar / topbar =================
 function renderSidebar() {
   const base = baseFiltered();
-  const n = { claude: 0, codex: 0 };
+  const n = { claude: 0, codex: 0, agy: 0, opencode: 0 };
   for (const e of allEmployees()) if ((e.state !== 'offline' || S.recent) && n[e.model] != null) n[e.model]++;
-  $('#nClaude').textContent = n.claude; $('#nCodex').textContent = n.codex;
+  $('#nClaude').textContent = n.claude; $('#nCodex').textContent = n.codex; $('#nAgy').textContent = n.agy; $('#nOc').textContent = n.opencode;
   const un = unackedCount(); const b = $('#unackBadge'); b.hidden = !un; b.textContent = un; b.setAttribute('aria-label', `안 본 보고 ${un}건`);
   const cnt = new Map(); for (const e of base) cnt.set(e.floorKey, (cnt.get(e.floorKey) || 0) + 1);
   const fl = S.data?.floors || [];
@@ -233,6 +233,7 @@ function renderUsage() {
   };
   const html = `<div class="umodel"><i class="dot claude"></i>Claude${u.claude?.today != null ? `<small>오늘 +${u.claude.today}%p</small>` : ''}</div>${row('claude', '5시간', u.claude?.fiveHour)}${row('claude', '주간', u.claude?.week)}`
     + `<div class="umodel"><i class="dot codex"></i>Codex</div>${row('codex', '5시간', u.codex?.fiveHour)}${row('codex', '주간', u.codex?.week)}`
+    + (u.agy ? `<div class="umodel"><i class="dot agy"></i>Antigravity${u.agy.status === 'expired' ? '<small>로그인 만료 · agy 실행</small>' : ''}</div>${(u.agy.windows.some((w) => w.group === 'Gemini') ? '' : '<p class="usrc">Gemini 모델 한도는 Antigravity 의 /usage 에서만 보여요</p>')}${[...new Set(u.agy.windows.map((w) => w.group))].map((g) => `<p class="ugrp">${esc(g)} 모델을 쓸 때</p>` + u.agy.windows.filter((w) => w.group === g).map((w) => row('agy', w.label, w)).join('')).join('')}` : '')
     + `<p class="usrc" title="${esc(`Claude: ${u.claude?.source || '-'} · Codex: ${u.codex?.source || '-'}`)}">1분마다 갱신 · 모델 호출 없음${u.codex?.at ? ` · Codex 기록 ${fmtTime(u.codex.at)}` : ''}</p>`;
   if (changed('usage', html)) box.innerHTML = html;
 }
@@ -606,7 +607,7 @@ const empById = (id) => allEmployees().find((x) => x.id === id);
 function ctxOf(e) {
   if (!e || e.state === 'offline') return null;
   const sc = S.screenCtx.get(e.id);
-  if (sc && Date.now() - sc.at < 20000) return { ...(e.context || {}), pct: sc.pct, source: 'screen', estimated: false };
+  if (sc && Date.now() - sc.at < 20000 && Number.isInteger(sc.pct)) return { ...(e.context || {}), pct: sc.pct, source: 'screen', estimated: false };
   return e.context || null;
 }
 // Claude Code/Codex fire no Stop hook after an Esc interrupt, so the state stays 'working': hide ■ 중단 until the next event arrives
@@ -638,7 +639,7 @@ function msgHtml(P, m, i, latest, extra = '') {
     const show = P.expanded.has(key);
     return `<div class="msg peer" data-mk="${esc(key)}"><button type="button" class="peerhd" data-more="${esc(key)}" aria-expanded="${show}">${show ? '▾' : '▸'} ↘ ${esc(m.from || '다른 세션')} 세션이 보낸 메시지 <span>${show ? '접기' : `펼치기 · ${lines}줄`}</span></button>${show ? `<div class="bub">${esc(m.text).replace(/\n/g, '<br>')}</div>` : ''}<small>${fmtTime(m.at)}</small></div>`;
   }
-  if (m.role === 'user') return `<div class="msg me" data-mk="${esc(key)}"><div class="bub${open ? '' : ' clipped'}">${esc(m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
+  if (m.role === 'user') return `<div class="msg me" data-mk="${esc(key)}"><div class="bub${open ? '' : ' clipped'}">${esc(m.displayText ?? m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
   return `<article class="msg ai" data-mk="${esc(key)}"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
 }
 // mode: undefined = normal refresh, 'bottom' = user just sent (always jump to bottom), 'keep' = re-render in place (expand/collapse)
@@ -720,7 +721,11 @@ async function fetchScreen() {
   try {
     const res = await fetch(api('/api/screen', { id: P.empId })); const b = await res.json().catch(() => ({}));
     if (S.panel !== P) return;
-    if (!res.ok || b.ok === false) { P.screenErr = b.error || res.status; } else { if (b.context) S.screenCtx.set(P.empId, { pct: b.context.pct, at: Date.now() }); else S.screenCtx.delete(P.empId); P.screenErr = null; P.lines = b.lines || []; S.screens.set(P.empId, { lines: P.lines, at: Date.now() }); }
+    if (!res.ok || b.ok === false) { P.screenErr = b.error || res.status; } else {
+      if (b.context || b.model) S.screenCtx.set(P.empId, { pct: b.context?.pct, model: b.model, at: Date.now() });
+      else if (Date.now() - (S.screenCtx.get(P.empId)?.at || 0) >= 20000) S.screenCtx.delete(P.empId);
+      P.screenErr = null; P.lines = b.lines || []; S.screens.set(P.empId, { lines: P.lines, at: Date.now() });
+    }
   } catch (err) { if (S.panel !== P) return; P.screenErr = err.message; }
   finally { P.loading = false; }
   renderScreen(false); renderApproval(P); if (S.selectedId === P.empId) renderDetail(false);
@@ -833,7 +838,12 @@ function approvalHtml(id, lines, attrs) {
 const PANEL_RE = /^\s*Settings\s+Status\s+Config\s+Usage\b/;
 const panelOpen = (L) => { const i = L.findLastIndex((l) => PANEL_RE.test(l)); return i >= 0 && !L.slice(i + 1).some((l) => /^\s*[❯›]\s/.test(l)); };
 const menuOpen = (lines) => {
-  const L = lines || []; if (/\besc to (cancel|go back|exit|close|clear)\b/i.test(L.slice(-8).join('\n'))) return true;
+  const L = lines || [];
+  // Antigravity (agy) shows "esc to cancel" under its prompt the whole time it works: that footer alone is not a menu
+  // (wide screen: "esc to cancel      auto · Gemini 4 Neon · high" on one line; narrow: the mode line wraps below it)
+  const ti = L.findLastIndex((l) => /^\s*esc to cancel\b/i.test(l));
+  const agyBusy = ti >= 0 && ti >= L.length - 4 && /\b(auto|accept-edits|plan)\s*·\s*\S.*·\s*(low|medium|high|xhigh|max)\s*$/i.test(L.slice(ti).join(' '));
+  if (!agyBusy && /\besc to (cancel|go back|exit|close|clear)\b/i.test(L.slice(-8).join('\n'))) return true;
   if (panelOpen(L)) return true;
   const o = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*↑↓]?\s*\d{1,2}[.)]\s+\S/.test(l));
   return o >= 0 && o >= L.length - 8 && !L.slice(o + 1).some((l) => /^\s*[❯›]\s*(?!\d)/.test(l) || /^\s*─{8,}/.test(l));
@@ -1248,7 +1258,7 @@ function updateTabTitle() {
 // ================= 새 일 시키기 =================
 const NEW_MAX = 8000;
 const nd = {};
-const newAgent = () => ($('input[name=newAgent]:checked', $('#newForm'))?.value === 'codex' ? 'codex' : 'claude');
+const newAgent = () => $('input[name=newAgent]:checked', $('#newForm'))?.value || 'claude';
 function newWsLabel(d) { return d.name + (d.branch ? ` · ${d.branch}` : ''); }
 function openNew(preset) {
   if (S.demo) return;
@@ -1261,7 +1271,7 @@ function openNew(preset) {
   // grouped by floor (project) so NER's workspaces are not mixed with the personal ones
   const groups = new Map(); for (const d of list) { const k = floorName(d.floorKey) || '기타'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
   nd.ws.innerHTML = [...groups].map(([g, ds]) => `<optgroup label="${esc(g)}">${ds.map((d) => `<option value="${esc(d.id)}"${d.id === def ? ' selected' : ''}>${esc(newWsLabel(d))} (${d.memberCount || 0}명)</option>`).join('')}</optgroup>`).join('');
-  $(`input[name=newAgent][value=${preset?.agent === 'codex' ? 'codex' : 'claude'}]`).checked = true;
+  $(`input[name=newAgent][value=${['codex', 'agy', 'opencode'].includes(preset?.agent) ? preset.agent : 'claude'}]`).checked = true;
   nd.prompt.value = ''; nd.err.textContent = ''; nd.busy = false; nd.submit.disabled = false;
   renderNew(); $('#newDlg').hidden = false; nd.prompt.focus();
 }
@@ -1269,7 +1279,7 @@ function closeNew() { $('#newDlg').hidden = true; (nd.from && document.contains(
 function renderNew() {
   const len = nd.prompt.value.length; $('#newCount').textContent = `${len} / ${NEW_MAX}`;
   const name = nd.ws.selectedOptions[0]?.textContent.replace(/ \(\d+명\)$/, '').split(' · ')[0] || '';
-  $('#newWill').textContent = `${name} 워크스페이스에 새 ${newAgent() === 'codex' ? 'Codex' : 'Claude'} 세션을 만들고 이 지시로 시작해요`;
+  $('#newWill').textContent = `${name} 워크스페이스에 새 ${MODEL_LABEL[newAgent()] || newAgent()} 세션을 만들고 이 지시로 시작해요`;
 }
 async function submitNew() {
   if (nd.busy) return;
@@ -1292,7 +1302,7 @@ function checkNewArrival() {
   const e = empById(w.id); if (!e) return;
   S.newWait = null;
   if (S.view !== 'office') setView('office');
-  if (!visibleEmployees().some((x) => x.id === e.id)) { S.floor = null; S.q = ''; $('#q').value = ''; S.models.claude = S.models.codex = true; $('#fClaude').checked = $('#fCodex').checked = true; renderAll(false); }
+  if (!visibleEmployees().some((x) => x.id === e.id)) { S.floor = null; S.q = ''; $('#q').value = ''; S.models.claude = S.models.codex = S.models.agy = S.models.opencode = true; $('#fClaude').checked = $('#fCodex').checked = $('#fAgy').checked = $('#fOc').checked = true; renderAll(false); }
   openDetail(e.id);
   toast(`${e.title || e.workspaceName} 가 출근했어요`);
 }
@@ -1350,10 +1360,14 @@ function renderDetail(force) {
   if (!e) { box.innerHTML = ''; return; }
   if (S.composing && S.panel?.empId === e.id) { S.detailHeld = true; return; }
   const ef = effective(e);
-  const key = JSON.stringify([e, ef.pose, S.demo, ctxOf(e)?.pct]);
+  const reading = S.screenCtx.get(e.id);
+  const screenModel = e.model === 'opencode' && reading && Date.now() - reading.at < 20000 ? reading.model : null;
+  const key = JSON.stringify([e, ef.pose, S.demo, ctxOf(e)?.pct, screenModel]);
   if (!force && !changed('detail', key)) return;
   changed('detail', key);
   const fl = floorsMap().get(e.floorKey);
+  const modelName = e.run ? runLabel(e.run) : screenModel;
+  const modelTip = e.run ? `${e.run.source === 'selection' ? '선택된 모델' : '실제 요청 기록'}: ${e.run.provider ? `${e.run.provider}/` : ''}${e.run.model}${e.run.effort ? ` · ${e.run.effort}` : ''}` : screenModel ? 'OpenCode 화면에서 읽은 모델' : '아직 모델을 확인하지 못했어요';
   const links = [linkHtml('Superset에서 보기 (링크)', e.links?.superset), linkHtml('Codex 스레드 열기', e.links?.codex)].filter(Boolean);
   const hadFocus = S.panel && S.panel.el.contains(document.activeElement) ? { el: document.activeElement, s: document.activeElement.selectionStart, e: document.activeElement.selectionEnd } : null;
   const info = `<section><h3>현재 활동</h3><p class="act">${esc(e.activityLabel || '—')}</p>${e.activity?.verb ? `<p class="actline">${e.activity.tool ? `<code>${esc(e.activity.tool)}${e.activity.target ? ' ' + esc(e.activity.target) : ''}</code> ` : ''}<span class="verb" data-v="${esc(e.activity.verb)}">${esc(e.activity.verb)}</span></p>` : ''}<p class="srcline"><span class="src" data-src="${ef.src.kind}">${esc(ef.src.text)}</span><small>마지막 이벤트 ${esc(e.lastEventType || '—')} · ${fmtTime(e.lastEventAt)} (${rel(e.lastEventAt)})</small></p></section>
@@ -1362,7 +1376,7 @@ function renderDetail(force) {
   <section><h3>원래 채팅으로 이동</h3><div class="links">${links.join('') || '<p class="muted">연결된 링크 정보가 없어요. Superset 앱에서 직접 열어주세요.</p>'}${S.demo ? '' : '<button type="button" class="btn" id="openSuperset">Superset에서 열기</button>'}</div></section>
   <section class="closezone"><button type="button" class="btn danger small" id="closeSession" ${S.demo || e.state === 'offline' ? 'disabled' : ''} title="${S.demo ? '체험 모드에서는 닫을 수 없어요' : '이 터미널 세션 닫기'}">세션 닫기</button></section>`;
   box.innerHTML = `<div class="dresize" id="dresize" title="드래그해서 너비 조절" role="separator" aria-orientation="vertical"></div>
-  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}" title="${esc(e.run ? `실제 요청 기록: ${e.run.model}${e.run.effort ? ` · effort ${e.run.effort}` : ''}` : '아직 요청 기록이 없어요')}">${esc(MODEL_LABEL[e.model] || e.model)}${e.run ? ` · ${esc(runLabel(e.run))}` : ''}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
+  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}" title="${esc(modelTip)}">${esc(MODEL_LABEL[e.model] || e.model)}${modelName ? ` · ${esc(modelName)}` : ''}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
   <div class="dhbtns">${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc, 입력창 밖에서)">✕</button></div></header>
   <section class="sendbox" id="sendHost"></section>
 `;
@@ -1596,6 +1610,8 @@ function init() {
   });
   $('#fClaude').addEventListener('change', (e) => { S.models.claude = e.target.checked; renderAll(false); });
   $('#fCodex').addEventListener('change', (e) => { S.models.codex = e.target.checked; renderAll(false); });
+  $('#fAgy').addEventListener('change', (e) => { S.models.agy = e.target.checked; renderAll(false); });
+  $('#fOc').addEventListener('change', (e) => { S.models.opencode = e.target.checked; renderAll(false); });
   $('#fRecent').addEventListener('change', (e) => { S.recent = e.target.checked; renderAll(false); connect(); });
   $('#q').addEventListener('input', (e) => { S.q = e.target.value; renderAll(false); });
   $('#backReal').addEventListener('click', () => setDemo(false));

@@ -3,12 +3,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { HOME, PUBLIC_DIR, DATA_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
 import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
 import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists } from './lib/observer.js';
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
 import { readReport, readRecent, readChat } from './lib/transcript.js';
+import { openCodeFooter } from './lib/opencode.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone } from './lib/screen.js';
 
@@ -131,8 +132,8 @@ async function handleReport(res, q) {
   try {
     const entry = findReportEntry(id);
     if (!entry) throw new Error('관측된 완료 이벤트가 아님 (24시간 경과 또는 알 수 없는 id)');
-    const r = await readReport({ agentId: entry.agentId, transcriptPath: entry.transcriptPath, at: Number(id.split(':')[1]) });
-    sendJson(res, 200, { ok: true, markdown: r.markdown, source: 'transcript', at: r.at });
+    const r = await readReport(entry);
+    sendJson(res, 200, { ok: true, markdown: r.markdown, source: entry.agentId === 'opencode' ? 'opencode' : 'transcript', at: r.at });
   } catch (e) {
     sendJson(res, 200, { ok: false, error: String(e.message || e), hint: HINT });
   }
@@ -148,7 +149,7 @@ async function handleEmployee(res, q) {
   if (demo) return sendJson(res, 200, { ...emp, recent: demoRecent(id) || [], transcriptPath: null });
   const internal = findEmployeeInternal(id);
   let recent = []; let recentError = null;
-  try { recent = await readRecent({ agentId: internal?.agentId, transcriptPath: internal?.transcriptPath }); } catch (e) { recentError = String(e.message || e); }
+  try { recent = await readRecent(internal || {}); } catch (e) { recentError = String(e.message || e); }
   sendJson(res, 200, { ...emp, recent, recentError, transcriptPath: internal?.transcriptPath || null });
 }
 
@@ -338,7 +339,7 @@ async function handleCreate(req, res, q) {
   const ws = String(body.workspaceId ?? '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(ws) || !workspaceExists(ws)) return sendJson(res, 400, { ok: false, error: '워크스페이스를 찾을 수 없어요 (없거나 보관됨)' });
   const agent = body.agent;
-  if (agent !== 'claude' && agent !== 'codex') return sendJson(res, 400, { ok: false, error: '에이전트는 claude 또는 codex 만 가능해요' });
+  if (!['claude', 'codex', 'agy', 'opencode'].includes(agent)) return sendJson(res, 400, { ok: false, error: '에이전트는 claude, codex, agy, opencode 중 하나예요' });
   const prompt = body.prompt;
   if (typeof prompt !== 'string' || !prompt.trim().length) return sendJson(res, 400, { ok: false, error: '지시문을 적어야 시작돼요' });
   if (prompt.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `지시문이 너무 길어요 (최대 ${MAX_TEXT}자)` });
@@ -394,8 +395,13 @@ async function handleChat(res, q) {
   const emp = findEmployeeInternal(id);
   if (!emp) return sendJson(res, 404, { ok: false, error: '직원을 찾을 수 없음' });
   try {
-    const r = await readChat({ agentId: emp.agentId, transcriptPath: emp.transcriptPath });
-    sendJson(res, 200, { ok: true, messages: r.messages, truncated: r.truncated, at: Date.now() });
+    const r = await readChat(emp);
+    const messages = emp.agentId === 'opencode' ? r.messages.map((m) => {
+      if (m.role !== 'user') return m;
+      const displayText = describeUploadPaths(m.text);
+      return displayText === m.text ? m : { ...m, displayText };
+    }) : r.messages;
+    sendJson(res, 200, { ok: true, messages, truncated: r.truncated, at: Date.now() });
   } catch (e) { sendJson(res, 200, { ok: false, error: String(e.message || e) }); }
 }
 // Opens this app (port 4777, the launchd one) in a new browser tab of a Superset workspace. Workspace id must exist in host.db.
@@ -423,12 +429,20 @@ async function handleScreen(res, q) {
   const r = await readTerm(t.emp.workspaceId, t.emp.id);
   if (!r.ok) return sendJson(res, 200, r);
   const lines = String(r.result?.text ?? '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.length);
-  sendJson(res, 200, { ok: true, lines: lines.slice(-60), at: Date.now(), context: screenContext(lines) });
+  const footer = t.emp.agentId === 'opencode' ? openCodeFooter(lines) : null;
+  const context = footer ? { pct: footer.pct, source: 'screen', estimated: false } : screenContext(lines);
+  sendJson(res, 200, { ok: true, lines: lines.slice(-60), at: Date.now(), context, ...(footer?.model ? { model: footer.model } : {}) });
 }
 
 // A file dropped/picked in the composer: the browser never reveals its original path, so we keep a copy in
 // data/uploads/ and hand back that absolute path for the composer to insert. Only same-origin pages may upload.
 const UPLOAD_MAX = 50 * 1024 * 1024, UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+const uploadPrefix = `${UPLOAD_DIR}${path.sep}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const uploadStamp = '\\d{8}-\\d{6}-';
+const uploadPathInText = new RegExp(`"${uploadPrefix}${uploadStamp}([^"/\\n]+)"|${uploadPrefix}${uploadStamp}([^\\s"/]+)`, 'g');
+function describeUploadPaths(text) {
+  return text.replace(uploadPathInText, (_, quoted, bare) => `📎 ${quoted || bare} (파일 경로)`);
+}
 // uploads are only there to hand a path to a session: files older than 7 days are removed (at start, then every 6h)
 const UPLOAD_KEEP_MS = 7 * 24 * 3600 * 1000;
 function pruneUploads() {
@@ -513,10 +527,38 @@ async function claudeUsage() {
   }
   return { fiveHour, week: week || b.week, today: b.today, at: Date.now(), source: fiveHour ? 'Claude 상태줄 화면' + (week ? '' : ' + daily-budget.json') : '화면에서 찾지 못함' };
 }
+// Antigravity (agy): the same call Paradev makes — sign-in token from the macOS keychain (written by `agy`), quota from Google.
+// Read-only. The token lasts about an hour; running `agy` refreshes it.
+const AGY_BUCKETS = { 'gemini-5h': ['Gemini', '5시간'], 'gemini-weekly': ['Gemini', '주간'], '3p-5h': ['Claude·GPT', '5시간'], '3p-weekly': ['Claude·GPT', '주간'] };
+async function agyUsage() {
+  let auth;
+  try {
+    const raw = execFileSync('security', ['find-generic-password', '-s', 'gemini', '-a', 'antigravity', '-w'], { timeout: 5000 }).toString().trim();
+    auth = JSON.parse(raw.startsWith('go-keyring-base64:') ? Buffer.from(raw.slice(18), 'base64').toString('utf8') : raw);
+  } catch { return null; } // not signed in on this Mac
+  const tok = auth?.token?.access_token; if (!tok) return null;
+  if (Date.parse(auth.token.expiry) <= Date.now()) return { windows: [], status: 'expired', at: Date.now() };
+  for (const base of ['https://daily-cloudcode-pa.googleapis.com', 'https://cloudcode-pa.googleapis.com']) {
+    try {
+      const r = await fetch(`${base}/v1internal:retrieveUserQuotaSummary`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json', 'User-Agent': 'antigravity' }, body: '{}', signal: AbortSignal.timeout(10000) });
+      if (r.status === 401 || r.status === 403) return { windows: [], status: 'expired', at: Date.now() };
+      if (!r.ok) continue;
+      const j = await r.json(); const windows = [];
+      for (const g of j.groups || []) for (const b of g.buckets || []) {
+        const k = AGY_BUCKETS[b.bucketId]; if (!k || typeof b.remainingFraction !== 'number') continue;
+        windows.push({ id: b.bucketId, group: k[0], label: k[1], pct: Math.round((1 - Math.max(0, Math.min(1, b.remainingFraction))) * 100), resetsAt: Date.parse(b.resetTime) || null });
+      }
+      windows.sort((a, b) => Object.keys(AGY_BUCKETS).indexOf(a.id) - Object.keys(AGY_BUCKETS).indexOf(b.id));
+      return { windows, status: 'ok', at: Date.now() };
+    } catch { /* try the next base */ }
+  }
+  return { windows: [], status: 'error', at: Date.now() };
+}
 async function handleUsage(res) {
   if (!usageCache || Date.now() - usageCache.at > USAGE_TTL) {
     let codex = null; try { codex = codexUsage(); } catch { codex = null; }
-    usageCache = { at: Date.now(), claude: await claudeUsage(), codex };
+    let agy = null; try { agy = await agyUsage(); } catch { agy = null; }
+    usageCache = { at: Date.now(), claude: await claudeUsage(), codex, agy };
   }
   sendJson(res, 200, { ok: true, ...usageCache });
 }

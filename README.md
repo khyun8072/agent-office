@@ -2,7 +2,7 @@
 
 (제품 이름은 「야근없는회사」, 폴더·저장소·패키지 이름은 그대로 `agent-office`.)
 
-Superset에서 돌고 있는 Claude Code·Codex 세션을 픽셀 직원으로 보여주는 로컬 웹앱. 의존성 없음(Node 22.5+ 내장 모듈만). 각 컴퓨터에 설치하면 그 컴퓨터의 Superset 세션을 보여준다.
+Paradev(구 Superset)에서 돌고 있는 Claude Code·Codex·Antigravity·OpenCode 세션을 픽셀 직원으로 보여주는 로컬 웹앱. 의존성 없음(Node 22.5+ 내장 모듈만). 각 컴퓨터에 설치하면 그 컴퓨터의 Paradev 세션을 보여준다.
 
 ## 설치 (macOS)
 
@@ -40,6 +40,7 @@ Codex 사용량은 설정 없이 `~/.codex/sessions` 기록에서 읽는다.
 | transcript 의 `superset agents create` / `superset terminals send` Bash 호출 | 부서 간·세션 간 지시 관계(24시간 유지) |
 | transcript 의 `Agent`/`Task` 도구 호출 | 인턴(서브에이전트) |
 | transcript 꼬리(≤2MB), 열 때만 | 완료 보고 본문, 최근 기록 |
+| OpenCode V2의 로컬 `opencode.db`(기본 `~/.local/share/opencode/`), 읽기 전용 | Paradev에 세션 ID가 등록된 직원의 제목·대화·모델·완료 보고. 세션 ID가 아직 없으면 직원은 보이지만 대화는 열리지 않음 |
 
 관측용 모델 호출은 0회. 서버는 127.0.0.1 에만 열리고 외부로 아무것도 보내지 않음.
 앱이 쓰는 파일은 `data/` 뿐(`projects.json`·`departments.json` = 소개·목표·부서 이름, `reports-seen.json` = 24시간 보고 목록).
@@ -64,6 +65,7 @@ Codex 사용량은 설정 없이 `~/.codex/sessions` 기록에서 읽는다.
 - 받는 세션: 지도에서 직원을 누르면 상세 대화 탭 맨 아래 입력창이 그 세션에 연결됨. 파일은 📎·끌어다 놓기(창 어디든)·붙여넣기 → `data/uploads/`에 복사본을 두고 그 경로를 입력창에 넣음. **Enter 보내기 · Shift+Enter 줄바꿈**(`⌘Enter`/`Ctrl+Enter` 도 전송, 한글 IME 조합 중 Enter 는 무시), 「Enter 없이 입력만」 체크 가능. ↑(첫 줄에서) / ↓ 로 이전 지시 불러오기(전송 안 함, Esc 로 원래 글 복원, 「↑ 이전 지시」 버튼은 최근 10개), 최근 50개는 해당 직원의 transcript + 이 브라우저에서 보낸 것(sessionStorage `ao.hist.v1`). 체험 모드에서는 숨김.
 - 대상은 현재 스냅샷의 직원에서만 찾음(클라이언트가 준 터미널 id 는 쓰지 않음). 퇴근·체험 직원은 거부(체험은 403). 최대 8000자. 보낸 기록은 `data/sent.log`(시각·직원 id·제목·글자 수·성공 여부, 본문은 기록 안 함).
 - 상세 패널: **대화** 탭(기본) = transcript 의 내 요청(오른쪽)·최종 답변(왼쪽, 도구·생각 제외, 최근 20턴, `GET /api/chat`, 3초 갱신, 마크다운 안전 렌더). 보낸 직후 내 말풍선이 「전송됨」으로 먼저 뜨고 「작업 중…」 표시가 새 답변·Stop 까지 유지. **화면** 탭 = `GET /api/screen`(마지막 60줄, 3초 갱신, ↻) + 키 버튼.
+- OpenCode 상세 헤더의 문맥 수치는 터미널 상태줄에 표시된 값을 읽는다. 대화에는 앱으로 올린 파일의 이름만 짧게 표시하며, OpenCode에는 파일 자체가 아니라 로컬 경로를 보낸다.
 - 결재: `approval` 상태면 상세·대기 목록(화이트보드 「결재 대기」)에 「선택지」(화면의 `1. Yes` 같은 번호 줄을 읽음) + 화면 발췌. 번호 버튼은 `POST /api/key`, 확정이 안 되면 「Enter 보내기」를 따로 누름.
 - 키 한계(throwaway 터미널 실측): `--no-submit` 은 붙여넣기(`ESC[200~…ESC[201~`)로 들어가서 Esc·↑·↓·Tab 은 키로 전달되지 않음(API 422, 버튼 비활성). Enter = 빈 문자열 submit(진짜 `\r` 로 도착), 숫자·Ctrl+C 는 붙여넣기로 도착 — 셸에선 먹지만 TUI(에이전트)에서는 안 먹을 수 있음.
 
