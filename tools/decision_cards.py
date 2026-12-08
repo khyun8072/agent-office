@@ -15,6 +15,7 @@ DEFAULT_FILE = os.environ.get("DECISIONS_FILE") or os.path.join(os.path.dirname(
 DEFAULT_QUEUE = os.path.expanduser("~/Desktop/connect_wave/workspace/NER/05_open추출-병합/harness/queue.json")
 STATUSES = ["답 필요", "검수뷰 확인", "보류", "전달됨", "끝"]
 OPEN_STATUSES = ["답 필요", "검수뷰 확인"]  # 「답할 것」 · 배지 수에 드는 것(보류는 빠진다)
+MINE_STATUSES = OPEN_STATUSES + ["보류"]  # 올린 세션이 아직 챙겨야 하는 카드(mine · hooks/decision_remind.py)
 USER = "사용자"  # 그 밖의 who 는 답을 다는 세션 이름(결정목록 · 감독-제습기 …) — 화면에서 왼쪽 말풍선
 ONE_CATEGORY = "카드 하나에는 카테고리 하나만 — 여러 카테고리면 카드를 나눈다"
 # 이보다 길면 add · edit 가 저장한 뒤 「길다」 한 줄을 찍는다(거절하지 않는다 · check 는 보지 않는다)
@@ -416,6 +417,19 @@ def cmd_list(a):
     return 0
 
 
+def cmd_mine(a):
+    """이 터미널이 답을 받는 열린 카드(답 필요 · 검수뷰 확인 · 보류)를 「id · 주제 · 물음」 한 줄씩."""
+    term = a.terminal or os.environ.get("SUPERSET_TERMINAL_ID", "")
+    if not term:
+        return fail("✗ 어느 터미널인지 모른다(--terminal 또는 SUPERSET_TERMINAL_ID)")
+    data = load(a.file) or empty()
+    top = data.get("reply_terminal") or ""  # 카드에 답 받을 터미널이 없으면 파일의 기본값(NER 결정목록)
+    for i in data["items"]:
+        if isinstance(i, dict) and i.get("status") in MINE_STATUSES and (i.get("reply_terminal") or top) == term:
+            print(f"{i.get('id')} · {i.get('category')} · {i.get('ask')}" + (" (보류)" if i.get("status") == "보류" else ""))
+    return 0
+
+
 def cmd_check(a):
     data = need(a.file)
     names = category_names(a.queue)
@@ -491,6 +505,9 @@ def build():
     s = sub.add_parser("list")
     s.add_argument("--open", action="store_true")
     s.set_defaults(fn=cmd_list)
+    s = sub.add_parser("mine", help="이 터미널이 답을 받는 열린 카드(답 필요 · 검수뷰 확인 · 보류)")
+    s.add_argument("--terminal", default="", help="터미널 id(기본 = 지금 세션 SUPERSET_TERMINAL_ID)")
+    s.set_defaults(fn=cmd_mine)
     s = sub.add_parser("check")
     s.set_defaults(fn=cmd_check)
     return p
