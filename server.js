@@ -13,7 +13,7 @@ import { openCodeFooter } from './lib/opencode.js';
 import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone } from './lib/screen.js';
-import { decisionsView, findCard, markSent, markSeen, reviewPath, CARD_ID_RE } from './lib/decisions.js';
+import { decisionsView, findCard, markSent, markSeen, reviewPath, answerLine, CARD_ID_RE } from './lib/decisions.js';
 
 const PORT = Number(process.env.PORT) || 4777;
 const HOST = '127.0.0.1';
@@ -326,9 +326,9 @@ async function handleDecisionSend(req, res) {
   const body = await readBody(req, 64 * 1024);
   const id = String(body.id || ''); if (!CARD_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
   const { card, replyTerminal } = findCard(id); if (!card) return sendJson(res, 404, { ok: false, error: '카드를 찾을 수 없어요' });
-  const answer = typeof body.text === 'string' ? body.text.trim().replace(/\s*\r?\n\s*/g, ' / ') : '';
-  if (!answer) return sendJson(res, 400, { ok: false, error: '보낼 답이 비어 있어요' });
-  const text = `[${card.category} ${card.id}] ${answer}`;
+  const al = answerLine(card, body.text);
+  if (!al) return sendJson(res, 400, { ok: false, error: '보낼 답이 비어 있어요' });
+  const { answer, line: text } = al;
   if (text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `답이 너무 길어요 (최대 ${MAX_TEXT}자)` });
   const t = resolveTarget(replyTerminal, false);
   if (!t.emp) return sendJson(res, 200, { ok: false, error: '결정목록 세션을 찾지 못해 보내지 않았어요 (세션이 바뀌었으면 결정목록이 카드 파일을 고칠 때까지 기다려 주세요)' });
