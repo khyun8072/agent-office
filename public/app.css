@@ -170,6 +170,7 @@ path.edge.hot{animation:dash .7s linear infinite}
 .cell.sel .emp:before{content:"";position:absolute;left:-3px;right:-3px;top:18px;bottom:-2px;border:3px dashed var(--green2);pointer-events:none;z-index:6}
 .bd{right:3px;top:22px;z-index:5;font:800 10.5px/15px var(--mono);padding:0 6px;color:#fff;background:#6d7287;border:2px solid #05060a}
 .bd[data-kind=approval]{display:none}.bd[data-kind=answer]{background:#3f66b8}.bd[data-kind=report]{background:#2a7a4d}.bd[data-kind=unknown]{background:#7a6f94}
+.qbd{position:absolute;right:3px;z-index:5;font:800 10.5px/15px var(--mono);padding:0 5px;color:#fff;background:#b26a00;border:2px solid #05060a}
 .intern{position:absolute;left:2px;right:2px;display:flex;gap:4px;align-items:flex-start;cursor:help;z-index:3}
 .intern:focus-visible{outline:3px solid var(--green2);border-radius:4px}
 .ispr{flex:none;width:var(--cw);height:var(--ch);background-repeat:no-repeat;image-rendering:pixelated;background-size:calc(var(--cw)*8) calc(var(--ch)*9);background-position-y:calc(var(--ch)*var(--row,0)*-1);animation:spr var(--dur,1s) steps(var(--n,6)) infinite}
@@ -654,6 +655,9 @@ html,body{overscroll-behavior:none}
 .pnl [data-p=approval] .apprraw{max-height:min(30vh,220px)}
 .pnl [data-p=approval] .dlgbody{max-height:min(24vh,200px)}
 .pnl [data-p=approval] .appr.panel .apprraw{max-height:min(38vh,360px)}
+
+.subchip{align-self:flex-start;margin:4px 0;padding:3px 10px;font-size:.82rem;color:#3a2a00;background:#ffe27a;border-radius:12px;cursor:help}
+.intern.done .ispr{animation:none!important;filter:grayscale(.6) brightness(.8)}.intern.done .itag{opacity:.6}
 /* Antigravity (agy): green so it does not blur with Claude's orange; its own sprite sheet (same 8x9 grid as claude.png) */
 :root{--agy:#7fd18b}
 .dot.agy,.mdot[data-model=agy],.model[data-model=agy]{background:var(--agy)}
