@@ -10,6 +10,7 @@ import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEn
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
 import { readReport, readRecent, readChat } from './lib/transcript.js';
 import { openCodeFooter } from './lib/opencode.js';
+import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone } from './lib/screen.js';
 
@@ -339,16 +340,19 @@ async function handleCreate(req, res, q) {
   const ws = String(body.workspaceId ?? '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(ws) || !workspaceExists(ws)) return sendJson(res, 400, { ok: false, error: '워크스페이스를 찾을 수 없어요 (없거나 보관됨)' });
   const agent = body.agent;
-  if (!['claude', 'codex', 'agy', 'opencode'].includes(agent)) return sendJson(res, 400, { ok: false, error: '에이전트는 claude, codex, agy, opencode 중 하나예요' });
+  if (!Object.hasOwn(AGENT_OPTIONS, agent)) return sendJson(res, 400, { ok: false, error: `에이전트는 ${Object.values(AGENT_OPTIONS).map((option) => option.label).join(', ')} 중 하나예요` });
+  const model = String(body.model || ''); const effort = String(body.effort || '');
+  if (!AGENT_OPTIONS[agent].models.some(([id]) => id === model)) return sendJson(res, 400, { ok: false, error: '고를 수 없는 모델이에요' });
+  if (effort && !effortsFor(agent, model).includes(effort)) return sendJson(res, 400, { ok: false, error: '이 모델에서는 고를 수 없는 effort 예요' });
   const prompt = body.prompt;
   if (typeof prompt !== 'string' || !prompt.trim().length) return sendJson(res, 400, { ok: false, error: '지시문을 적어야 시작돼요' });
   if (prompt.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `지시문이 너무 길어요 (최대 ${MAX_TEXT}자)` });
-  const r = await run(['agents', 'create', '--local', '--workspace', ws, '--agent', agent, '--prompt', prompt, '--json'], 30000);
+  const r = await run(['agents', 'create', '--local', '--workspace', ws, '--agent', agent, ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '--prompt', prompt, '--json'], 30000);
   const terminalId = r.ok ? (r.result?.sessionId || r.result?.terminalId || null) : null;
   const ok = r.ok && !!terminalId;
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${terminalId || '-'}\t-\t${prompt.length}\t${ok ? 'ok' : 'fail'}\taction=create\tworkspace=${ws}\tagent=${agent}\n`);
+    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${terminalId || '-'}\t-\t${prompt.length}\t${ok ? 'ok' : 'fail'}\taction=create\tworkspace=${ws}\tagent=${agent}\tmodel=${model || '-'}\teffort=${effort || '-'}\n`);
   } catch (e) { console.error('sent.log failed:', e.message); }
   if (!r.ok) return sendJson(res, 200, { ok: false, error: r.error });
   if (!terminalId) return sendJson(res, 200, { ok: false, error: '만들었지만 세션 id 를 받지 못했어요' });
@@ -738,6 +742,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'GET' && p === '/api/usage') return await handleUsage(res);
+      if (req.method === 'GET' && p === '/api/agent-options') return sendJson(res, 200, { ok: true, options: Object.fromEntries(Object.entries(AGENT_OPTIONS).map(([k, o]) => [k, { ...o, effortsByModel: Object.fromEntries(o.models.map(([m]) => [m, effortsFor(k, m)])) }])) });
       if (req.method === 'GET' && p === '/api/slash') { const t = resolveTarget(q.get('id') || '', q.get('demo') === '1'); if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error }); return sendJson(res, 200, { ok: true, list: slashFor(t.emp) }); }
       if (p === '/api/workspaces/check' || (req.method === 'POST' && p === '/api/workspaces/delete')) return await handleWsDelete(req, res, p, q);
       if (req.method === 'POST' && p === '/api/workspaces/create') { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 만들 수 없어요' }); return await handleWsCreate(req, res); }

@@ -1259,6 +1259,20 @@ function updateTabTitle() {
 const NEW_MAX = 8000;
 const nd = {};
 const newAgent = () => $('input[name=newAgent]:checked', $('#newForm'))?.value || 'claude';
+// model / effort pickers: choices come from the server (lib/agent-options.js = what Paradev accepts); the last pick per agent is remembered
+let AGENT_OPTS = null;
+async function loadAgentOpts() { if (AGENT_OPTS) return; try { const b = await (await fetch(api('/api/agent-options'))).json(); if (b.ok) AGENT_OPTS = b.options; } catch { /* pickers stay on default */ } }
+function renderModelPick(keep) {
+  const o = AGENT_OPTS?.[newAgent()]; const ms = $('#newModel'); const ef = $('#newEffort');
+  if (!o) { ms.innerHTML = '<option value="">기본값</option>'; ef.innerHTML = '<option value="">기본값</option>'; ms.disabled = ef.disabled = true; return; }
+  const m0 = keep ? ms.value : lsGet(`ao.model.${newAgent()}`);
+  ms.innerHTML = o.models.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join(''); ms.disabled = false;
+  ms.value = o.models.some(([id]) => id === m0) ? m0 : '';
+  const list = o.effortsByModel[ms.value] || []; const e0 = keep ? ef.value : lsGet(`ao.effort.${newAgent()}`);
+  ef.innerHTML = '<option value="">기본값</option>' + list.map((e) => `<option value="${e}">${e}</option>`).join('');
+  ef.value = list.includes(e0) ? e0 : ''; ef.disabled = !list.length;
+  ef.title = list.length ? '' : (o.effortNeedsModel ? '모델을 고르면 effort 도 고를 수 있어요' : '');
+}
 function newWsLabel(d) { return d.name + (d.branch ? ` · ${d.branch}` : ''); }
 function openNew(preset) {
   if (S.demo) return;
@@ -1272,6 +1286,7 @@ function openNew(preset) {
   const groups = new Map(); for (const d of list) { const k = floorName(d.floorKey) || '기타'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
   nd.ws.innerHTML = [...groups].map(([g, ds]) => `<optgroup label="${esc(g)}">${ds.map((d) => `<option value="${esc(d.id)}"${d.id === def ? ' selected' : ''}>${esc(newWsLabel(d))} (${d.memberCount || 0}명)</option>`).join('')}</optgroup>`).join('');
   $(`input[name=newAgent][value=${['codex', 'agy', 'opencode'].includes(preset?.agent) ? preset.agent : 'claude'}]`).checked = true;
+  loadAgentOpts().then(() => { renderModelPick(false); renderNew(); });
   nd.prompt.value = ''; nd.err.textContent = ''; nd.busy = false; nd.submit.disabled = false;
   renderNew(); $('#newDlg').hidden = false; nd.prompt.focus();
 }
@@ -1279,7 +1294,8 @@ function closeNew() { $('#newDlg').hidden = true; (nd.from && document.contains(
 function renderNew() {
   const len = nd.prompt.value.length; $('#newCount').textContent = `${len} / ${NEW_MAX}`;
   const name = nd.ws.selectedOptions[0]?.textContent.replace(/ \(\d+명\)$/, '').split(' · ')[0] || '';
-  $('#newWill').textContent = `${name} 워크스페이스에 새 ${MODEL_LABEL[newAgent()] || newAgent()} 세션을 만들고 이 지시로 시작해요`;
+  const ml = $('#newModel').selectedOptions[0]?.textContent || '기본값'; const ev = $('#newEffort').value;
+  $('#newWill').textContent = `${name} 워크스페이스에 새 ${MODEL_LABEL[newAgent()] || newAgent()} 세션(${ml}${ev ? ` · effort ${ev}` : ''})을 만들고 이 지시로 시작해요`;
 }
 async function submitNew() {
   if (nd.busy) return;
@@ -1288,7 +1304,9 @@ async function submitNew() {
   if (prompt.length > NEW_MAX) { nd.err.textContent = `지시문이 너무 길어요 (최대 ${NEW_MAX}자)`; return; }
   nd.busy = true; nd.submit.disabled = true; nd.submit.textContent = '만드는 중…'; nd.err.textContent = '';
   try {
-    const r = await post('/api/create', { workspaceId: nd.ws.value, agent: newAgent(), prompt });
+    const model = $('#newModel').value; const effort = $('#newEffort').value;
+    const r = await post('/api/create', { workspaceId: nd.ws.value, agent: newAgent(), model, effort, prompt });
+    lsSet(`ao.model.${newAgent()}`, model); lsSet(`ao.effort.${newAgent()}`, effort);
     S.newWait = { id: r.terminalId, until: Date.now() + 30000 };
     closeNew(); toast('새 세션을 만들었어요 — 곧 사무실에 출근해요');
     setTimeout(() => { if (S.newWait?.id === r.terminalId && Date.now() >= S.newWait.until) { S.newWait = null; toast('새 직원이 아직 보이지 않아요 — 잠시 뒤 지도를 확인하세요'); } }, 30100);
@@ -1311,7 +1329,7 @@ function initNew() {
   $('#newBtn').addEventListener('click', () => openNew());
   $('#newClose').addEventListener('click', closeNew); $('#newCancel').addEventListener('click', closeNew);
   $('#newDlg').addEventListener('mousedown', (e) => { if (e.target.id === 'newDlg') closeNew(); });
-  $('#newForm').addEventListener('input', renderNew); $('#newForm').addEventListener('change', renderNew);
+  $('#newForm').addEventListener('input', renderNew); $('#newForm').addEventListener('change', (e) => { if (e.target.name === 'newAgent') renderModelPick(false); else if (e.target.id === 'newModel') renderModelPick(true); renderNew(); });
   $('#newForm').addEventListener('submit', (e) => { e.preventDefault(); submitNew(); });
   $('#newAttach').addEventListener('click', () => $('#newFile').click());
   $('#newFile').addEventListener('change', () => { const l = [...$('#newFile').files]; $('#newFile').value = ''; if (l.length) uploadFiles(nd.prompt, nd.err, l); });

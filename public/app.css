@@ -660,6 +660,7 @@ html,body{overscroll-behavior:none}
 .emp[data-model=agy] .spr,.intern[data-model=agy] .ispr{background-image:url(sprites/agy.png)}
 .ugrp{margin:4px 0 0;font-size:.72rem;color:var(--mut)}
 .agspr.agy{background-image:url(sprites/agy.png)}
+.fldrow{display:flex;gap:10px;flex-wrap:wrap}.fldrow .fld{flex:1 1 160px}
 .zmenu button[data-model=agy]{background:#2f7a4d}
 .sign .zadd button[data-model=agy]{background:#2f7a4d;box-shadow:inset 0 0 0 1px #9fe0b4}
 /* OpenCode: violet, with its own sprite sheet */
