@@ -1,4 +1,5 @@
-// lib/decisions: reading the cards file, a broken file, sent records vs the card's own update, the one-line answer, the review-file check.
+// lib/decisions: reading the cards file, a broken file, sent records vs the card's own update, the one-line answer, the review-file check,
+// the user's own moves on a card (보류 · 다시 꺼내기).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,6 +37,40 @@ test('보낸 답과 카드 갱신이 겹칠 때: 보낸 뒤 카드가 안 바뀌
 test('답 한 줄: 줄바꿈은 「 / 」, 빈 답은 null', () => {
   assert.deepEqual(dec.answerLine({ category: '배포', id: 'A1' }, '  ⓐ\n  이유 하나\r\n이유 둘 '), { answer: 'ⓐ / 이유 하나 / 이유 둘', line: '[배포 A1] ⓐ / 이유 하나 / 이유 둘' });
   assert.equal(dec.answerLine({ category: '배포', id: 'A1' }, ' \n '), null);
+});
+
+const rawCards = () => JSON.parse(fs.readFileSync(CARDS, 'utf8'));
+test('보류: 열린 수에서 빠지고 사유 · 보류 전 상태 · 주고받은 말 한 줄이 파일에 남음, 다른 카드와 모르는 칸은 그대로', async () => {
+  fs.writeFileSync(CARDS, JSON.stringify({ reply_terminal: 'term-top', items: [card('H1', { extra: { keep: 1 } }), card('H2', { status: '검수뷰 확인', options: [] }), card('H3', { status: '끝' }), card('bad id!')] }));
+  await dec.refresh(); await dec.refresh();
+  assert.equal(dec.decisionsView().count, 2);
+  const r = await dec.moveCard('H1', 'hold', '내일 회의 뒤');
+  assert.equal(r.error, undefined); assert.equal(r.from, '답 필요'); assert.equal(r.card.status, '보류');
+  const v = dec.decisionsView(); const h1 = v.items.find((i) => i.id === 'H1');
+  assert.equal(v.count, 1, '보류 카드는 열린 수에 안 든다');
+  assert.equal(h1.status, '보류'); assert.equal(h1.held.reason, '내일 회의 뒤'); assert.ok(h1.held.at > T0);
+  assert.equal(h1.thread.at(-1).who, '사용자'); assert.equal(h1.thread.at(-1).text, '보류 — 내일 회의 뒤');
+  const j = rawCards(); const x = j.items[0];
+  assert.deepEqual(j.items.map((i) => i.id), ['H1', 'H2', 'H3', 'bad id!']); assert.equal(j.reply_terminal, 'term-top');
+  assert.deepEqual(x.extra, { keep: 1 }); assert.equal(x.held.from, '답 필요');
+  assert.match(x.updated, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/, '도구와 같은 시각 꼴(지역 시각 · 초까지)'); assert.equal(j.updated, x.updated);
+  assert.equal(dec.holdLine(r.card, '내일 회의 뒤'), '[배포 H1] 보류 — 내일 회의 뒤'); assert.equal(dec.holdLine(r.card, ''), '[배포 H1] 보류');
+});
+
+test('보류는 열린 카드만 · 다시 꺼내기는 보류 카드만 — 보류 전 상태(검수뷰 확인)로 돌아옴', async () => {
+  assert.match((await dec.moveCard('H1', 'hold')).error, /「보류」 카드에는 할 수 없어요/); // already held
+  assert.match((await dec.moveCard('H3', 'hold')).error, /「끝」 카드에는 할 수 없어요/);
+  assert.match((await dec.moveCard('H2', 'unhold')).error, /「검수뷰 확인」 카드에는 할 수 없어요/);
+  assert.ok((await dec.moveCard('NOPE', 'hold')).error); assert.ok((await dec.moveCard('H2', 'toString')).error);
+  assert.equal((await dec.moveCard('H2', 'hold')).card.held.reason, ''); assert.equal(rawCards().items[1].thread.at(-1).text, '보류');
+  assert.equal(dec.decisionsView().count, 0);
+  assert.equal((await dec.moveCard('H2', 'unhold')).card.status, '검수뷰 확인');
+  const back = await dec.moveCard('H1', 'unhold');
+  assert.equal(back.card.status, '답 필요'); assert.equal(back.card.held, null); assert.equal(rawCards().items[0].held, undefined);
+  assert.equal(back.card.thread.at(-1).text, '다시 꺼냄'); assert.equal(dec.decisionsView().count, 2);
+  // a card held by the tool has no record of what it was: back to 「답 필요」
+  const j = rawCards(); j.items[0].status = '보류'; fs.writeFileSync(CARDS, JSON.stringify(j)); await dec.refresh(); await dec.refresh();
+  assert.equal((await dec.moveCard('H1', 'unhold')).card.status, '답 필요');
 });
 
 test('검수 파일 열기: 아는 폴더 안 .html/.md 만, HOME 바로 아래 폴더는 뿌리로 안 침', async () => {

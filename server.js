@@ -13,7 +13,7 @@ import { openCodeFooter } from './lib/opencode.js';
 import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone, approvalVerdict } from './lib/screen.js';
-import { decisionsView, findCard, markSent, markSeen, reviewPath, answerLine, CARD_ID_RE } from './lib/decisions.js';
+import { decisionsView, findCard, markSent, markSeen, reviewPath, answerLine, moveCard, holdLine, oneLine, CARD_ID_RE } from './lib/decisions.js';
 
 const PORT = Number(process.env.PORT) || 4777;
 const HOST = '127.0.0.1';
@@ -356,6 +356,20 @@ async function handleDecisionSend(req, res) {
   logSent(t.emp, text.length, r.ok, 'decision');
   if (r.ok) await markSent(card.id, answer);
   sendJson(res, 200, cleared ? { ...r, clearedLine: clip(cleared, 200) } : r);
+}
+// The user's own move on a card ({id, action: hold|unhold, reason}): the card file is changed here. 보류 also tells the
+// session that posted the card, in one line, so it stops waiting; the card is set aside even when that session is gone.
+async function handleDecisionMove(req, res) {
+  const body = await readBody(req);
+  const id = String(body.id || ''); if (!CARD_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
+  const action = String(body.action || ''); const reason = oneLine(body.reason);
+  const r = await moveCard(id, action, reason); if (r.error) return sendJson(res, 200, { ok: false, error: r.error });
+  let notified = null;
+  if (action === 'hold') {
+    const t = resolveTarget(r.card.term, false); const text = holdLine(r.card, reason);
+    if (t.emp) { await clearInputLine(t.emp); const s = await sendTerm(t.emp.workspaceId, t.emp.id, text, true); logSent(t.emp, text.length, s.ok, 'decision-hold'); notified = s.ok; } else notified = false;
+  }
+  sendJson(res, 200, { ok: true, status: r.card.status, notified });
 }
 async function handleDecisionSeen(req, res) {
   const body = await readBody(req);
@@ -820,6 +834,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/shells' || p.startsWith('/api/shells/')) { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 쓸 수 없어요' }); return await handleShells(req, res, p); }
       if (req.method === 'POST' && p === '/api/send') return await handleSend(req, res, q);
       if (req.method === 'POST' && p === '/api/decisions/send') return q.get('demo') === '1' ? sendJson(res, 403, { ok: false, error: '체험 모드에서는 보낼 수 없어요' }) : await handleDecisionSend(req, res);
+      if (req.method === 'POST' && p === '/api/decisions/move') return q.get('demo') === '1' ? sendJson(res, 403, { ok: false, error: '체험 모드에서는 바꿀 수 없어요' }) : await handleDecisionMove(req, res);
       if (req.method === 'POST' && p === '/api/decisions/seen') return q.get('demo') === '1' ? sendJson(res, 403, { ok: false, error: '체험 모드' }) : await handleDecisionSeen(req, res);
       if (req.method === 'POST' && p === '/api/decisions/open') return q.get('demo') === '1' ? sendJson(res, 403, { ok: false, error: '체험 모드에서는 열 수 없어요' }) : await handleDecisionOpen(req, res);
       if (req.method === 'POST' && p === '/api/upload') return await handleUpload(req, res, q);

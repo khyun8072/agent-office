@@ -414,3 +414,24 @@ def test_edit_clear_names(env):
     assert card(env, "A611")["changed"]["what"] == ["상품명 비움", "상품명 1줄 추가"]
     assert run(env, "edit", "--id", "A611", "--clear-names").returncode == 0 and card(env, "A611")["names"] == []
     assert run(env, "edit", "--id", "A611", "--clear-names").returncode == 1  # 비울 것 없음 = 바뀐 것 없음
+
+
+def test_status_hold_is_not_open_and_records_what_it_was(env):
+    """보류: 열린 목록에서 빠지고, 보류 전 상태를 적어 둔다(화면의 「다시 꺼내기」가 그리로 돌린다). 다른 상태로 가면 그 기록은 지운다."""
+    add(env, "A1")
+    run(env, "add", "--id", "A2", "--category", "메인보드", "--ask", OK_ASK, *OK_PROBLEM, "--status", "검수뷰 확인")
+    assert run(env, "status", "--id", "A1", "--status", "보류").returncode == 0
+    assert run(env, "status", "--id", "A2", "--status", "보류").returncode == 0
+    d = json.load(open(env["file"], encoding="utf-8"))
+    assert [i["status"] for i in d["items"]] == ["보류", "보류"]
+    assert [i["held"]["from"] for i in d["items"]] == ["답 필요", "검수뷰 확인"]
+    assert run(env, "check").returncode == 0
+    out = run(env, "list", "--open").stdout
+    assert out.startswith("답할 것 0건") and "A1" not in out
+    assert "A1 [보류]" in run(env, "list").stdout
+    # 보류인 카드를 또 보류해도 처음 적은 상태가 남는다
+    run(env, "status", "--id", "A2", "--status", "보류")
+    assert json.load(open(env["file"], encoding="utf-8"))["items"][1]["held"]["from"] == "검수뷰 확인"
+    run(env, "status", "--id", "A1", "--status", "답 필요")
+    d = json.load(open(env["file"], encoding="utf-8"))
+    assert d["items"][0]["status"] == "답 필요" and "held" not in d["items"][0]

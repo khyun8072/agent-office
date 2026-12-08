@@ -13,8 +13,8 @@ from datetime import datetime
 # 카드 파일은 앱 data 폴더(git 제외 · Desktop 접근 허용 없이 앱이 읽음). 앱 서버의 DECISIONS_FILE 과 같은 자리
 DEFAULT_FILE = os.environ.get("DECISIONS_FILE") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decisions.json")
 DEFAULT_QUEUE = os.path.expanduser("~/Desktop/connect_wave/workspace/NER/05_open추출-병합/harness/queue.json")
-STATUSES = ["답 필요", "검수뷰 확인", "전달됨", "끝"]
-OPEN_STATUSES = ["답 필요", "검수뷰 확인"]
+STATUSES = ["답 필요", "검수뷰 확인", "보류", "전달됨", "끝"]
+OPEN_STATUSES = ["답 필요", "검수뷰 확인"]  # 「답할 것」 · 배지 수에 드는 것(보류는 빠진다)
 USER = "사용자"  # 그 밖의 who 는 답을 다는 세션 이름(결정목록 · 감독-제습기 …) — 화면에서 왼쪽 말풍선
 ONE_CATEGORY = "카드 하나에는 카테고리 하나만 — 여러 카테고리면 카드를 나눈다"
 # 이보다 길면 add · edit 가 저장한 뒤 「길다」 한 줄을 찍는다(거절하지 않는다 · check 는 보지 않는다)
@@ -275,6 +275,11 @@ def cmd_status(a):
     item = find(data, a.id)
     if not item:
         return fail(f"✗ {a.id} 없는 id 다")
+    if a.status == "보류" and item.get("status") != "보류":
+        # 보류 전 상태를 적어 둔다 — 화면의 「다시 꺼내기」가 그 상태로 돌린다
+        item["held"] = {"at": now(), "from": item.get("status") if item.get("status") in OPEN_STATUSES else "답 필요", "reason": ""}
+    elif a.status != "보류":
+        item.pop("held", None)
     item["status"] = a.status
     item["updated"] = now()
     save(a.file, data)
