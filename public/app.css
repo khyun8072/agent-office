@@ -657,7 +657,12 @@ html,body{overscroll-behavior:none}
 .pnl [data-p=approval] .appr.panel .apprraw{max-height:min(38vh,360px)}
 
 .subchip{align-self:flex-start;margin:4px 0;padding:3px 10px;font-size:.82rem;color:#3a2a00;background:#ffe27a;border-radius:12px;cursor:help}
+.midtog{align-self:flex-start;margin:2px 0;padding:2px 10px;font-size:.78rem;color:var(--muted,#9aa3bd);background:none;border:1px dashed var(--line,#3a4160);border-radius:10px;cursor:pointer}
 .intern.done .ispr{animation:none!important;filter:grayscale(.6) brightness(.8)}.intern.done .itag{opacity:.6}
+/* chat text size (user asked bigger): answers 15px -> 17px, own bubbles .95rem -> 17px */
+.amsg .md{font-size:17px;line-height:1.65}
+.msg.me .bub{font-size:17px}
+.amsg .md .md-code,.amsg .md pre{font-size:14px}
 /* Antigravity (agy): green so it does not blur with Claude's orange; its own sprite sheet (same 8x9 grid as claude.png) */
 :root{--agy:#7fd18b}
 .dot.agy,.mdot[data-model=agy],.model[data-model=agy]{background:var(--agy)}

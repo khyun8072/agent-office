@@ -528,14 +528,16 @@ function orgHtml(e) {
 const KEYS = [['enter', 'Enter'], ['esc', 'Esc'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['tab', 'Tab'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['ctrl-c', 'Ctrl+C']];
 function destroyPanel() { stopPolling(); S.panel = null; }
 const nearBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+// at the bottom, new messages pull the view down — unless a reply is being typed: then the view stays and the pill offers them
+const follow = (v) => v.stick && !Object.values(S.panel?.comps || {}).some((c) => c.text.value.trim());
 function makeView(box, pill) {
   const v = { box, pill, stick: true, top: 0, sig: '', count: 0, msgs: [] };
-  box.addEventListener('scroll', () => { if (!box.clientHeight) return; v.top = box.scrollTop; v.stick = nearBottom(box); if (v.stick && pill) pill.hidden = true; });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (v.stick && box.clientHeight) box.scrollTop = box.scrollHeight; }).observe(box);
+  box.addEventListener('scroll', () => { if (!box.clientHeight) return; v.top = box.scrollTop; v.stick = nearBottom(box); if (pill && box.scrollHeight - box.scrollTop - box.clientHeight < 5) pill.hidden = true; });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (follow(v) && box.clientHeight) box.scrollTop = box.scrollHeight; }).observe(box);
   pill?.addEventListener('click', () => { v.stick = true; box.scrollTop = box.scrollHeight; pill.hidden = true; });
   return v;
 }
-function restoreScroll(v) { if (!v.box.clientHeight) return; v.box.scrollTop = v.stick ? v.box.scrollHeight : v.top; }
+function restoreScroll(v) { if (!v.box.clientHeight) return; v.box.scrollTop = follow(v) ? v.box.scrollHeight : v.top; }
 function buildPanel(e) {
   const el = document.createElement('div'); el.className = 'pnl';
   el.innerHTML = `<div class="tabs" role="tablist" aria-label="상세 보기"><button type="button" role="tab" data-tab="chat">대화</button><button type="button" role="tab" data-tab="screen">화면</button><button type="button" role="tab" data-tab="info">정보</button></div>
@@ -548,7 +550,7 @@ function buildPanel(e) {
   <div data-p="comp">${compHtml()}</div>
   <p class="errtxt" data-p="err" role="alert" hidden></p>`;
   const q = (n) => el.querySelector(`[data-p=${n}]`);
-  const P = { el, empId: e.id, demo: S.demo, q, busy: false, timer: null, lines: null, loading: false, chat: null, chatErr: null, chatLoading: false, tab: 'chat', screenTop: 0, expanded: new Set(), views: {} };
+  const P = { el, empId: e.id, demo: S.demo, q, busy: false, timer: null, lines: null, loading: false, chat: null, chatErr: null, chatLoading: false, tab: 'chat', screenTop: 0, expanded: new Set(), pinned: new Set(), views: {} };
   P.views.panel = makeView(q('chat'), q('pill'));
   P.comps = { panel: wireComposer(q('comp'), () => P.empId) };
   q('screen').addEventListener('scroll', () => { if (q('screen').clientHeight) P.screenTop = q('screen').scrollTop; });
@@ -630,9 +632,10 @@ function ctxGaugeHtml(e) {
   return `<span class="ctxg" data-lv="${ctxLv(c.pct)}" title="${esc(ctxTip(c))}" aria-label="문맥 사용량 ${c.pct}%">ctx <span class="segs">${[0, 1, 2, 3, 4].map((i) => `<i${i < lit ? ' class="on"' : ''}></i>`).join('')}</span> <b>${c.pct}%</b></span>`;
 }
 const COLLAPSE_LINES = 25;
+const mkey = (m, i) => `${m.role}:${m.at || i}`;
 function msgHtml(P, m, i, latest, extra = '') {
   const lines = String(m.text || '').split('\n').length;
-  const key = `${m.role}:${m.at || i}`;
+  const key = mkey(m, i);
   const collapsible = !latest && lines > COLLAPSE_LINES; const open = !collapsible || P.expanded.has(key);
   const more = collapsible ? `<button type="button" class="more" data-more="${esc(key)}">${open ? '접기' : `더 보기 (${lines}줄)`}</button>` : '';
   if (m.role === 'peer') { // folded by default: sender only, click to read
@@ -641,6 +644,21 @@ function msgHtml(P, m, i, latest, extra = '') {
   }
   if (m.role === 'user') return `<div class="msg me" data-mk="${esc(key)}"><div class="bub${open ? '' : ' clipped'}">${esc(m.displayText ?? m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
   return `<article class="msg ai" data-mk="${esc(key)}"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
+}
+// progress notes written before a tool call (m.mid) fold into a toggle; every real answer (turn-ending text) stays visible, however many a turn has
+function midFolded(P, msgs) {
+  const isMid = (i) => msgs[i].role === 'assistant' && msgs[i].mid && i < msgs.length - 1 && !P.pinned.has(mkey(msgs[i], i)); // the newest message is never folded
+  let h = '';
+  for (let i = 0; i < msgs.length; i++) {
+    if (isMid(i)) {
+      let j = i; while (j + 1 < msgs.length && isMid(j + 1)) j++;
+      const k = `mid:${msgs[i].at || i}`; const open = P.expanded.has(k);
+      h += `<button type="button" class="midtog" data-more="${esc(k)}" aria-expanded="${open}">중간 메시지 ${j - i + 1}개 ${open ? '접기' : '보기'}</button>`;
+      if (open) for (let x = i; x <= j; x++) h += msgHtml(P, msgs[x], x, false);
+      i = j;
+    } else h += msgHtml(P, msgs[i], i, i === msgs.length - 1 || P.pinned.has(mkey(msgs[i], i)));
+  }
+  return h;
 }
 // mode: undefined = normal refresh, 'bottom' = user just sent (always jump to bottom), 'keep' = re-render in place (expand/collapse)
 function renderChat(force, mode) {
@@ -664,11 +682,15 @@ function renderChatView(P, v, force, mode) {
   const runI = (e?.org?.interns || []).filter((x) => !x.doneAt);
   const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length, !!m.queued]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded], runI.map((x) => x.id)]);
   if (mode === 'bottom') v.stick = true;
+  // the user is reading above: the answer that was newest must not fold or clip when something new arrives under it
+  const prev = v.msgs[v.msgs.length - 1];
+  const arrived = !!(prev && msgs.length && mkey(prev, v.msgs.length - 1) !== mkey(msgs[msgs.length - 1], msgs.length - 1));
   if (!force && sig === v.sig) return;
+  if (arrived && !follow(v)) P.pinned.add(mkey(prev, v.msgs.length - 1));
   const count = msgs.length + pend.length; const grew = v.sig !== '' && (count > v.count || sig !== v.sig);
   v.sig = sig; v.count = count; v.msgs = msgs;
   const live = box.clientHeight > 0;
-  const stick = mode === 'keep' ? false : v.stick; const top = mode === 'keep' && live ? box.scrollTop : v.top;
+  const stick = mode === 'keep' ? false : mode === 'bottom' || follow(v); const top = mode === 'keep' && live ? box.scrollTop : v.top;
   // reading older messages: remember the first visible one and where it sat, so changes above it cannot push the view
   let anchor = null;
   // the panel may have just been re-attached with scrollTop reset to 0: put it back where the user was before measuring,
@@ -676,7 +698,7 @@ function renderChatView(P, v, force, mode) {
   if (live && !stick) { if (Math.abs(box.scrollTop - top) > 1) box.scrollTop = top; const bt = box.getBoundingClientRect().top; const el = [...box.querySelectorAll('[data-mk]')].find((x) => x.getBoundingClientRect().bottom > bt); if (el) anchor = { mk: el.dataset.mk, off: el.getBoundingClientRect().top - bt }; }
   box.innerHTML = (P.chatErr ? `<p class="errtxt">대화를 읽지 못했어요: ${esc(P.chatErr)}</p>` : '') +
     (P.chat == null && !P.chatErr ? '<p class="muted pad">불러오는 중…</p>' : !msgs.length && !pend.length ? '<p class="muted pad">표시할 대화가 없어요.</p>' : '') +
-    msgs.map((m, i) => msgHtml(P, m, i, i === msgs.length - 1)).join('') + pend.map((p, i) => msgHtml(P, p, -1 - i, true, p.queued ? ' · 전송됨 · 대기열에 들어가요 — 지금 작업이 끝나면 읽어요' : ' · 전송됨')).join('') +
+    midFolded(P, msgs) + pend.map((p, i) => msgHtml(P, p, -1 - i, true, p.queued ? ' · 전송됨 · 대기열에 들어가요 — 지금 작업이 끝나면 읽어요' : ' · 전송됨')).join('') +
     (working ? '<div class="msg ai"><div class="bub typing" aria-label="작업 중">작업 중<span>.</span><span>.</span><span>.</span></div></div>' : '') +
     (runI.length ? `<div class="subchip" title="${esc(runI.map((x) => x.description || '(설명 없음)').join('\n'))}">🐥 인턴 ${runI.length}명 작업 중 · ${esc(trunc(runI[0].description || '(설명 없음)', 30))}${runI.length > 1 ? ` 외 ${runI.length - 1}` : ''}</div>` : '');
   if (!live) return; // hidden: restoreScroll() runs when it is shown again
@@ -685,7 +707,7 @@ function renderChatView(P, v, force, mode) {
     box.scrollTop = top;
     const el = anchor && box.querySelector(`[data-mk="${CSS.escape(anchor.mk)}"]`);
     if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.off;
-    v.top = box.scrollTop; v.stick = nearBottom(box); if (grew && !v.stick && mode !== 'keep' && v.pill) v.pill.hidden = false; }
+    v.top = box.scrollTop; v.stick = nearBottom(box); if (grew && !stick && mode !== 'keep' && v.pill) v.pill.hidden = false; }
 }
 // expand/collapse, copy (shared by the panel and the big-chat modal)
 function chatAction(ev) {
