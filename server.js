@@ -334,7 +334,8 @@ async function handleDecisionOpen(req, res) {
   const body = await readBody(req);
   const id = String(body.id || ''); if (!CARD_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
   const { card } = findCard(id); if (!card) return sendJson(res, 404, { ok: false, error: '카드를 찾을 수 없어요' });
-  const r = await reviewPath(card); if (r.error) return sendJson(res, 200, { ok: false, error: r.error });
+  const snap = buildSnapshot({ recent: false });
+  const r = await reviewPath(card, [...snap.floors.map((f) => f.path), ...snap.employees.map((e) => e.worktreePath)]); if (r.error) return sendJson(res, 200, { ok: false, error: r.error });
   execFile('open', r.how === 'ego' ? ['-a', 'ego lite', r.path] : [r.path], { timeout: 10000 }, (err, out, errOut) => sendJson(res, 200, err ? { ok: false, error: clip(errOut || err.message, 300) } : { ok: true, how: r.how }));
 }
 // /clear -> wait until the agent prompt is idle and empty again (poll 500ms, max 10s) -> send the text. Never sends the text if the clear is unconfirmed.

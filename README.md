@@ -75,6 +75,30 @@ Codex 사용량은 설정 없이 `~/.codex/sessions` 기록에서 읽는다.
 - **「세션 닫기」** (상세 맨 아래, 빨간 작은 버튼) — 확인창(세션 제목·모델, 작업 중/결재 대기면 경고 한 줄, 기본 포커스 「취소」) 후 `POST /api/close {employeeId}` → `superset terminals close --local --workspace W --terminal T --json`. 대상은 현재 스냅샷에서만 찾고 체험·퇴근 직원은 거부. 닫아도 대화 기록 파일은 남아 Superset에서 이어서 열 수 있음. 체험 모드에서는 버튼 비활성.
 - `data/sent.log` 마지막 열에 `action=send|clear+send|close|create` 기록(본문은 기록 안 함).
 
+## 내 프로젝트 세션이 사용자에게 물을 때 (결정 카드)
+
+어느 프로젝트 세션이든 사용자에게 정할 것을 물을 때는 대화창에 늘어놓지 말고 결정 카드를 올린다. 앱의 「결정 대기」 화면에 카드로 뜨고, 사용자가 답하면 그 답이 **카드를 올린 세션 터미널에 `[<카테고리> <id>] <답>` 한 줄로** 들어온다(여러 줄 답은 ` / ` 로 이어 붙음).
+
+도구는 `tools/decision_cards.py`(정본), 카드 파일은 `data/decisions.json`(앱 data · git 제외)이다. NER 밖 카드는 `--project` 를 꼭 적는다. 답 받을 터미널은 지금 세션(`SUPERSET_TERMINAL_ID`)이 기본이다.
+
+```bash
+T=~/agent-office/tools/decision_cards.py
+# 올리기 — 물음 하나(90자 이내 · 물음표로 끝남) + 판단할 내용(detail) + 안
+python3 $T add --project help-ai-bot --id B1 --category 배포 \
+  --ask "새 응답 규칙을 오늘 배포할까요?" \
+  --detail $'지금 상황: 시험 40건 중 38건 통과\n남은 문제: 2건은 사내 용어를 잘못 풂\n안을 고르면: ⓐ 오늘 배포 · ⓑ 용어집 보강 뒤 배포' \
+  --option 'ⓐ=오늘 배포' --option 'ⓑ=용어집 보강 뒤 배포' --recommend 'ⓑ — 틀린 2건이 자주 묻는 질문'
+# 고치기 — 안 · 추천 · 물음이 바뀌면 화면에 「바뀜」이 뜬다
+python3 $T edit --id B1 --option 'ⓒ=두 건만 막고 배포' --recommend 'ⓒ — 오늘 내보내되 틀린 2건은 막음'
+# 대화 남기기 — who 는 「사용자」 또는 이 세션 이름(화면 왼쪽 말풍선)
+python3 $T say --id B1 --who help-ai-bot --text '용어집 초안은 docs/용어.md 에 있습니다'
+# 끝내기
+python3 $T status --id B1 --status 끝
+python3 $T list --open; python3 $T check
+```
+
+카드 글 틀: `ask` 는 정할 것 하나만 묻는 한 문장이다. `detail` 은 **지금 상황 → 남은 문제 → 안을 고르면** 순서로 쓰고, 사용자가 이 상자만 읽고 고를 수 있게 한다. `--review` 에 검수 파일(.html · .tsv · .csv · .md)을 주면 「열기」 버튼이 생긴다. 앱이 아는 부서 폴더나 `~/Desktop/connect_wave/.agent_workspace/` 안의 파일만 열린다.
+
 ## 중단 · 문맥 사용량
 
 - **■ 중단** (작업 중인 직원의 입력창 옆 + 상세 헤더) — `POST /api/interrupt {employeeId}` → Superset 호스트 서비스의 `terminal.writeInput`(raw pty 쓰기, CLI 가 쓰는 같은 서비스. `~/.superset/host/*/manifest.json` 의 127.0.0.1 endpoint·토큰을 읽기만 함)으로 ESC 한 글자. throwaway 터미널 실측: Claude Code 「Interrupted · What should Claude do instead?」, Codex 「■ Conversation interrupted」. 대상은 스냅샷에서만 찾고 체험·퇴근·작업 중 아님은 거부, `sent.log` 에 `action=interrupt`. 진행 중인 도구가 있을 때만 확인창. 입력창에서 Esc 만 눌러도 같은 중단(작업 중일 때만, 확인창 없음 · ↑ 이력 보는 중이면 첫 Esc 는 글 복원). 같은 경로로 화면 탭의 Esc/↑/↓ 키 버튼도 동작(`action=key-esc` 등).
