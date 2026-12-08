@@ -1,19 +1,11 @@
-# 인계 (2026-12-08 · 마지막 커밋 75b843d)
+# 인계 (2026-12-08 · 마지막 커밋 e7b8c88)
 
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
-## 맡은 일 — NER 허브 세션 「ner-77」의 「agent-office 다음 단계」 1~4단계
-0단계는 끝났다(아래 완료). 1 → 2 → 3 → 4 순서로 하고, **단계마다 확인 → 그 단계 한 커밋 → `git push origin main` → ner-77 에 보고** 뒤 다음 단계로 간다.
+## 맡은 일 — NER 허브 세션 「ner-77」의 「agent-office 다음 단계」 2~4단계
+0단계 · 카드 글 꼴 · 1단계는 끝났다(아래 완료). 남은 것은 2 → 3 → 4 순서로 하고, **단계마다 확인 → 그 단계 한 커밋 → `git push origin main` → ner-77 에 보고** 뒤 다음 단계로 간다.
 보고: SendMessage 로 `ner-77` 에게 직접 — 첫 줄 `[agent-office 다음 단계] <N>단계 DONE|BLOCKED — 한 줄` + 핵심 수치(+ 찍은 화면 경로). 막히거나 사용자가 정할 것이 생기면 그 단계에서 멈추고 알린다.
 공통: 사용자 실제 작업 세션에는 시험 입력을 보내지 않는다(버릴 세션을 만들어 쓰고 닫은 뒤 `terminals list` 0건 확인). 요구에 없는 화면 정리는 하지 않는다. 비밀값 · `data/` 는 커밋하지 않는다.
-
-### 1단계 — 결정을 매일 쓰는 흐름으로
-- 첫 화면: 왼쪽 메뉴에 「결정」(열린 수 배지)을 「오피스」 위에 둔다. 열린 카드가 있으면 앱을 열 때 그 화면이 먼저 뜬다(없으면 오피스). 지금 대기 창(#modal) 안의 두 칸 결정 화면(renderDecisions · decDetail · decItem · wireDecisions, `public/js/main.js`)을 팝업이 아니라 본문 자리(`#viewReports` 같은 view)에 그린다. 화이트보드 「결정 대기」와 책상 「결정 N」 · 직원 상세 「결정 N」 버튼은 그 화면으로 간다. 대기 창의 「결정」 칸은 없앤다(한 곳만).
-- 알림: 새 열린 카드 · 급함 카드 · 열린 카드의 changed 갱신 때 브라우저 알림. 지금 「알림 켜기」와 30초 묶음 규칙 그대로, 누르면 그 카드가 열림, 처음 연결된 순간의 상태는 알리지 않음. 탭 제목 `(N)` 에 열린 결정 수를 더한다. 급함 소리는 넣지 않는다.
-- 바뀜 경고: 사용자가 그 카드에 답을 쓰기 시작한 뒤 changed.at 이나 안 · 추천 · 정할 것이 바뀌면 입력칸 위에 「쓰는 동안 바뀌었어요 — 안 ⓒ 추가 · 추천 바뀜」, 보내기를 누르면 한 번 확인(「그래도 보내기」 · 「다시 보기」). 쓰던 글은 지우지 않는다.
-- 답한 뒤 흐름: 보내면 다음 열린 카드로(급함 → 목록 순, 없으면 「모두 답했어요」). 키보드: 입력칸 밖에서 a/b/c… = 그 안 기호 넣고 입력칸으로, j/k 또는 ↑↓ = 카드 이동, Enter = 입력칸으로. 입력칸 안은 지금 그대로(Enter 보내기 · Shift+Enter 줄바꿈). 도움말(가이드, main.js `gsec`)에 한 줄.
-- 지난 결정 보기: 「전달됨 · 끝」 카드를 부서 · 카테고리로 걸러 보고 글자로 찾는 칸(정할 것 · detail · 대화에서 찾음). 카드 상세는 지금 상세를 읽기 전용으로.
-- 확인: 시험 서버와 시험 json 으로 640 · 1600 화면 + 알림 발생 조건(새 카드 · 급함 · changed) 각 1회 · 쓰는 중 changed 를 올렸을 때 경고와 확인 · 보낸 뒤 다음 카드 · 키 a/j/k · 찾기.
 
 ### 2단계 — 작은 것들
 - 「완료 보고」 안 읽음: 3일 넘은 안 읽은 보고는 자동으로 읽음 처리(기준일수는 상수 하나). 아래 「안 본 완료 N」 막대와 왼쪽 메뉴 배지가 같은 수를 쓴다. 읽음 상태는 localStorage `ao.acks.v1`(main.js `S.acks` · `isAcked` · `reportsList`).
@@ -28,6 +20,9 @@
 - `public/js/main.js`(약 1,850줄 · 400자 넘는 줄 많음)를 기능별 파일로: 결정 판 · 대화창 · 결재/선택지 상자 · 새 일/부서 · 알림 · 공용(상태 · post). 동작은 바꾸지 않는다. 나누기 전후 같은 시험 데이터에서 주요 화면(오피스 · 직원 상세 대화 · 결정 · 완료 보고 · `?demo=1` 결재 상자)을 찍어 같음을 보인다. 긴 한 줄은 나누는 김에 푼다.
 
 ## 완료 (2026-12-08, 확인한 것)
+- 카드 글 꼴(6400833 · ner-77 이 전한 사용자 추가 지시): 카드에 `problem` · `examples[{name,now,want,why}]` · 안별 `effect`. 상세 순서 = 정할 것 → 뭐가 문제인지 → 예시 → 어떻게 할지 → 검수 파일 → detail(「더 보기」) → 주고받은 말, 두 칸이 없는 옛 카드는 예전 꼴. 도구는 꼴만 거절하고 길이는 저장 뒤 「길다」 줄만 찍는다(`LONG` 상수). pytest 41 통과 · 변이 15개 중 15개 잡힘 · 실제 카드 파일 check exit 0.
+- 1단계(e7b8c88): 결정 판이 본문 `#viewDecisions`(메뉴 「결정」 + 배지, 열린 카드가 있으면 첫 화면). 대기 창의 「결정」 칸 없음. 알림(새 카드 · 급함 · changed, 카드당 30초) · 탭 제목 · 쓰는 동안 바뀜 경고와 보내기 확인 · 보낸 뒤 다음 카드 · 키 a b c / j k / Enter · 「지난 결정」(부서 · 카테고리 · 글 찾기 · 읽기 전용). 시험 47항목 중 47 통과, 화면은 `data/shots-step1/`.
+- ner-77 에 알렸고 아직 답 없는 것: 사용자 전역 `~/.claude/CLAUDE.md` 의 결정 카드 줄이 옛 꼴(90자 · `--detail "지금 상황…"`)이라 그대로 쓰면 add 가 거절된다. 전역 파일은 이 일에서 고치지 않는다.
 - 미커밋 수정 8커밋으로 나눠 push(19dabbc … 0103b8d): 개인 층 인식 · agy/OpenCode · 새 일 모델/effort · 인턴 · 대화창 접기/따라가기 · Esc 중단 표시 · 휴게실 부서별 자리 · 결정 판과 화이트보드 정리.
 - 0단계(75b843d): 카드 파일 `data/decisions.json`(옛 `~/Desktop/connect_wave/.agent_workspace/NER/결정대기_카드.json` 은 `.옮김_20261208` 로 이름만 바꿈 · 옮길 때 두 파일 동일 · 16장). 정본 도구 `tools/decision_cards.py` + `tools/tests/`(pytest 36 통과 · 새 규칙 변이 3개 중 3개 잡힘). 옛 자리 도구는 정본을 exec 해서 `check` exit 0. queue 없으면 카테고리 검사 건너뜀, who 는 아무 세션 이름. 검수 파일 열기 허용 = 층 경로 · 직원 worktree(HOME 아래 2단계 이상) + `~/Desktop/connect_wave/.agent_workspace/`. README 「내 프로젝트 세션이 사용자에게 물을 때」 절(예시를 임시 파일로 실제 실행해 확인).
 
@@ -36,6 +31,8 @@
 - 시험 서버: `PORT=4799 DECISIONS_FILE=<시험 json> DECISIONS_SENT=<...> DECISIONS_SEEN=<...> node server.js`(직원 목록은 실제 Paradev 그대로). 끝나면 PID 로 kill(pkill 은 hook 이 막음).
 - 화면 시험: 헤드리스 Chrome `--headless=new --remote-debugging-port=<포트> --user-data-dir=<새 폴더>` + Node 내장 WebSocket 으로 CDP(Runtime.evaluate · Input.insertText · Emulation.setDeviceMetricsOverride · Page.captureScreenshot). 새 프로필은 사용법 창이 먼저 떠서 `#guideClose` 를 눌러야 한다. 본보기 스크립트는 지난 세션 scratchpad 에 있었지만 사라질 수 있으니 새로 쓴다.
 - 버릴 세션: `~/.paradev/bin/paradev agents create --local --workspace <ws> --agent claude --model haiku --prompt "시험용 버릴 세션입니다. 아무 작업도 하지 말고 '대기'라고만 답하세요." --json` → sessionId. 화면 읽기 `terminals read --local --workspace <ws> --terminal <id>`, 닫기 `terminals close …`, 확인 `terminals list --local --workspace <ws> | grep -c <id>` = 0.
+- 화면 시험 도구(git 제외 · 지워져도 다시 쓰면 됨): `data/test-kit/` 의 `cdp.mjs`(헤드리스 Chrome 드라이버 — launch · ev · key · type · shot · size) · `mkcards2.sh <절대 폴더> <버릴 세션 id>`(시험 카드 열린 3 + 닫힌 3) · `t_step1.mjs <버릴 세션 id>`(1단계 47항목 — 같은 폴더의 `t1/` 을 카드 폴더로 쓰고 `shots/` 에 찍으니 두 폴더를 먼저 만든다. 시험 서버는 `PORT=4799 DECISIONS_FILE=<…>/t1/cards.json DECISIONS_SENT=<…>/t1/sent.json DECISIONS_SEEN=<…>/t1/seen.json node server.js`) · `mutate_cards.py`(카드 도구 변이 시험 — 저장소 폴더에서 실행, 3~4분). 브라우저 알림은 가짜 `Notification` 클래스를 심어 센다(t_step1.mjs 의 INIT).
+- 버릴 세션은 이 세션 워크스페이스(`$SUPERSET_WORKSPACE_ID`)에 만들면 된다. 답 받을 터미널로 쓰려면 카드의 `--reply-terminal` 에 그 sessionId 를 준다.
 - 사용자 Chrome 에는 탭을 띄우지 않는다. .html 검수 파일은 `open -a "ego lite"`.
 
 ## 함정
@@ -43,3 +40,7 @@
 - 한국어 IME: 조합 중(compositionstart~end)에는 다시 그리지 않는다(`S.decComposing` · `S.decHeld`).
 - 결정 판 다시 그리기는 html 문자열이 같으면 건너뛰고, 다를 때 입력 글 · 포커스 · 선택 범위 · 목록/상세 스크롤을 복원한다. 카드별 쓰던 글은 `S.drafts` 의 `dec:<id>`.
 - 「찾지 못했어요」 안내 문구는 그대로 둔다(허브 지시).
+- CSS 클래스 이름 `.main` 은 본문 틀이 쓴다(패딩이 붙음). 새 클래스에 `main` 을 쓰지 않는다(카드 소제목은 `.dsec.dkey`).
+- zsh 는 변수에 담은 명령을 낱말로 쪼개지 않는다(`$T add …` 실패). 시험 명령은 bash 스크립트나 함수로 쓴다. 상대 경로를 스크립트에 넘기면 저장소 안에 시험 파일이 생기니 절대 경로만 쓴다.
+- 실제 호스트라 완료 보고 · 결재 수가 시험 중에도 바뀐다. 수를 비교할 때는 한 번의 evaluate 로 같이 읽는다.
+- 4단계에서 main.js 를 나눌 때: 결정 화면 코드는 `// ================= 「결정」 view =================` 부터 `function closeModal()` 앞까지 한 덩어리다(이미 긴 줄을 풀어 둠). 알림(`notifyDiff`)이 `decIsOpen` · `openDecisions` 를 쓴다.
