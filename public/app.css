@@ -170,7 +170,7 @@ path.edge.hot{animation:dash .7s linear infinite}
 .cell.sel .emp:before{content:"";position:absolute;left:-3px;right:-3px;top:18px;bottom:-2px;border:3px dashed var(--green2);pointer-events:none;z-index:6}
 .bd{right:3px;top:22px;z-index:5;font:800 10.5px/15px var(--mono);padding:0 6px;color:#fff;background:#6d7287;border:2px solid #05060a}
 .bd[data-kind=approval]{display:none}.bd[data-kind=answer]{background:#3f66b8}.bd[data-kind=report]{background:#2a7a4d}.bd[data-kind=unknown]{background:#7a6f94}
-.qbd{position:absolute;right:3px;z-index:5;font:800 10.5px/15px var(--mono);padding:0 5px;color:#fff;background:#b26a00;border:2px solid #05060a}
+.qbd{cursor:pointer;position:absolute;right:3px;z-index:5;font:800 10.5px/15px var(--mono);padding:0 5px;color:#fff;background:#b26a00;border:2px solid #05060a}
 .ibd{position:absolute;right:3px;z-index:5;font:800 10.5px/15px var(--mono);padding:0 5px;color:#3a2a00;background:#ffe27a;border:2px solid #05060a}
 .intern{position:absolute;left:2px;right:2px;display:flex;gap:4px;align-items:flex-start;cursor:help;z-index:3}
 .intern:focus-visible{outline:3px solid var(--green2);border-radius:4px}
@@ -684,12 +684,11 @@ html,body{overscroll-behavior:none}
 .dot.opencode,.mdot[data-model=opencode],.model[data-model=opencode]{background:var(--oc)}
 .emp[data-model=opencode] .spr,.intern[data-model=opencode] .ispr,.agspr.opencode{background-image:url(sprites/opencode.png)}
 .zmenu button[data-model=opencode],.sign .zadd button[data-model=opencode]{background:#6b4fb8}
-/* ===== NER 결정 대기 cards (waiting modal, 「결정」 tab) ===== */
-/* 결정 칸: wide box, list (left) + one card's detail (right); below 760px one pane at a time */
-.modalbox.dec{width:min(1320px,100%);height:88vh;display:flex;flex-direction:column;overflow:hidden}
-.modalbox.dec>*{flex:none}.modalbox.dec .seg{align-self:flex-start}
-.modalbox.dec .waitlist{flex:1;min-height:0;display:block}
-.declay{display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr);gap:16px;height:100%;min-height:0}
+/* ===== 「결정」 view: decision cards ===== */
+/* list (left) + one card's detail (right) fill the window; below 760px one pane at a time */
+#viewDecisions{display:flex;flex-direction:column;gap:12px;min-height:0}
+.dhead{flex:none;display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap}.dhead h1{margin:0;font-size:1.3rem}.dkeys{font-size:.8rem}
+.declay{flex:1;display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr);gap:16px;min-height:0}
 .dlist{overflow:auto;min-height:0;min-width:0;display:grid;align-content:start;gap:16px;padding-right:4px}
 .dgrp{display:grid;gap:4px;min-width:0}
 .dcat{margin:0 0 2px;font-size:.85rem;color:var(--mut);display:flex;gap:6px;align-items:center;overflow-wrap:anywhere}.dcat i{font-style:normal;font:700 .75rem var(--mono);background:#b26a00;color:#fff;border-radius:999px;padding:0 7px}
@@ -704,7 +703,6 @@ html,body{overscroll-behavior:none}
 .durg{background:var(--redbtn);color:#fff;font-weight:800;font-size:.72rem;border-radius:999px;padding:1px 8px;flex:none}
 .dst{font-size:.72rem;font-weight:800;border-radius:999px;padding:1px 8px;flex:none;background:#3f66b8;color:#fff}
 .dst[data-st="검수뷰 확인"]{background:#7a4fb3}.dst[data-st="전달됨"]{background:#5d6b5f}.dst[data-st="끝"]{background:#555}
-.ddone summary{cursor:pointer;color:var(--mut);font-size:.88rem;padding:4px 2px}.ddone[open]{display:grid;gap:12px}
 .ddet{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--card);border:2px solid var(--line);border-radius:12px;overflow:hidden}
 .ddscroll{flex:1;min-height:0;overflow:auto;padding:20px 24px}
 .ddin{max-width:46rem;display:grid;gap:20px;line-height:1.65;min-width:0}
@@ -735,7 +733,7 @@ html,body{overscroll-behavior:none}
   .dex td:empty{display:none}
 }
 .dmore summary{cursor:pointer;color:var(--mut);font-size:.88rem;padding:2px}.dmore[open] summary{margin-bottom:8px}
-.dopt:hover{border-color:var(--amber)}.dopt:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.doptw.rec .dopt{border-color:var(--amber)}
+.dopt:hover{border-color:var(--amber)}.dopt.ro{cursor:default}.doptw:not(.rec) .dopt.ro:hover{border-color:var(--line)}.dopt:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.doptw.rec .dopt{border-color:var(--amber)}
 .dtag{flex:none;background:var(--amber);color:#1b1405;font-weight:800;font-size:.72rem;border-radius:999px;padding:1px 8px;margin-top:3px}
 .dwhy{margin:0 0 0 16px;font-size:.85rem;color:var(--mut);overflow-wrap:anywhere}
 .drec{margin:0;font-size:.9rem;overflow-wrap:anywhere}.drec b{color:var(--amber);margin-right:4px}
@@ -743,13 +741,16 @@ html,body{overscroll-behavior:none}
 .dthread li{justify-self:start;max-width:85%;min-width:0;background:var(--card2);border-radius:12px 12px 12px 4px;padding:8px 12px}
 .dthread li.me{justify-self:end;background:var(--greenbg);border-radius:12px 12px 4px 12px}.dthread li.local{outline:1px dashed var(--green)}
 .dthread small{display:block;color:var(--mut);font-size:.75rem}.dthread div{overflow-wrap:anywhere;font-size:.92rem}
+.ddrift{margin:0 0 6px;font-size:.88rem;font-weight:700;color:var(--amber);overflow-wrap:anywhere}
+.dnone{align-items:center;justify-content:center;font-size:1.1rem;color:var(--mut)}.dnonel{display:none}
+.dpast{display:grid;gap:8px}.dpast select,.dpast input{width:100%;font:inherit;border-radius:8px;border:2px solid var(--line);background:#12162a;color:inherit;padding:6px 10px}
 .dans{flex:none;border-top:2px solid var(--line);padding:10px 14px;background:var(--card)}.dans .errtxt{margin:0 0 6px}
 .dansrow{display:flex;gap:8px;align-items:flex-end}
 .dansrow textarea{flex:1;min-width:0;max-height:30vh;font:inherit;resize:vertical;border-radius:8px;border:2px solid var(--line);background:#12162a;color:inherit;padding:8px 10px}
 @media (max-width:760px){
   .declay{grid-template-columns:minmax(0,1fr)}
   .declay[data-pane=list] .ddet,.declay[data-pane=detail] .dlist{display:none}
-  .dback{display:inline-block}.ddscroll{padding:14px 16px}
+  .dback{display:inline-block}.ddscroll{padding:14px 16px}.dnonel{display:block}.dkeys{display:none}
 }
 .dchg{flex:none;background:#1f6fd1;color:#fff;font-weight:800;font-size:.72rem;border-radius:999px;padding:1px 8px}
 .dchgline{margin:0;font-size:.85rem;color:var(--mut);overflow-wrap:anywhere}
