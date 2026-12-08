@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { HOME, PUBLIC_DIR, DATA_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
 import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
 import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists } from './lib/observer.js';
@@ -49,8 +49,15 @@ const GIT_HEAD = (() => {
   } catch { return 'dev'; }
 })();
 const APP_VERSION = `${GIT_HEAD}-${PUBLIC_HASH}`;
+// one snapshot per 1s tick: SSE pushes and requests reuse it instead of building their own
+const snapCache = new Map(); // recent -> snapshot
+function liveSnapshot(recent = false) {
+  let s = snapCache.get(!!recent);
+  if (!s) { s = buildSnapshot({ recent: !!recent }); snapCache.set(!!recent, s); }
+  return s;
+}
 function snapshot(demo, recent) {
-  return { ...(demo ? buildDemoSnapshot(Date.now(), demoInfo, demoDept) : { ...buildSnapshot({ recent }), decisions: decisionsView() }), version: APP_VERSION };
+  return { ...(demo ? buildDemoSnapshot(Date.now(), demoInfo, demoDept) : { ...liveSnapshot(recent), decisions: decisionsView() }), version: APP_VERSION };
 }
 const hashOf = (snap) => crypto.createHash('sha1').update(JSON.stringify({ ...snap, observedAt: 0 })).digest('hex');
 
@@ -122,13 +129,19 @@ function pushTo(c, memo) {
   c.hash = h;
   c.res.write(`event: state\ndata: ${JSON.stringify(s)}\n\n`);
 }
-setInterval(() => {
-  pollDb();
-  if (!clients.size) return;
-  const memo = new Map();
-  for (const c of clients) { try { pushTo(c, memo); } catch (e) { console.error('sse push failed:', e.message); } }
+// pollDb's reads are async; wait for them up to 500ms, then push whatever is there (a read that hangs keeps its last value)
+let ticking = false;
+setInterval(async () => {
+  if (ticking) return; ticking = true;
+  try {
+    await Promise.race([pollDb(), new Promise((r) => setTimeout(r, 500))]);
+    snapCache.clear();
+    if (!clients.size) return;
+    const memo = new Map();
+    for (const c of clients) { try { pushTo(c, memo); } catch (e) { console.error('sse push failed:', e.message); } }
+  } finally { ticking = false; }
 }, 1000);
-pollDb();
+const firstPoll = Promise.race([pollDb(), new Promise((r) => setTimeout(r, 3000))]);
 
 // ---------- API ----------
 async function handleReport(res, q) {
@@ -268,7 +281,7 @@ function run(args, timeout) {
 function resolveTarget(id, demoFlag) {
   if (demoFlag || String(id).startsWith('demo-')) return { status: 403, error: '체험 모드에서는 보낼 수 없어요' };
   if (!EMPLOYEE_ID_RE.test(String(id))) return { status: 400, error: 'id 형식 오류' };
-  const emp = buildSnapshot({ recent: false }).employees.find((e) => e.id === id);
+  const emp = liveSnapshot(false).employees.find((e) => e.id === id);
   if (!emp) return { status: 404, error: '직원을 찾을 수 없음' };
   if (emp.state === 'offline') return { status: 409, error: '퇴근한 직원에게는 보낼 수 없어요' };
   if (!emp.workspaceId || !/^[A-Za-z0-9_-]{1,64}$/.test(emp.workspaceId)) return { status: 404, error: '워크스페이스를 찾을 수 없음' };
@@ -322,19 +335,19 @@ async function handleDecisionSend(req, res) {
   const cleared = await clearInputLine(t.emp);
   const r = await sendTerm(t.emp.workspaceId, t.emp.id, text, true);
   logSent(t.emp, text.length, r.ok, 'decision');
-  if (r.ok) markSent(card.id, answer);
+  if (r.ok) await markSent(card.id, answer);
   sendJson(res, 200, cleared ? { ...r, clearedLine: clip(cleared, 200) } : r);
 }
 async function handleDecisionSeen(req, res) {
   const body = await readBody(req);
   const id = String(body.id || ''); if (!CARD_ID_RE.test(id) || !findCard(id).card) return sendJson(res, 404, { ok: false, error: '카드를 찾을 수 없어요' });
-  markSeen(id); sendJson(res, 200, { ok: true });
+  await markSeen(id); sendJson(res, 200, { ok: true });
 }
 async function handleDecisionOpen(req, res) {
   const body = await readBody(req);
   const id = String(body.id || ''); if (!CARD_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });
   const { card } = findCard(id); if (!card) return sendJson(res, 404, { ok: false, error: '카드를 찾을 수 없어요' });
-  const snap = buildSnapshot({ recent: false });
+  const snap = liveSnapshot(false);
   const r = await reviewPath(card, [...snap.floors.map((f) => f.path), ...snap.employees.map((e) => e.worktreePath)]); if (r.error) return sendJson(res, 200, { ok: false, error: r.error });
   execFile('open', r.how === 'ego' ? ['-a', 'ego lite', r.path] : [r.path], { timeout: 10000 }, (err, out, errOut) => sendJson(res, 200, err ? { ok: false, error: clip(errOut || err.message, 300) } : { ok: true, how: r.how }));
 }
@@ -559,7 +572,7 @@ function claudeBudget() {
 }
 async function claudeUsage() {
   const b = claudeBudget();
-  const emps = (buildSnapshot({ recent: false }).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, c) => c.lastEventAt - a.lastEventAt).slice(0, 5);
+  const emps = (liveSnapshot(false).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, c) => c.lastEventAt - a.lastEventAt).slice(0, 5);
   let fiveHour = null, week = null;
   for (const e of emps) { // a narrow terminal cuts the status line, so look at a few until both numbers are found
     const r = await readTerm(e.workspaceId, e.id);
@@ -576,7 +589,7 @@ const AGY_BUCKETS = { 'gemini-5h': ['Gemini', '5시간'], 'gemini-weekly': ['Gem
 async function agyUsage() {
   let auth;
   try {
-    const raw = execFileSync('security', ['find-generic-password', '-s', 'gemini', '-a', 'antigravity', '-w'], { timeout: 5000 }).toString().trim();
+    const raw = (await new Promise((resolve, reject) => execFile('security', ['find-generic-password', '-s', 'gemini', '-a', 'antigravity', '-w'], { timeout: 5000 }, (err, out) => (err ? reject(err) : resolve(String(out)))))).trim();
     auth = JSON.parse(raw.startsWith('go-keyring-base64:') ? Buffer.from(raw.slice(18), 'base64').toString('utf8') : raw);
   } catch { return null; } // not signed in on this Mac
   const tok = auth?.token?.access_token; if (!tok) return null;
@@ -675,7 +688,7 @@ async function handleWsCreate(req, res) {
   const args = ['ws', 'create', '--local', '--name', name];
   if (body.floorKey === 'personal') args.push('--session');
   else {
-    const fl = (buildSnapshot({ recent: false }).floors || []).find((f) => f.key === body.floorKey && f.kind === 'project');
+    const fl = (liveSnapshot(false).floors || []).find((f) => f.key === body.floorKey && f.kind === 'project');
     if (!fl) return sendJson(res, 400, { ok: false, error: '층(프로젝트)을 찾을 수 없어요' });
     const branch = String(body.branch ?? '').trim();
     if (!/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(branch) || branch.includes('..')) return sendJson(res, 400, { ok: false, error: '브랜치 이름은 영문·숫자·. _ - / 만 쓸 수 있어요' });
@@ -742,7 +755,7 @@ function slashFor(emp) {
 // committed, commits never pushed); the delete itself refuses while any session in that workspace is still running.
 const gitOut = (cwd, args) => new Promise((resolve) => execFile('git', ['-c', 'core.quotepath=off', '-C', cwd, ...args], { timeout: 8000 }, (err, out) => resolve(err ? null : String(out))));
 async function wsCheck(id) {
-  const snap = buildSnapshot({ recent: false });
+  const snap = liveSnapshot(false);
   const dept = (snap.departments || []).find((d) => d.id === id); if (!dept) return null;
   const active = (snap.employees || []).filter((e) => e.workspaceId === id && e.state !== 'offline').map((e) => e.title);
   const p = dept.worktreePath || ''; let changes = null, unpushed = null, upstream = null;
@@ -807,6 +820,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`Agent Office: http://${HOST}:${PORT}  (read-only, 관측 모델 호출 0회)`));
+firstPoll.then(() => server.listen(PORT, HOST, () => console.log(`Agent Office: http://${HOST}:${PORT}  (read-only, 관측 모델 호출 0회)`)));
 function shutdown() { for (const c of clients) { clearInterval(c.hb); c.res.end(); } server.close(); setTimeout(() => process.exit(0), 300).unref(); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
