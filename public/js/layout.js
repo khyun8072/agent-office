@@ -119,6 +119,13 @@ export function computeLayout(model, u, R, availW, opts = {}) {
   const wingsIn = model.floors.filter((f) => model.depts.some((d) => d.floorKey === f.key)).map((f) => ({ f, depts: model.depts.filter((d) => d.floorKey === f.key) }));
   if (unassigned.length) wingsIn.push({ f: { key: '__un', name: '소속 미확인', path: '워크스페이스 정보 없음' }, depts: [{ id: '__un', name: '소속 미확인', custom: false, branch: '', floorKey: '__un', _items: unassigned }] });
   const L = { cfg: z, R, wings: [], zones: [], edges: [], dividers: [], lounge: null, W: 0, height: 0, lanes: 0 };
+  // lounge sitters wear their department's carpet colour and sit together by department (same order the zones get pal++ below)
+  const palOfDept = new Map(wingsIn.flatMap((b) => b.depts).map((d, i) => [d.id, i]));
+  const nameOfDept = new Map(wingsIn.flatMap((b) => b.depts).map((d) => [d.id, d.name]));
+  L.ldept = new Map(offline.map((it) => [it.id, nameOfDept.get(it.deptId) || '']));
+  L.lpal = new Map(offline.map((it) => [it.id, it.deptId && palOfDept.has(it.deptId) ? palOfDept.get(it.deptId) : palOfDept.get('__un')]));
+  const pk = (it) => L.lpal.get(it.id) ?? 1e9;
+  offline.sort((a, b) => pk(a) - pk(b) || (b.rest ? 1 : 0) - (a.rest ? 1 : 0));
   let x = MARGIN, pal = 0;
   for (const b of wingsIn) {
     const zones = new Map();
