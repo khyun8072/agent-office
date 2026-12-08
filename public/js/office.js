@@ -41,7 +41,7 @@ function spriteStyle(pose, id) {
 }
 
 export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn, onCtx }) {
-  root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo w" data-bo="working" title="작업 중인 직원 강조"><span>작업 중</span><b id="bdWork">0</b></button><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기"><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo d" data-bo="done" title="완료 보고함 열기"><span>완료 보고(24h)</span><b id="bdDone">0</b></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
+  root.innerHTML = '<div class="wall"></div><div class="boardov" role="group" aria-label="오늘 현황판"><button type="button" class="bo a" data-bo="approval" title="결재 대기 목록 열기" hidden><span>결재 대기</span><b id="bdAppr">0</b></button><button type="button" class="bo q" data-bo="decision" title="결정 대기 카드 열기"><span>결정 대기</span><span class="bon"><b id="bdDec">0</b><em id="bdUrg" hidden></em></span></button></div><div class="world"><div class="scaler"></div></div><div class="hud" role="toolbar" aria-label="오피스 현황"></div>';
   const wall = root.querySelector('.wall'), world = root.querySelector('.world'), scaler = root.querySelector('.scaler'), hud = root.querySelector('.hud');
   root.style.setProperty('--plank', url(plankTile())); root.style.setProperty('--wallt', url(wallTile()));
   let model = null, selectedId = null, lastSig = '', hoverEl = null, focusEl = null, bubble = null;
@@ -57,7 +57,7 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     ${art(A.shelf, 'shelf')}${art(A.cooler, 'cooler')}${art(A.plant, 'wplant')}
   </div><div class="baseboard"></div>`;
   const wallrow = wall.querySelector('.wallrow'), spacer = wall.querySelector('.board'), ov = root.querySelector('.boardov');
-  const BOARD_W = 252, BOARD_H = 52;
+  const BOARD_W = 336, BOARD_H = 52;
   const cv = wall.querySelector('#clockCv'), clockTx = wall.querySelector('#clockTx');
   const tick = () => { const d = new Date(); drawClock(cv, d); clockTx.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   tick(); setInterval(tick, 10000);
@@ -86,6 +86,7 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
         <span class="stat${z.sl >= 2 ? ' two' : ''}${z.colw >= 120 ? ' dot' : ''}${z.colw >= 170 && z.sl === 1 ? ' verb' : ''}" style="top:${statTop}px;height:${z.statH}px;--lines:${z.sl}" data-k="${esc(d.kind)}"><i class="mdot" data-model="${esc(it.model)}"></i>${lead ? '<i class="star" aria-label="팀장">★</i>' : ''}<b>${esc(it.title)}</b><em>${esc(d.verb)}</em></span>
         ${it.ctxPct != null && it.ctxPct >= 60 ? `<span class="ctxbar" data-lv="${it.ctxPct > 80 ? 'hi' : 'mid'}" title="문맥 ${it.ctxPct}% 사용${it.ctxPct > 80 ? ' — /clear 를 고려해 보세요' : ''}" style="left:${deskX + 4}px;width:${z.colw - 2 * deskX - 8 > 20 ? z.colw - 2 * deskX - 8 : z.colw - 8}px;top:${statTop + z.statH - 3}px"><i class="on"></i><i${it.ctxPct >= 70 ? ' class="on"' : ''}></i><i${it.ctxPct > 80 ? ' class="on"' : ''}></i></span>` : ''}
         ${it.badge ? `<span class="bd" data-kind="${esc(it.badgeKind || '')}" style="top:${z.sprTop + 10}px">${esc(it.badge)}</span>` : ''}
+        ${it.decN ? `<span class="qbd" title="${esc(`이 세션이 올린 결정 카드 ${it.decN}장 — 상세의 「결정」 버튼으로 열어요`)}" style="top:${z.sprTop + 10 + (it.badge ? 22 : 0) + (nRun ? 22 : 0)}px">결정 ${it.decN}</span>` : ''}
         ${nRun ? `<span class="ibd" title="${esc(`인턴(subagent) ${nRun}명 작업 중`)}" style="top:${z.sprTop + (it.badge ? 32 : 10)}px">🐥${nRun}</span>` : ''}
       </button>${ihtml}</div>`;
   }
@@ -166,15 +167,13 @@ export function createOffice(root, { onSelect, onGuide, onNew, onBoard, onNewIn,
     scaler.style.width = L.W + 'px'; scaler.style.height = L.height + 'px'; scaler.style.transform = s < 1 ? `translate(${Math.round((W - L.W * s) / 2)}px,${Math.round((H - L.height * s) / 2)}px) scale(${s})` : '';
     scaler.innerHTML = h; bubble = scaler.querySelector('.bubble');
     if (keep) scaler.querySelector(`.emp[data-id="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
-    refreshBubble(); applyHl();
+    refreshBubble();
   }
-  const board = { w: ov.querySelector('#bdWork'), a: ov.querySelector('#bdAppr'), d: ov.querySelector('#bdDone') };
-  ov.addEventListener('click', (e) => { const b = e.target.closest('[data-bo]'); if (!b) return; if (b.dataset.bo === 'working') highlightWorking(); else onBoard?.(b.dataset.bo); });
+  const board = { a: ov.querySelector('#bdAppr'), q: ov.querySelector('#bdDec'), u: ov.querySelector('#bdUrg') };
+  ov.addEventListener('click', (e) => { const b = e.target.closest('[data-bo]'); if (b) onBoard?.(b.dataset.bo); });
   // 작업 중 count: pulse the working employees (and dim the rest) for a few seconds; click again to clear
-  let hlOn = false, hlT = 0;
-  function applyHl() { for (const n of scaler.querySelectorAll('.emp[data-id]')) { const w = n.dataset.state === 'working'; n.classList.toggle('hl', hlOn && w); n.classList.toggle('dimmed', hlOn && !w); } }
-  function highlightWorking() { hlOn = !hlOn; clearTimeout(hlT); if (hlOn) hlT = setTimeout(() => { hlOn = false; applyHl(); }, 6000); applyHl(); }
-  function updateBoard(s) { board.w.textContent = s.working; board.a.textContent = s.approval; board.d.textContent = s.done24; }
+  // board: 결정 대기 always (quiet at 0, small 「급함 N」 beside the number); 결재 대기 only while someone waits
+  function updateBoard(s) { board.a.textContent = s.approval; board.a.parentElement.hidden = !s.approval; board.q.textContent = s.decision; board.q.parentElement.parentElement.classList.toggle('zero', !s.decision); board.u.hidden = !s.decUrgent; board.u.textContent = `급함 ${s.decUrgent}`; }
   let hudHtml = '';
   function renderHud(s) {
     s = { ...s, unread: model ? model.items.filter((i) => describe(i).kind === 'done').length : 0 };
