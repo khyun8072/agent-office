@@ -19,6 +19,8 @@ cd ~/agent-office
 - 업데이트: 설치할 때 자동 업데이트를 켜면(`./install.sh --auto-update`) 15분마다 GitHub 새 버전을 받아 서버를 다시 켜고, 열려 있는 화면도 스스로 새로고침한다(기록 `data/update.log`, 이 폴더를 직접 고쳤으면 건너뜀). 비공개 저장소라 그 컴퓨터에서 `gh auth login` + `gh auth setup-git` 이 되어 있어야 한다. 수동: `git pull` 후 `launchctl kickstart -k gui/$(id -u)/com.$USER.agent-office`
 - 제거: `./install.sh --uninstall` (자동 시작만 끄고 폴더는 남김)
 - 설치 없이 한 번만 띄우기: `npm start` (종료는 `Ctrl+C`)
+- 자동 테스트: `npm test` (`node --test test/` — 가짜 HOME 과 임시 data 폴더에서 돌아 실제 기록을 건드리지 않음)
+- 화면 코드: `public/js/main.js`(오피스 · 사이드바 · 화면 전환 · 데이터 연결) + 기능별 파일 `common.js`(상태 · 공용 함수 · post) · `chat.js`(직원 상세 · 대화창) · `composer.js`(입력창 · 파일 올리기) · `approval.js`(결재 · 선택지 상자 · 대기 창) · `notify.js`(알림) · `newtask.js`(새 일 · 부서) · `decisions.js`(결정 화면) · `reports.js`(완료 보고함)
 
 ### Claude 사용 한도 · 터미널 하단 상태줄 (선택)
 
