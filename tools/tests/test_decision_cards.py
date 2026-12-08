@@ -23,19 +23,21 @@ def run(env, *args):
 
 
 OK_ASK = "이대로 서빙할까요?"
-OK_DETAIL = "지금 상황: 가\n안을 고르면: 나"
+OK_PROBLEM = ["--problem", "남은 줄이 있다"]
+OK_OPTIONS = ["--option", "ⓐ=가", "--effect", "ⓐ=내일 나간다", "--option", "ⓑ=나", "--effect", "ⓑ=한 주 밀린다"]
+OK_CARD = OK_PROBLEM + OK_OPTIONS
 
 
-def add(env, iid, cat="메인보드", *extra, ask=OK_ASK, detail=OK_DETAIL):
-    """새 열린 카드 규칙(ask 짧은 물음 · detail 두 단락)을 지키는 기본 카드. ask · detail 은 바꿔 줄 수 있다."""
-    return run(env, "add", "--id", iid, "--category", cat, "--ask", ask, "--detail", detail, *extra)
+def add(env, iid, cat="메인보드", *extra, ask=OK_ASK, base=OK_CARD):
+    """열린 카드 꼴(물음 하나 · problem · 안 둘과 effect)을 지키는 기본 카드. ask 와 base 는 바꿔 줄 수 있다."""
+    return run(env, "add", "--id", iid, "--category", cat, "--ask", ask, *base, *extra)
 
 
 def test_add_then_list(env):
-    r = add(env, "A605", "메인보드", "--option", "ⓐ=a=b", "--name", "상품 전체")
+    r = add(env, "A605", "메인보드", "--option", "ⓒ=a=b", "--effect", "ⓒ=x=y", "--name", "상품 전체")
     assert r.returncode == 0, r.stderr
     d = json.load(open(env["file"], encoding="utf-8"))
-    assert d["items"][0]["options"] == [{"key": "ⓐ", "text": "a=b"}]
+    assert d["items"][0]["options"][2] == {"key": "ⓒ", "text": "a=b", "effect": "x=y"}
     assert d["items"][0]["status"] == "답 필요"
     out = run(env, "list").stdout
     assert "A605" in out and "답할 것 1건 — 메인보드" in out
@@ -155,8 +157,7 @@ def test_slash_category_stored_as_folder_name(tmp_path):
     tool = str((__import__("pathlib").Path(__file__).parent.parent / "decision_cards.py"))
     for i, cat in enumerate(["커피/차", "커피_차"]):
         r = subprocess.run([sys.executable, tool, "--file", str(f), "--queue", str(q), "add",
-                            "--id", f"A{i+1}", "--category", cat, "--ask", "이대로 서빙할까요?",
-                            "--detail", "지금 상황: 가\n안을 고르면: 나"])
+                            "--id", f"A{i+1}", "--category", cat, "--ask", "이대로 서빙할까요?", *OK_CARD])
         assert r.returncode == 0
     assert [i["category"] for i in json.loads(f.read_text())["items"]] == ["커피_차", "커피_차"]
 
@@ -166,7 +167,7 @@ def card(env, iid):
 
 
 def edit_env(env):
-    add(env, "A611", "메인보드", "--option", "ⓐ=가", "--option", "ⓑ=나", "--recommend", "ⓐ · 근거")
+    add(env, "A611", "메인보드", "--option", "ⓒ=다", "--effect", "ⓒ=없던 일이 된다", "--recommend", "ⓐ · 근거")
     add(env, "A612")
     d = json.load(open(env["file"], encoding="utf-8"))
     for i in d["items"]:
@@ -176,11 +177,12 @@ def edit_env(env):
 
 def test_edit_add_and_change_option(env):
     edit_env(env)
-    r = run(env, "edit", "--id", "A611", "--option", "ⓒ=다", "--option", "ⓐ=가2")
+    r = run(env, "edit", "--id", "A611", "--option", "ⓓ=라", "--effect", "ⓓ=새 일", "--option", "ⓐ=가2")
     assert r.returncode == 0, r.stderr
     c = card(env, "A611")
-    assert c["options"] == [{"key": "ⓐ", "text": "가2"}, {"key": "ⓑ", "text": "나"}, {"key": "ⓒ", "text": "다"}]
-    assert c["changed"]["what"] == ["안 ⓒ 추가", "안 ⓐ 글 바뀜"]
+    assert [(o["key"], o["text"]) for o in c["options"]] == [("ⓐ", "가2"), ("ⓑ", "나"), ("ⓒ", "다"), ("ⓓ", "라")]
+    assert c["options"][3]["effect"] == "새 일"
+    assert c["changed"]["what"] == ["안 ⓓ 추가", "안 ⓐ 글 바뀜"]
     assert card(env, "A612")["updated"] == "2000-01-01T00:00:00"
     assert card(env, "A611")["updated"] != "2000-01-01T00:00:00"
 
@@ -188,7 +190,7 @@ def test_edit_add_and_change_option(env):
 def test_edit_drop_option(env):
     edit_env(env)
     assert run(env, "edit", "--id", "A611", "--drop-option", "ⓑ").returncode == 0
-    assert [o["key"] for o in card(env, "A611")["options"]] == ["ⓐ"]
+    assert [o["key"] for o in card(env, "A611")["options"]] == ["ⓐ", "ⓒ"]
     assert card(env, "A611")["changed"]["what"] == ["안 ⓑ 뺌"]
 
 
@@ -217,19 +219,9 @@ def test_edit_no_change_rejected_file_untouched(env):
     assert open(env["file"], encoding="utf-8").read() == before
 
 
-def test_edit_long_ask_rejected_file_untouched(env):
-    # 200자 규칙을 보려고 닫힌 카드(끝)로 바꾼 뒤 201자로 고친다 — 열린 카드는 90자 규칙이 먼저 걸린다
-    edit_env(env)
-    run(env, "status", "--id", "A611", "--status", "끝")
-    before = open(env["file"], encoding="utf-8").read()
-    r = run(env, "edit", "--id", "A611", "--ask", "가" * 201)
-    assert r.returncode == 1 and "200자" in r.stderr
-    assert open(env["file"], encoding="utf-8").read() == before
-
-
 def test_edit_second_overwrites_changed(env):
     edit_env(env)
-    run(env, "edit", "--id", "A611", "--option", "ⓒ=다")
+    run(env, "edit", "--id", "A611", "--option", "ⓓ=라", "--effect", "ⓓ=새 일")
     run(env, "edit", "--id", "A611", "--urgent", "--name", "상품 하나")
     assert card(env, "A611")["changed"]["what"] == ["상품명 1줄 추가", "급함 켬"]
     assert run(env, "edit", "--id", "A611", "--name", "상품 하나").returncode == 1
@@ -254,11 +246,12 @@ def test_detail_and_viewable_review(tmp_path):
     import json
     q = tmp_path / "queue.json"; q.write_text(json.dumps({"카테고리": [{"중분류": "제습기"}]}, ensure_ascii=False))
     f = tmp_path / "cards.json"; bad = tmp_path / "x.json"; bad.write_text("{}"); ok = tmp_path / "x.md"; ok.write_text("x")
-    assert _run(f, q, "add", "--id", "A1", "--category", "제습기", "--ask", OK_ASK, "--detail", OK_DETAIL, "--review", str(bad)).returncode == 1
+    base = ["add", "--id", "A1", "--category", "제습기", "--ask", OK_ASK, *OK_CARD]
+    assert _run(f, q, *base, "--review", str(bad)).returncode == 1
     assert not f.exists()
-    assert _run(f, q, "add", "--id", "A1", "--category", "제습기", "--ask", OK_ASK, "--review", str(ok), "--detail", "지금 상황:\n1. 가\n안을 고르면:\n2. 나").returncode == 0
-    assert json.loads(f.read_text())["items"][0]["detail"] == "지금 상황:\n1. 가\n안을 고르면:\n2. 나"
-    r = _run(f, q, "edit", "--id", "A1", "--detail", "지금 상황:\n1. 다\n안을 고르면:\n2. 나")
+    assert _run(f, q, *base, "--review", str(ok), "--detail", "배경:\n1. 가").returncode == 0
+    assert json.loads(f.read_text())["items"][0]["detail"] == "배경:\n1. 가"
+    r = _run(f, q, "edit", "--id", "A1", "--detail", "배경:\n1. 다")
     assert r.returncode == 0 and "설명 바뀜" in r.stdout
     assert "| 1. 다" in _run(f, q, "list").stdout
 
@@ -268,7 +261,7 @@ def test_other_project_card(tmp_path, monkeypatch):
     q = tmp_path / "queue.json"; q.write_text(json.dumps({"카테고리": [{"중분류": "제습기"}]}, ensure_ascii=False))
     f = tmp_path / "cards.json"
     tool = str(pathlib.Path(__file__).parent.parent / "decision_cards.py")
-    base = [sys.executable, tool, "--file", str(f), "--queue", str(q), "add", "--category", "배포", "--ask", OK_ASK, "--detail", OK_DETAIL]
+    base = [sys.executable, tool, "--file", str(f), "--queue", str(q), "add", "--category", "배포", "--ask", OK_ASK, *OK_CARD]
     env = {k: v for k, v in os.environ.items() if k != "SUPERSET_TERMINAL_ID"}
     assert subprocess.run(base + ["--id", "A1"], env=env).returncode == 1            # NER 인데 queue 밖
     assert subprocess.run(base + ["--id", "B1", "--project", "help-ai-bot"], env=env).returncode == 1   # 터미널 없음
@@ -278,15 +271,9 @@ def test_other_project_card(tmp_path, monkeypatch):
     assert subprocess.run([sys.executable, tool, "--file", str(f), "--queue", str(q), "check"], env=env).returncode == 0
 
 
-def test_open_card_ask_over_90_rejected(env):
-    r = add(env, "A1", "메인보드", ask="가" * 90 + "?")
-    assert r.returncode == 1 and "90자" in r.stderr and not os.path.exists(env["file"])
-    assert add(env, "A2", "메인보드", ask="가" * 89 + "?").returncode == 0
-
-
 def test_open_card_ask_must_end_with_question_mark(env):
     r = add(env, "A1", "메인보드", ask="이대로 서빙한다")
-    assert r.returncode == 1 and "물음표" in r.stderr
+    assert r.returncode == 1 and "물음표" in r.stderr and not os.path.exists(env["file"])
 
 
 def test_open_card_ask_ellipsis_rejected(env):
@@ -295,37 +282,124 @@ def test_open_card_ask_ellipsis_rejected(env):
         assert r.returncode == 1 and "줄임표" in r.stderr
 
 
-@pytest.mark.parametrize("detail,missing", [("안을 고르면: 나", "지금 상황"), ("지금 상황: 가", "안을 고르면"), ("", "지금 상황")])
-def test_open_card_detail_needs_both_paragraphs(env, detail, missing):
-    r = add(env, "A1", "메인보드", detail=detail)
-    assert r.returncode == 1 and f"「{missing}」" in r.stderr
+def test_open_card_needs_problem(env):
+    r = add(env, "A1", base=OK_OPTIONS)
+    assert r.returncode == 1 and "problem 이 없다" in r.stderr
+    assert add(env, "A1", base=OK_OPTIONS + ["--problem", " "]).returncode == 1
+
+
+def test_answer_card_needs_two_options(env):
+    r = add(env, "A1", base=OK_PROBLEM + ["--option", "ⓐ=가", "--effect", "ⓐ=내일 나간다"])
+    assert r.returncode == 1 and "2개 이상" in r.stderr
+    assert add(env, "A2", base=OK_PROBLEM).returncode == 1
+
+
+def test_answer_card_needs_effect_on_every_option(env):
+    r = add(env, "A1", "메인보드", "--option", "ⓒ=다")
+    assert r.returncode == 1 and "안 ⓒ 에 effect 가 없다" in r.stderr
+    assert "ⓐ" not in r.stderr
+
+
+def test_review_card_may_have_no_options(env):
+    assert add(env, "A1", "메인보드", "--status", "검수뷰 확인", base=OK_PROBLEM).returncode == 0
+    assert run(env, "check").returncode == 0
+
+
+def test_recommend_must_start_with_option_key(env):
+    r = add(env, "A1", "메인보드", "--recommend", "지금 판이 낫다")
+    assert r.returncode == 1 and "안 기호로 시작" in r.stderr
+    assert add(env, "A2", "메인보드", "--recommend", "ⓩ — 없는 안").returncode == 1
+    assert add(env, "A3", "메인보드", "--recommend", "ⓑ — 남은 줄이 적다").returncode == 0
+
+
+def test_example_columns_and_truncated_name(env):
+    assert add(env, "A1", "메인보드", "--example", "상품 전체 원문 || 시리즈 빈칸 || 시리즈 n9 || 학습데이터에 1줄뿐", "--example", "설정 파일 || 꺼짐").returncode == 0
+    assert card(env, "A1")["examples"] == [
+        {"name": "상품 전체 원문", "now": "시리즈 빈칸", "want": "시리즈 n9", "why": "학습데이터에 1줄뿐"},
+        {"name": "설정 파일", "now": "꺼짐", "want": "", "why": ""}]
+    for bad in ("상품명만", "상품명 || ", " || 지금", "가 || 나 || 다 || 라 || 마"):
+        r = add(env, "A2", "메인보드", "--example", bad)
+        assert r.returncode == 1 and "--example" in r.stderr, bad
+    for cut in ("상품명… || 빈칸", "상품명... || 빈칸"):
+        r = add(env, "A2", "메인보드", "--example", cut)
+        assert r.returncode == 1 and "잘렸다" in r.stderr
+
+
+def test_effect_needs_existing_option(env):
+    r = add(env, "A1", "메인보드", "--effect", "ⓩ=없는 안")
+    assert r.returncode == 1 and "안 ⓩ 가 없다" in r.stderr
+    assert add(env, "A1", "메인보드", "--effect", "꼴이 아님").returncode == 1
+
+
+def test_edit_effect_problem_examples(env):
+    edit_env(env)
+    r = run(env, "edit", "--id", "A611", "--effect", "ⓐ=모레 나간다", "--problem", "첫 줄", "--problem", "둘째 줄", "--example", "상품 가 || 빈칸 || n9")
+    assert r.returncode == 0, r.stderr
+    c = card(env, "A611")
+    assert c["options"][0]["effect"] == "모레 나간다" and c["problem"] == "첫 줄\n둘째 줄"
+    assert c["changed"]["what"] == ["안 ⓐ 글 바뀜", "예시 1줄 추가", "문제 바뀜"]
+    assert run(env, "edit", "--id", "A611", "--effect", "ⓐ=모레 나간다", "--example", "상품 가 || 빈칸 || n9").returncode == 1  # 바뀐 것 없음
+    r = run(env, "edit", "--id", "A611", "--clear-examples", "--example", "상품 나 || 빈칸")
+    assert r.returncode == 0 and [e["name"] for e in card(env, "A611")["examples"]] == ["상품 나"]
+    assert card(env, "A611")["changed"]["what"] == ["예시 비움", "예시 1줄 추가"]
+    out = run(env, "list").stdout
+    assert "문제: 둘째 줄" in out and "예시: 상품 나 || 빈칸" in out and "ⓐ 가 → 모레 나간다" in out
 
 
 def test_open_card_rules_also_checked_by_check_and_edit(env):
     edit_env(env)
-    assert run(env, "edit", "--id", "A611", "--detail", "지금 상황: 가").returncode == 1
+    before = open(env["file"], encoding="utf-8").read()
+    assert run(env, "edit", "--id", "A611", "--recommend", "근거만").returncode == 1
+    assert run(env, "edit", "--id", "A611", "--drop-option", "ⓑ", "--drop-option", "ⓒ").returncode == 1
+    assert open(env["file"], encoding="utf-8").read() == before
     d = json.load(open(env["file"], encoding="utf-8"))
     d["items"][0]["ask"] = "물음표 없음"
+    d["items"][0]["problem"] = ""
     json.dump(d, open(env["file"], "w", encoding="utf-8"), ensure_ascii=False)
     r = run(env, "check")
-    assert r.returncode == 1 and "✗ A611 열린 카드의 ask 는 물음표" in r.stdout
+    assert r.returncode == 1 and "✗ A611 열린 카드의 ask 는 물음표" in r.stdout and "✗ A611 열린 카드에 problem" in r.stdout
 
 
 @pytest.mark.parametrize("status", ["전달됨", "끝"])
 def test_closed_card_skips_open_rules(env, status):
+    """옛 꼴 카드(problem · effect 없음 · 안 하나 · 추천이 기호로 안 시작)도 닫혀 있으면 check 를 지난다."""
     add(env, "A1")
     d = json.load(open(env["file"], encoding="utf-8"))
     it = d["items"][0]
-    it.update(status=status, ask="x…", detail="")
+    it.update(status=status, ask="x…", detail="", recommend="근거만", options=[{"key": "ⓐ", "text": "가"}])
+    del it["problem"], it["examples"]
     json.dump(d, open(env["file"], "w", encoding="utf-8"), ensure_ascii=False)
     assert run(env, "check").returncode == 0
-    assert run(env, "edit", "--id", "A1", "--ask", "가" * 150).returncode == 0
+    assert run(env, "edit", "--id", "A1", "--ask", "가" * 250).returncode == 0
+
+
+def test_long_fields_warn_but_save(env):
+    long_card = ["--problem", "가" * 61, "--problem", "둘", "--problem", "셋",
+                 "--option", "ⓐ=" + "가" * 21, "--effect", "ⓐ=" + "나" * 61, "--option", "ⓑ=나", "--effect", "ⓑ=짧다",
+                 "--recommend", "ⓑ — " + "다" * 51, "--detail", "라" * 301,
+                 *[x for n in range(4) for x in ("--example", f"상품 {n} || 빈칸")]]
+    r = add(env, "A1", ask="가" * 60 + "?", base=long_card)
+    assert r.returncode == 0, r.stderr
+    warned = [l for l in r.stdout.splitlines() if l.startswith("길다: ")]
+    for label in ("ask 61자", "problem 3줄", "problem 1째 줄 61자", "예시 4줄", "안 ⓐ 이름 21자", "안 ⓐ effect 61자", "추천 이유 51자", "detail 301자"):
+        assert any(l.startswith(f"길다: {label} — ") for l in warned), (label, r.stdout)
+    assert len(warned) == 8 and card(env, "A1")["detail"] == "라" * 301
+    r = run(env, "check")
+    assert r.returncode == 0 and "길다" not in r.stdout   # check 는 꼴만 본다
+    r = run(env, "edit", "--id", "A1", "--urgent")
+    assert r.returncode == 0 and r.stdout.count("길다: ") == 8
+
+
+def test_short_card_prints_no_warning(env):
+    r = add(env, "A1", "메인보드", "--recommend", "ⓐ — " + "다" * 50, "--detail", "라" * 300, ask="가" * 59 + "?",
+            base=["--problem", "가" * 60, "--problem", "둘", "--option", "ⓐ=" + "가" * 20, "--effect", "ⓐ=" + "나" * 60, "--option", "ⓑ=나", "--effect", "ⓑ=짧다"])
+    assert r.returncode == 0 and "길다" not in r.stdout
 
 
 def test_missing_queue_skips_category_check(tmp_path):
     """queue 파일이 없으면 NER 카테고리 검사를 건너뛴다(다른 기기 · 다른 프로젝트에서 죽지 않음)."""
     import json
     f = tmp_path / "cards.json"; q = tmp_path / "없는" / "queue.json"
-    assert _run(f, q, "add", "--id", "C1", "--category", "아무거나", "--ask", OK_ASK, "--detail", OK_DETAIL).returncode == 0
+    assert _run(f, q, "add", "--id", "C1", "--category", "아무거나", "--ask", OK_ASK, *OK_CARD).returncode == 0
     assert _run(f, q, "check").returncode == 0
     assert json.loads(f.read_text())["items"][0]["category"] == "아무거나"

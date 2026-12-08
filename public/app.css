@@ -718,6 +718,23 @@ html,body{overscroll-behavior:none}
 .dopts{display:grid;gap:12px}.doptw{display:grid;gap:4px;min-width:0}
 .dopt{all:unset;box-sizing:border-box;width:100%;display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:2px solid var(--line);border-radius:10px;background:var(--card2);cursor:pointer;line-height:1.55}
 .dopt>span:not(.dtag){flex:1;min-width:0;overflow-wrap:anywhere}.dk{font-size:1.1rem;flex:none}
+.dotx{display:grid;gap:2px}.dname.big{font-weight:800;font-size:1.08rem}.deff{font-size:.92rem;color:var(--mut)}
+/* new card shape: 뭐가 문제인지 · 예시 · 어떻게 할지 */
+.dsec.dkey h4{font-size:.95rem;color:var(--amber)}.dsec.dkey h4 small{color:var(--mut)}
+.dprob{margin:0;padding:0 0 0 1.2em;display:grid;gap:4px;font-size:1.02rem}.dprob li{overflow-wrap:anywhere}
+.ddscroll{container-type:inline-size}
+.dex{width:100%;border-collapse:collapse;font-size:.92rem;line-height:1.5}
+.dex th{text-align:left;font-weight:600;font-size:.78rem;color:var(--mut);padding:4px 10px;border-bottom:2px solid var(--line);white-space:nowrap}
+.dex td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.dex-name{min-width:12em}.dex td.dex-now,.dex td.dex-want{min-width:7.5em}.dex td.dex-why{min-width:10em}.dex-now{color:#ff9b8d}.dex-want{color:#7ee2a4;font-weight:700}.dex-why{color:var(--mut)}
+@container (max-width:560px){
+  .dex thead{display:none}.dex,.dex tbody{display:block}
+  .dex tr{display:grid;gap:4px;padding:10px 12px;margin-bottom:8px;background:var(--bg2);border-radius:8px}
+  .dex td,.dex td.dex-now,.dex td.dex-want,.dex td.dex-why{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px;padding:0;border:0;min-width:0}
+  .dex td:before{content:attr(data-l);font-size:.78rem;color:var(--mut)}
+  .dex td:empty{display:none}
+}
+.dmore summary{cursor:pointer;color:var(--mut);font-size:.88rem;padding:2px}.dmore[open] summary{margin-bottom:8px}
 .dopt:hover{border-color:var(--amber)}.dopt:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.doptw.rec .dopt{border-color:var(--amber)}
 .dtag{flex:none;background:var(--amber);color:#1b1405;font-weight:800;font-size:.72rem;border-radius:999px;padding:1px 8px;margin-top:3px}
 .dwhy{margin:0 0 0 16px;font-size:.85rem;color:var(--mut);overflow-wrap:anywhere}
