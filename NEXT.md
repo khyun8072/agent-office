@@ -8,7 +8,7 @@
 공통: 사용자 실제 작업 세션에는 시험 입력을 보내지 않는다(버릴 세션을 만들어 쓰고 닫은 뒤 `terminals list` 0건 확인). 요구에 없는 화면 정리는 하지 않는다. 비밀값 · `data/` 는 커밋하지 않는다.
 
 ### 2단계 — 작은 것들
-- 「완료 보고」 안 읽음: 3일 넘은 안 읽은 보고는 자동으로 읽음 처리(기준일수는 상수 하나). 아래 「안 본 완료 N」 막대와 왼쪽 메뉴 배지가 같은 수를 쓴다. 읽음 상태는 localStorage `ao.acks.v1`(main.js `S.acks` · `isAcked` · `reportsList`).
+- (멈춤 — ner-77 에 물음, 답 오면 이어서) 「완료 보고」 안 읽음: 3일 넘은 안 읽은 보고는 자동으로 읽음 처리(기준일수는 상수 하나). 확인한 사실: 서버가 보고를 24시간 · 최신 200건만 준다(`lib/observer.js` `recent24` · `slice(0, 200)`, 2026-12-08 14:50 실측 200건이 모두 1.3시간 안)라 3일 기준은 걸리는 보고가 없다. 아래 막대 「안 본 완료 N」은 직원 수(최신 보고를 안 본 직원 · `hasUnread`), 메뉴 배지는 보고 건수(`unackedCount`)라 실측 8 대 200 으로 다르다. 아래 「안 본 완료 N」 막대와 왼쪽 메뉴 배지가 같은 수를 쓴다. 읽음 상태는 localStorage `ao.acks.v1`(main.js `S.acks` · `isAcked` · `reportsList`).
 - 커밋: 이미 한다(단계마다). 미커밋 정리는 0단계 전에 끝냄.
 
 ### 3단계 — 서버가 멈추지 않게
@@ -21,6 +21,7 @@
 
 ## 완료 (2026-12-08, 확인한 것)
 - 세션으로 가기(2단계 맨 위 · 사용자 지적 2026-12-08): 카드 메타 줄 「올린 세션: <제목> →」 → 직원 상세 `#detail` 을 `#main.decside` 로 옮겨 카드 오른쪽에 연다(`S.decSide` · `layout()` · `openDecPoster`). 본문 폭 800px 아래면 오피스 상세로 넘어가고 「← 결정 <번호>」(`S.decReturn` · `backToDecision`). 세션 없으면 「올린 세션을 찾지 못함」, 「지난 결정」은 살아 있을 때만 버튼. 결정 화면의 한 칸 배치는 창 폭 media 가 아니라 `#viewDecisions[data-narrow]`(화면 폭 728px 이하 · `fitDecBox` 가 붙임). 상품명 원문 상자는 예시와 같은 줄을 뺀다(ner-77 요청). 시험 `data/test-kit/t_goto.mjs`(카드 폴더 `t2/` · 화면 `shots2/`) 33항목 중 33 통과, 1단계 시험 47 중 47 통과.
+- 답 칸 올리기(사용자 지적 2026-12-08 · ner-77 전달): 결정 답 칸에 붙여넣기 · 끌어다 놓기 · 「📎 파일」(같은 `uploadFiles`). 답 칸은 자주 다시 그려져서 요소를 붙잡지 않고 `decUploader(id)` 가 그때 화면의 답 칸과 `S.drafts` 에 쓴다(진행 · 오류 글은 `S.decUp`). 문서 drop 은 `dropTarget(ev.target)` — 결정 화면이면 답 칸, 옆 세션 패널 위면 그 입력창. 시험 `data/test-kit/t_upload.mjs`(카드 폴더 `t2/`) 17항목 중 17 통과, 세션으로 가기 33 · 1단계 47 다시 통과.
 - `edit --clear-names`(432d6bb · ner-77 이 넣음): 상품명 원문을 모두 비움, pytest 42 통과.
 - 카드 글 꼴(6400833 · ner-77 이 전한 사용자 추가 지시): 카드에 `problem` · `examples[{name,now,want,why}]` · 안별 `effect`. 상세 순서 = 정할 것 → 뭐가 문제인지 → 예시 → 어떻게 할지 → 검수 파일 → detail(「더 보기」) → 주고받은 말, 두 칸이 없는 옛 카드는 예전 꼴. 도구는 꼴만 거절하고 길이는 저장 뒤 「길다」 줄만 찍는다(`LONG` 상수). pytest 41 통과 · 변이 15개 중 15개 잡힘 · 실제 카드 파일 check exit 0.
 - 1단계(e7b8c88): 결정 판이 본문 `#viewDecisions`(메뉴 「결정」 + 배지, 열린 카드가 있으면 첫 화면). 대기 창의 「결정」 칸 없음. 알림(새 카드 · 급함 · changed, 카드당 30초) · 탭 제목 · 쓰는 동안 바뀜 경고와 보내기 확인 · 보낸 뒤 다음 카드 · 키 a b c / j k / Enter · 「지난 결정」(부서 · 카테고리 · 글 찾기 · 읽기 전용). 시험 47항목 중 47 통과, 화면은 `data/shots-step1/`.
@@ -34,6 +35,7 @@
 - 화면 시험: 헤드리스 Chrome `--headless=new --remote-debugging-port=<포트> --user-data-dir=<새 폴더>` + Node 내장 WebSocket 으로 CDP(Runtime.evaluate · Input.insertText · Emulation.setDeviceMetricsOverride · Page.captureScreenshot). 새 프로필은 사용법 창이 먼저 떠서 `#guideClose` 를 눌러야 한다. 본보기 스크립트는 지난 세션 scratchpad 에 있었지만 사라질 수 있으니 새로 쓴다.
 - 버릴 세션: `~/.paradev/bin/paradev agents create --local --workspace <ws> --agent claude --model haiku --prompt "시험용 버릴 세션입니다. 아무 작업도 하지 말고 '대기'라고만 답하세요." --json` → sessionId. 화면 읽기 `terminals read --local --workspace <ws> --terminal <id>`, 닫기 `terminals close …`, 확인 `terminals list --local --workspace <ws> | grep -c <id>` = 0.
 - 화면 시험 도구(git 제외 · 지워져도 다시 쓰면 됨): `data/test-kit/` 의 `cdp.mjs`(헤드리스 Chrome 드라이버 — launch · ev · key · type · shot · size) · `mkcards2.sh <절대 폴더> <버릴 세션 id>`(시험 카드 열린 3 + 닫힌 3) · `t_step1.mjs <버릴 세션 id>`(1단계 47항목 — 같은 폴더의 `t1/` 을 카드 폴더로 쓰고 `shots/` 에 찍으니 두 폴더를 먼저 만든다. 시험 서버는 `PORT=4799 DECISIONS_FILE=<…>/t1/cards.json DECISIONS_SENT=<…>/t1/sent.json DECISIONS_SEEN=<…>/t1/seen.json node server.js`) · `mutate_cards.py`(카드 도구 변이 시험 — 저장소 폴더에서 실행, 3~4분). 브라우저 알림은 가짜 `Notification` 클래스를 심어 센다(t_step1.mjs 의 INIT).
+- 2단계 화면 시험(같은 `data/test-kit/`, 시험 서버는 `t2/` 를 카드 폴더로): `mkcards_goto.sh <…>/t2 <버릴 세션 id>`(시험 카드 + 예시와 겹치는 상품명 · 세션 없는 카드) → `t_goto.mjs <id>`(세션으로 가기 33항목) · `t_upload.mjs <id>`(답 칸 올리기 17항목 — N1 에 답을 보내니 다시 돌릴 때는 카드를 새로 만든다 · `SUPERSET_WORKSPACE_ID` 필요). 헤드리스 Chrome 은 창 크기를 바꿔도 resize 이벤트를 늦게 주는 때가 있어 시험이 기다렸다가 없으면 직접 쏜다. t_step1 은 도는 사이 실제 세션의 「완료」 알림이 끼면 알림 수 2항목이 빨개진다(다시 돌리면 통과).
 - 버릴 세션은 이 세션 워크스페이스(`$SUPERSET_WORKSPACE_ID`)에 만들면 된다. 답 받을 터미널로 쓰려면 카드의 `--reply-terminal` 에 그 sessionId 를 준다.
 - 사용자 Chrome 에는 탭을 띄우지 않는다. .html 검수 파일은 `open -a "ego lite"`.
 
