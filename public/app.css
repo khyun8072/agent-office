@@ -745,7 +745,8 @@ html,body{overscroll-behavior:none}
 .dnone{align-items:center;justify-content:center;font-size:1.1rem;color:var(--mut)}.dnonel{display:none}
 .dpast{display:grid;gap:8px}.dpast select,.dpast input{width:100%;font:inherit;border-radius:8px;border:2px solid var(--line);background:#12162a;color:inherit;padding:6px 10px}
 .dans{flex:none;border-top:2px solid var(--line);padding:10px 14px;background:var(--card)}.dans .errtxt{margin:0 0 6px}
-.dansrow{display:flex;gap:8px;align-items:flex-end}
+.dansrow{display:flex;gap:8px;align-items:flex-end}.dansbtns{display:grid;gap:6px;flex:none}
+.dans.dropping{outline:2px dashed var(--amber);outline-offset:-4px}.dans .dupl{margin:6px 0 0}.dans .dupl:empty{display:none}
 .dansrow textarea{flex:1;min-width:0;max-height:30vh;font:inherit;resize:vertical;border-radius:8px;border:2px solid var(--line);background:#12162a;color:inherit;padding:8px 10px}
 /* data-narrow (set by fitDecBox): the view is 728px or less — a small window, or the session panel open beside it */
 #viewDecisions[data-narrow] .declay{grid-template-columns:minmax(0,1fr)}

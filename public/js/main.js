@@ -11,7 +11,7 @@ const S = {
   data: null, conn: 'connecting', connErr: null, gen: 0,
   models: { claude: true, codex: true, agy: true, opencode: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
   selectedId: null, view: 'office',
-  waitFilter: 'all', modalOpen: false, decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decMore: new Set(), decMode: 'open', decPast: { proj: '', cat: '', q: '' }, decBase: new Map(), decAllDone: false, booted: false, decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false, decSide: false, decReturn: null,
+  waitFilter: 'all', modalOpen: false, decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decMore: new Set(), decMode: 'open', decPast: { proj: '', cat: '', q: '' }, decBase: new Map(), decAllDone: false, booted: false, decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false, decSide: false, decReturn: null, decUp: new Map(),
   acceptMode: 'auto', acks: {},
   seqs: new Map(), played: new Set(),
   detail: { id: null, key: '' },
@@ -1157,21 +1157,29 @@ async function uploadFiles(text, errEl, files) {
   text.focus();
 }
 // a file dropped anywhere in the window (chat, office, ...) goes to the open session's composer; never let the browser open it
-function dropTarget() {
+// On the 「결정」 view it goes to the answer box of the card on screen — unless it lands on the session panel open beside the card.
+function dropTarget(at) {
   if (!$('#newDlg').hidden) return { root: $('#newForm'), addFiles: (l) => uploadFiles(nd.prompt, nd.err, l) };
-  const P = S.panel; if (!P || S.demo) return null; return P.comps.panel || null;
+  if (S.demo) return null;
+  if (S.view === 'decisions' && !(decSideOn() && at?.closest?.('#detail'))) {
+    const ans = $('#viewDecisions .dans'); return ans ? { root: ans, dec: true, addFiles: decUploader(ans.querySelector('[data-dans]').dataset.dans) } : null;
+  }
+  return S.panel?.comps.panel || null;
 }
-const clearDropping = () => { document.body.classList.remove('filedrag'); $('#newForm').classList.remove('dropping'); for (const c of Object.values(S.panel?.comps || {})) c.root.classList.remove('dropping'); };
+const clearDropping = () => {
+  document.body.classList.remove('filedrag'); $('#newForm').classList.remove('dropping'); $('#viewDecisions .dans')?.classList.remove('dropping');
+  for (const c of Object.values(S.panel?.comps || {})) c.root.classList.remove('dropping');
+};
 document.addEventListener('dragover', (ev) => {
   if (![...(ev.dataTransfer?.types || [])].includes('Files')) return;
-  ev.preventDefault(); const c = dropTarget(); ev.dataTransfer.dropEffect = c ? 'copy' : 'none';
-  document.body.classList.toggle('filedrag', !!c); if (c) c.root.classList.add('dropping');
+  ev.preventDefault(); clearDropping(); const c = dropTarget(ev.target); ev.dataTransfer.dropEffect = c ? 'copy' : 'none';
+  document.body.classList.toggle('filedrag', !!c && !c.dec); if (c) c.root.classList.add('dropping');
 });
 document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget) clearDropping(); });
 document.addEventListener('drop', (ev) => {
   const l = [...(ev.dataTransfer?.files || [])]; if (!l.length) return; ev.preventDefault();
   clearDropping();
-  const c = dropTarget(); if (!c) { toast('먼저 직원을 눌러 대화창을 연 뒤 파일을 놓아 주세요'); return; }
+  const c = dropTarget(ev.target); if (!c) { toast('먼저 직원을 눌러 대화창을 연 뒤 파일을 놓아 주세요'); return; }
   c.addFiles(l);
 });
 const stopping = new Set();
@@ -1533,6 +1541,22 @@ function backToDecision() {
   setView('decisions'); $('#viewDecisions .ddet .dq')?.focus({ preventScroll: true });
 }
 
+// ---- files into an answer (paste · drop · 📎): the same upload as a session's composer (uploadFiles), the path goes into the answer.
+// The answer box is re-drawn whenever a card changes, so the upload does not hold on to elements: it writes to whichever box shows
+// this card at that moment and always to the card's draft; its progress · error line is kept in S.decUp for the same reason.
+function decUploader(id) {
+  const live = () => $(`#viewDecisions [data-dans="${CSS.escape(id)}"]`);
+  const draft = () => S.drafts.get('dec:' + id) || '';
+  const text = {
+    get value() { return live()?.value ?? draft(); }, set value(v) { const t = live(); if (t) t.value = v; setDecDraft(id, v); },
+    get selectionStart() { return live()?.selectionStart ?? draft().length; }, set selectionStart(n) { const t = live(); if (t) t.selectionStart = n; },
+    get selectionEnd() { return live()?.selectionEnd ?? draft().length; }, set selectionEnd(n) { const t = live(); if (t) t.selectionEnd = n; },
+    dispatchEvent() {}, focus() { live()?.focus(); },
+  };
+  const err = { set textContent(v) { if (v) S.decUp.set(id, v); else S.decUp.delete(id); const p = $(`#viewDecisions [data-dupl="${CSS.escape(id)}"]`); if (p) p.textContent = v; } };
+  return (files) => uploadFiles(text, err, files);
+}
+
 // ---- 「쓰는 동안 바뀌었어요」: what the card looked like when the user started typing its answer
 const decSig = (i) => ({ at: i.changed?.at || 0, ask: i.ask, rec: i.recommend, opts: i.options.map((o) => [o.key, `${o.text}\n${o.effect || ''}`]) });
 function setDecDraft(id, v) {
@@ -1621,7 +1645,9 @@ function decDetail(i, ro) {
   const thread = i.thread.length ? `<section class="dsec"><h4>주고받은 말</h4><ol class="dthread">${i.thread.map(decThreadHtml).join('')}</ol></section>` : '';
   const answer = ro ? '' : `<div class="dans">${drift ? `<p class="ddrift" role="status">쓰는 동안 바뀌었어요 — ${esc(drift.join(' · '))}</p>` : ''}${err ? `<p class="errtxt">${esc(err)}</p>` : ''}<div class="dansrow">`
     + `<textarea data-dans="${esc(i.id)}" rows="2" aria-label="${esc(i.id)} 답" placeholder="답 — Enter 보내기 · Shift+Enter 줄바꿈 (줄바꿈은 「 / 」로 바뀌어 한 줄로 가요)"></textarea>`
-    + `<button type="button" class="btn" data-dsend="${esc(i.id)}" ${sending ? 'disabled' : ''}>${sending ? '보내는 중…' : '보내기'}</button></div></div>`;
+    + `<div class="dansbtns"><button type="button" class="btn ghost small" data-dattach="${esc(i.id)}" title="파일을 올려 경로를 답에 넣어요 — 답 칸에 끌어다 놓거나 붙여넣어도 돼요">📎 파일</button>`
+    + `<button type="button" class="btn" data-dsend="${esc(i.id)}" ${sending ? 'disabled' : ''}>${sending ? '보내는 중…' : '보내기'}</button></div></div>`
+    + `<p class="errtxt dupl" data-dupl="${esc(i.id)}" role="status">${esc(S.decUp.get(i.id) || '')}</p></div>`;
   const body = fresh ? [problem, i.examples.length ? decExamplesHtml(i) : '', names, options, review, more, thread] : [detail, review, names, options, thread];
   return `<div class="ddet" data-did="${esc(i.id)}"><div class="ddscroll"><div class="ddin">
     <button type="button" class="dback" data-dback>← 목록</button>
@@ -1779,6 +1805,14 @@ function wireDecisions() {
     const t = e.target.closest('[data-dans]');
     if (t && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendDecision(t.dataset.dans); }
   });
+  // pasted files · images, and the 📎 picker (one file input outside the re-drawn html)
+  box.addEventListener('paste', (e) => {
+    const t = e.target.closest('[data-dans]'); const l = [...(e.clipboardData?.files || [])]; if (!t || !l.length) return;
+    e.preventDefault(); decUploader(t.dataset.dans)(l);
+  });
+  const file = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true, id: 'decFile' }); let fileFor = null;
+  document.body.appendChild(file);
+  file.addEventListener('change', () => { const l = [...file.files]; file.value = ''; if (l.length && fileFor) decUploader(fileFor)(l); });
   box.addEventListener('toggle', (e) => { const d = e.target.closest?.('[data-dmore]'); if (d) S.decMore[d.open ? 'add' : 'delete'](d.dataset.dmore); }, true);
   box.addEventListener('click', async (e) => {
     const md = e.target.closest('[data-dmode]'); if (md) { S.decMode = md.dataset.dmode; S.decPane = 'list'; S.decSel = null; rerenderDec(); return; }
@@ -1786,6 +1820,7 @@ function wireDecisions() {
     if (e.target.closest('[data-dall]')) { S.decEmp = null; rerenderDec(); return; }
     if (e.target.closest('[data-dback]')) { S.decPane = 'list'; rerenderDec(); box.querySelector('.ditem[aria-current="true"]')?.focus(); return; }
     const fr = e.target.closest('[data-dfrom]'); if (fr) return openDecPoster(fr.dataset.dfrom);
+    const at = e.target.closest('[data-dattach]'); if (at) { fileFor = at.dataset.dattach; file.click(); return; }
     const op = e.target.closest('[data-dopt]'); if (op) return pickDecOption(op.dataset.dopt, op.dataset.k);
     const rv = e.target.closest('[data-dreview]');
     if (rv) { try { await post('/api/decisions/open', { id: rv.dataset.dreview }); toast('열었어요'); } catch (err) { toast(`열지 못했어요: ${err.message}`); } return; }
