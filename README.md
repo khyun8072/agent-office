@@ -104,9 +104,13 @@ python3 $T say --id B1 --who help-ai-bot --text '용어집 초안은 docs/용어
 python3 $T status --id B1 --status 끝
 python3 $T status --id B1 --status 보류
 python3 $T list --open; python3 $T check
+# 이 세션이 답을 받는 열린 카드(답 필요 · 검수뷰 확인 · 보류) — 「id · 주제 · 물음」 한 줄씩(다른 터미널 것은 --terminal <id>)
+python3 $T mine
 ```
 
 사용자가 화면에서 카드를 보류하면 답 대신 `[<카테고리> <id>] 보류 — <사유>` 한 줄(사유가 없으면 `[<카테고리> <id>] 보류`)이 온다. 그 카드의 답을 기다리지 말고 그 결정이 필요 없는 일을 이어 간다. 사용자가 다시 꺼내 답하면 여느 답처럼 온다.
+
+사용자가 카드 화면이 아니라 대화로 답을 정했으면 그 카드는 올린 세션이 닫는다(`status --id <id> --status 끝` · 물음이나 안이 바뀌었으면 `edit` · 미루자고 하면 `--status 보류`). 잊지 않게 `tools/hooks/decision_remind.py` 를 Claude Code 설정의 `hooks.UserPromptSubmit` 에 `{"hooks": [{"type": "command", "command": "python3 ~/agent-office/tools/hooks/decision_remind.py"}]}` 로 등록해 두면, 사용자가 글을 보낼 때마다 이 터미널의 열린 카드를 한 줄로 일러 준다(카드 답 꼴 글이거나 카드가 없거나 터미널을 모르면 아무것도 찍지 않는다).
 
 카드의 칸 — 화면은 이 순서로 「뭐가 문제인지 · 예시 · 어떻게 할지」를 보인다.
 

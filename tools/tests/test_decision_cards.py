@@ -446,3 +446,41 @@ def test_status_by_session_drops_closed_by_user_mark(env):
     assert run(env, "check").returncode == 0
     assert run(env, "status", "--id", "A1", "--status", "끝").returncode == 0
     assert "closed" not in json.load(open(env["file"], encoding="utf-8"))["items"][0]
+
+
+def run_as(env, term, *args):
+    """SUPERSET_TERMINAL_ID 를 정해서(None 이면 없이) 돌린다 — 시험을 돌리는 세션의 값이 섞이지 않게."""
+    e = {k: v for k, v in os.environ.items() if k != "SUPERSET_TERMINAL_ID"}
+    if term is not None:
+        e["SUPERSET_TERMINAL_ID"] = term
+    return subprocess.run([sys.executable, TARGET, "--file", env["file"], "--queue", env["queue"], *args],
+                          capture_output=True, text=True, env=e)
+
+
+def test_mine_lists_open_cards_of_this_terminal(env):
+    """mine: 이 터미널이 답을 받는 열린 카드(답 필요 · 검수뷰 확인 · 보류)만 「id · 주제 · 물음」 한 줄씩."""
+    r = run_as(env, "t-me", "mine")
+    assert (r.returncode, r.stdout) == (0, "")  # 파일이 없으면 0장
+    run(env, "reply-terminal", "--terminal", "t-top")
+    add(env, "A1")  # 답 받을 터미널 없음 → 파일의 기본값(t-top)
+    add(env, "A2", "가습기", "--reply-terminal", "t-me", ask="가습기는 이대로 둘까요?")
+    add(env, "A3", "메인보드", "--reply-terminal", "t-me")
+    add(env, "A4", "메인보드", "--reply-terminal", "t-me")
+    add(env, "A5", "메인보드", "--reply-terminal", "t-other")
+    run(env, "add", "--id", "A6", "--category", "메인보드", "--ask", OK_ASK, *OK_PROBLEM, "--status", "검수뷰 확인", "--reply-terminal", "t-me")
+    run(env, "status", "--id", "A3", "--status", "보류")
+    run(env, "status", "--id", "A4", "--status", "끝")
+    r = run_as(env, "t-me", "mine")
+    assert r.returncode == 0
+    assert r.stdout.splitlines() == ["A2 · 가습기 · 가습기는 이대로 둘까요?", f"A3 · 메인보드 · {OK_ASK} (보류)", f"A6 · 메인보드 · {OK_ASK}"]
+    assert run_as(env, "t-top", "mine").stdout.splitlines() == [f"A1 · 메인보드 · {OK_ASK}"]
+    assert run_as(env, "t-me", "mine", "--terminal", "t-other").stdout.splitlines() == [f"A5 · 메인보드 · {OK_ASK}"]
+    assert run_as(env, "t-nobody", "mine").stdout == ""
+    run(env, "status", "--id", "A2", "--status", "전달됨")
+    assert "A2" not in run_as(env, "t-me", "mine").stdout
+
+
+def test_mine_needs_a_terminal(env):
+    add(env, "A1")
+    r = run_as(env, None, "mine")
+    assert r.returncode == 1 and "터미널" in r.stderr and r.stdout == ""
