@@ -1,0 +1,46 @@
+// public/js/approval.js parsers on real Claude permission dialogs (measured 2026-12-08): what the request is about in one line,
+// the file of a Create dialog, the command without its "│" gutter, the options, and footer chords that one button cannot send.
+// The browser module imports DOM helpers; the parsers do not use them, so the imports are dropped and the rest is loaded as is.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+let A;
+before(async () => {
+  const src = fs.readFileSync(new URL('../public/js/approval.js', import.meta.url), 'utf8').replace(/^import .*$/mg, '');
+  A = await import('data:text/javascript,' + encodeURIComponent('const esc = (s) => String(s);\n' + src));
+});
+const lines = (n) => fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8').split('\n').map((l) => l.replace(/\s+$/, ''));
+
+test('명령 실행 창: 한 줄 요약은 실행할 명령, Claude 설명은 따로, 선택지 4개', () => {
+  const L = lines('screen-real-dialog.txt'); const d = A.parseDialog(L);
+  assert.equal(d.kind, '명령 실행'); assert.equal(d.target, 'echo hi > ao-approval-test.txt');
+  assert.deepEqual(d.desc, ['Write "hi" to ao-approval-test.txt in the working directory']); assert.equal(d.questionKo, '진행할까요?');
+  assert.deepEqual(A.parseChoices(L).map((c) => c.n), ['1', '2', '3', '4']);
+  assert.equal(A.optionKo(A.parseChoices(L)[3].label), '거절');
+});
+
+test('긴 명령: 「│」 테두리를 벗긴 명령이 요약과 본문에', () => {
+  const d = A.parseDialog(lines('screen-dialog-bash-long.txt'));
+  assert.match(d.target, /^python3 -c "print\(sum/); assert.match(d.body, /^python3 /);
+  assert.equal(A.optionKo(A.parseChoices(lines('screen-dialog-bash-long.txt'))[1].label), '허락 + 앞으로 묻지 않기: python3 *'); // "don’t" (curly)
+});
+
+test('새 파일 창: 슬래시 없는 파일 이름도 파일로(설명으로 보내지 않음)', () => {
+  const d = A.parseDialog(lines('screen-dialog-create.txt'));
+  assert.equal(d.kind, '새 파일 만들기'); assert.deepEqual(d.files, ['notes.md']); assert.equal(d.target, 'notes.md'); assert.deepEqual(d.desc, []);
+  assert.equal(d.questionKo, 'notes.md 파일을 만들까요?');
+});
+
+test('꼬리말: 「ctrl+x r」 같은 두 키 조합은 버튼으로 만들지 않고 Esc 취소는 남김', () => {
+  const keys = A.parseHints(lines('screen-real-dialog.txt')).map((h) => h.key);
+  assert.ok(keys.includes('esc')); assert.ok(!keys.includes('ctrl-x'));
+});
+
+test('결재 상자 HTML: 맨 위 한 줄 요약, 화면 원문은 접힌 「더 보기」 안에', () => {
+  const h = A.approvalHtml('x', lines('screen-real-dialog.txt'), '');
+  assert.match(h, /<p class="dlgwhat"[^>]*><b>명령 실행<\/b> <code>echo hi > ao-approval-test.txt<\/code>/);
+  assert.ok(h.indexOf('dlgwhat') < h.indexOf('apprbtns')); assert.match(h, /<details class="apprmore"><summary>터미널 화면 그대로 보기/);
+  assert.ok(!h.includes('class="dlgbody"')); // a one-line command is not shown twice
+  assert.match(A.approvalHtml('x', lines('screen-dialog-create.txt'), ''), /<pre class="dlgbody"> 1 시험 메모<\/pre>/); // a new file's text is
+});

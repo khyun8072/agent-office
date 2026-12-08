@@ -1,0 +1,32 @@
+ ▝▝   ▝▝   /tmp/apt
+
+
+❯ /clear                                                                                                                
+
+❯ Bash 도구로 이 계산을 실행하고 결과 숫자만 알려 주세요: python3 -c "print(sum(1 for n in range(2,3000000) if all(n%p  
+  for p in range(2,int(n**0.5)+1))))"                                                                                   
+ 
+  Ran 1 shell command 
+
+⏺ 216816
+ 
+✻ Worked for 15s · done 4:28 PM
+
+❯ Write 도구로 notes.md 파일을 새로 만들고 내용은 '시험 메모' 한 줄로 하세요.                                           
+
+⏺ Write(notes.md)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Create file
+ notes.md
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 시험 메모
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create notes.md?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel

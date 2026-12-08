@@ -35,21 +35,26 @@ export function parseDialog(lines) {
   const titleEn = D[titleI].trim(); const kind = DLG_KIND.find(([re]) => re.test(titleEn))?.[1] || '';
   const dash = (l) => /^\s*╌{8,}\s*$/.test(l); const d1 = D.findIndex(dash); const d2 = D.findLastIndex(dash);
   const note = (a, b) => D.slice(a, b).map((l) => l.trim()).filter((l) => l && !/^Tip:/i.test(l));
-  const body = d1 >= 0 && d2 > d1 ? D.slice(d1 + 1, d2).map((l) => l.replace(/^ /, '')).join('\n').replace(/^\n+|\s+$/g, '') : '';
+  const body = d1 >= 0 && d2 > d1 ? D.slice(d1 + 1, d2).map((l) => l.replace(/^ (│ ?)?/, '')).join('\n').replace(/^\n+|\s+$/g, '') : '';
   const desc = d1 >= 0 && d1 < qi ? [...note(titleI + 1, d1), ...note(d2 + 1, qi)] : note(titleI + 1, qi);
   const q = D[qi].trim(); let m;
   const qKo = /^do you want to proceed\?$/i.test(q) ? '진행할까요?' : (m = /^do you want to create (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 만들까요?` : (m = /^do you want to make this edit to (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 이렇게 고칠까요?` : (m = /^do you want to (?:allow|let) .*?(fetch|read|use|run)/i.exec(q)) ? '허락할까요?' : '';
-  const isPath = (l) => /^[~.\w-]*\/\S*$/.test(l); // the file a Create/Edit dialog is about
-  return { kind, titleEn, files: desc.filter(isPath), desc: desc.filter((l) => !isPath(l)), body, question: q, questionKo: qKo };
+  // the file a Create/Edit/Read dialog is about: a path, or (file dialogs) the bare name on the line under the title ("notes.md")
+  const fileDlg = /^(create|edit|read|delete|remove|write)\b.*\b(file|notebook)|^read$/i.test(titleEn);
+  const isPath = (l, i) => /^[~.\w-]*\/\S*$/.test(l) || (fileDlg && i === 0 && /^[^\s/]+\.\w{1,8}$/.test(l));
+  const files = desc.filter(isPath); const rest = desc.filter((l, i) => !isPath(l, i));
+  // 「무엇을 하려는지」 in one line: the file, else the command's first line, else Claude's first line
+  const target = files[0] || (/^bash/i.test(titleEn) && body ? body.split('\n').find((l) => l.trim())?.trim() || '' : '') || rest[0] || '';
+  return { kind, titleEn, files, desc: rest, body, target, question: q, questionKo: qKo };
 }
 // a permission option -> what pressing it means, in Korean (the English original stays under it)
 export function optionKo(label) {
-  const t = label.replace(/\s+/g, ' ').trim(); let m;
+  const t = label.replace(/\s+/g, ' ').replace(/[‘’]/g, "'").trim(); let m; // the screen writes "don’t
   if (/^yes$/i.test(t)) return '허락 — 이번 한 번만';
   if (/^no\b/i.test(t)) return /tell claude/i.test(t) ? '거절 — Claude에게 다르게 하라고 말하기' : '거절';
   if (/switch to auto mode/i.test(t)) return '허락 + 자동 모드로 바꾸기 (이후 결재는 Claude가 스스로 판단)';
   if (/accept edits/i.test(t)) return '허락 + 이 세션 동안 파일 수정은 묻지 않기';
-  if ((m = /^yes, (?:and )?(?:always allow|don't ask again for) (.+?)(?: from this project| for this session)?$/i.exec(t))) return `허락 + 앞으로 묻지 않기: ${m[1].replace(/^access to /i, '')}${/from this project/i.test(t) ? ' (이 프로젝트)' : /for this session/i.test(t) ? ' (이 세션)' : ''}`;
+  if ((m = /^yes, (?:and )?(?:always allow|don't ask again for):? (.+?)(?: from this project| for this session)?$/i.exec(t))) return `허락 + 앞으로 묻지 않기: ${m[1].replace(/^access to /i, '')}${/from this project/i.test(t) ? ' (이 프로젝트)' : /for this session/i.test(t) ? ' (이 세션)' : ''}`;
   if (/^yes\b/i.test(t)) return '허락 — ' + t.replace(/^yes,?\s*(and\s*)?/i, '');
   return '';
 }
@@ -76,10 +81,10 @@ export function approvalHtml(id, lines, attrs) {
   return `<div class="appr${panel ? ' panel' : ''}"><b>${dlg ? '결재' : panel ? '설정 창' : '선택지'}</b> <small>— ${dlg ? '무엇을 허락할지 읽고 버튼을 누르세요.' : panel ? '← → 로 탭(Status·Config·Usage·Stats)을 바꾸고, ↑↓ 로 내려 보고, Esc 로 닫아요.' : '↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.'}</small>
     ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
     ${dlg ? '' : ch.length || sl ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
-    ${dlg ? `<div class="dlg"><p class="dlgkind"><b>${esc(dlg.kind || dlg.titleEn)}</b> 허락 요청${dlg.kind ? ` <small>${esc(dlg.titleEn)}</small>` : ''}</p>
-      ${dlg.files.length ? `<p class="dlgdesc"><small>파일</small> <code>${esc(dlg.files.join(' '))}</code></p>` : ''}
+    ${dlg ? `<div class="dlg"><p class="dlgwhat" title="${esc(dlg.titleEn)}"><b>${esc(dlg.kind || dlg.titleEn)}</b>${dlg.target ? ` <code>${esc(dlg.target.length > 160 ? dlg.target.slice(0, 160) + '…' : dlg.target)}</code>` : ' 허락 요청'}</p>
+      ${dlg.files.length > 1 ? `<p class="dlgdesc"><small>파일</small> <code>${esc(dlg.files.join(' '))}</code></p>` : ''}
       ${dlg.desc.length ? `<p class="dlgdesc"><small>Claude 설명</small> ${esc(dlg.desc.join(' '))}</p>` : ''}
-      ${dlg.body ? `<pre class="dlgbody">${esc(dlg.body)}</pre>` : ''}
+      ${dlg.body && dlg.body !== dlg.target ? `<pre class="dlgbody">${esc(dlg.body)}</pre>` : ''}
       <p class="apprq">${esc(dlg.questionKo || dlg.question)}${dlg.questionKo ? ` <small>${esc(dlg.question)}</small>` : ''}</p></div>`
     : v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
     ${ch.length ? `<div class="apprbtns${dlg ? ' dlgopts' : ''}">${ch.map((c) => { const ko = dlg ? optionKo(c.label) : ''; return `<button type="button" class="btn ghost${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${ko ? `${esc(ko)}<small>${esc(c.label)}</small>` : esc(c.label)}</button>`; }).join('')}</div>` : ''}
@@ -118,6 +123,7 @@ export function parseHints(lines) {
   // footer lines only: they join hints with '·' or say "x to y" (a list item like "↓ Ok" is not a hint)
   for (const l of (lines || []).slice(-6).filter((x) => x.includes('·') || /\s(to|for)\s/i.test(x))) for (const seg of l.split('·')) {
     const m = /^\s*(ctrl\+[a-z]|enter\/↓|enter|esc|tab|space|←\/→|↑\/↓|↑|↓|s)\s+(?:(?:to|for)\s+)?([a-z][a-z /]{1,40}?)\s*$/i.exec(seg); if (!m) continue; // Codex writes "enter select · esc back"
+    if (/^ctrl/i.test(m[1]) && /^[a-z] /i.test(m[2])) continue; // a chord ("ctrl+x r to report …"): one button cannot send it
     const act = m[2].toLowerCase(); const ko = HINT_KO[act] || act; const kn = m[1].toLowerCase();
     if (kn.startsWith('ctrl+')) { const k = 'ctrl-' + kn.slice(5); if (!seen.has(k)) { seen.add(k); out.push({ key: k, label: `Ctrl+${kn.slice(5).toUpperCase()} ${ko}` }); } continue; }
     for (const k of HINT_KEYS[m[1].toLowerCase()] || []) if (!seen.has(k)) { seen.add(k); out.push({ key: k, label: HINT_KEYS[m[1].toLowerCase()].length > 1 ? KEY_GLYPH[k] : `${KEY_GLYPH[k]} ${ko}` }); }
