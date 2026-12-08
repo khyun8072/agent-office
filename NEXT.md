@@ -2,10 +2,23 @@
 
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
-## 맡은 일 — 「agent-office 다음 단계」 2~4단계 (끝)
-0~4단계와 카드 글 꼴은 모두 끝났다(아래 완료). 맡은 일 가운데 남은 것은 없다. 새 일은 맡긴 세션이 다시 정한다.
-보고: 맡긴 세션 터미널에 한 줄로 직접(줄바꿈 없이 · 구분은 「 / 」) — `superset terminals send --local --workspace 578b5054-98e5-4767-bac8-0a7c89967a84 --terminal 091dbbe8-fb5e-4229-a743-8b1f7eabb7de --text "[agent-office 다음 단계] <N>단계 DONE|BLOCKED — 한 줄 / 핵심 수치 / 찍은 화면 경로"`. (「SendMessage 로 ner-77」은 이름이 바뀌어 안 닿는다.) 막히거나 사용자가 정할 것이 생기면 결정 카드(`tools/decision_cards.py add --project agent-office …`)로 올리고 그 단계만 미룬 채 다음으로 간다.
-공통: 사용자 실제 작업 세션에는 시험 입력을 보내지 않는다(버릴 세션을 만들어 쓰고 닫은 뒤 `terminals list` 0건 확인). 요구에 없는 화면 정리는 하지 않는다. 비밀값 · `data/` 는 커밋하지 않는다.
+## 맡은 일 — 「결재 대기를 잘 보이게」 (2026-12-08 · 맡긴 세션 터미널 091dbbe8 이 전한 사용자 지시 · ①부터)
+근거 화면 `data/uploads/20261208-154536-image.png`: 일하는 중인 세션이 「결재」로 떠 있고 선택지 상자에 터미널 끝부분만 보인다. 셋을 순서대로 하고 **단계마다 확인 → 커밋 → `git push origin main` → 실서버 다시 켜고 버전 확인** 뒤 다음으로 간다. 사용자가 정할 것이 생기면 결정 카드(`tools/decision_cards.py add --project agent-office …`)로 올리고 나머지는 계속 간다. 사용자 실제 세션에는 시험 입력을 보내지 않는다.
+보고: 끝나거나 막히면 맡긴 세션 터미널에 한 줄(줄바꿈 없이 · 구분 「 / 」) — `superset terminals send --local --workspace 578b5054-98e5-4767-bac8-0a7c89967a84 --terminal 091dbbe8-fb5e-4229-a743-8b1f7eabb7de --text "[agent-office 결재 대기] DONE|BLOCKED — 한 줄 / 핵심 수치 / 찍은 화면 경로"`.
+공통: 버릴 세션 · 시험 터미널은 쓰고 닫은 뒤 `terminals list` 0건 확인. 비밀값 · `data/` 는 커밋하지 않는다.
+
+### ① 잘못 잡힌 결재 걸러 내기 — 원인 재현 끝, 코드는 아직 안 고침
+- 지금: `lib/observer.js` buildSnapshot 은 last_event_type 이 PermissionRequest 면 무조건 approval(+ `waiting`).
+- **원인(재현함 2026-12-08 16:2x)**: bypass(권한 자동) 세션에서 Claude Code 의 내장 안전 검사(예: `rm -rf $S/$d` 처럼 변수가 든 지우기)가 확인 요청을 만들면 PermissionRequest hook 이 불리고, 요청은 사람 없이 곧바로 거절(「the permission prompt timed out, or none was shown」)되고 세션은 계속 일한다. 그 턴이 끝나 Stop 이 올 때까지 host.db 는 PermissionRequest 로 남는다. 재현 대상은 이 일을 하던 세션 자신(4967dada · 개인 작업)이었다: `/api/state` 에서 approval + waiting 에 들어 있는데 화면 끝은 `· Dilly-dallying… (50s …)` / 빈 `❯` 입력줄 / `⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt`, 번호 선택지 없음.
+- 고칠 방향: 서버가 PermissionRequest 직원의 화면을 틱마다 비동기로 읽어(host-service `terminal.snapshot` — server.js `readTerm` 과 같은 길, 직원마다 진행 중 표시) 판정을 캐시하고, buildSnapshot 은 그 판정을 쓴다 — 화면에 번호 선택지(클라이언트 `public/js/approval.js` 의 `parseChoices` · `menuOpen` 규칙과 같게, 서버 쪽은 `lib/screen.js` 에 함수로)가 있으면 approval, 선택지가 없고 `esc to interrupt`(`lib/screen.js` BUSY_RE)가 있으면 working(stateSource 'screen'), 아직 못 읽었으면 지금처럼 approval. 판정 함수는 `test/` 에 화면 글 예시(위 거짓 결재 · 아래 진짜 결재)로 테스트를 넣고 변이로 빨개지는지 본다(`data/test-kit/mutate_tests.py` 에 항목 추가).
+- **진짜 결재 재현 방법**(확인한 것): `paradev terminals create --local --workspace $SUPERSET_WORKSPACE_ID --json` 로 일반 터미널 → `terminals send … --text "cd /tmp && claude --model haiku '시험용입니다. Bash 로 정확히 이 명령 하나만 실행하세요: echo hi > /tmp/ao-approval-test.txt'"` → 폴더 신뢰 창이 뜨면 `--keys down,enter` → Paradev 가 직원으로 묶는다(Stop 까지 확인함). 이 Claude 는 auto mode 로 떠서 묻지 않고 실행해 버렸다. `--keys shift+tab` 한 번이면 `⏸ manual mode on`(그다음 accept edits → plan → auto 순). manual 로 바꾼 뒤 같은 터미널에 새 지시(Bash 로 파일 쓰기)를 보내면 진짜 선택지 창이 뜰 것 — 아직 확인 안 함. 거짓 결재 쪽은 bypass 버릴 세션(`agents create`)에 안전 검사에 걸리는 명령을 시키면 되지만, 지시문에 그 명령을 그대로 쓰면 이 세션의 안전 검사가 먼저 막는다(우회하지 말 것) — 실제 세션에서 다시 나오면 그 화면을 읽기만 해서 확인해도 된다.
+- 쓰던 시험 터미널 88dfdc66 은 닫았다(list 0건).
+
+### ② 진짜 결재는 내용을 뽑아 보여 준다
+맨 위에 「무엇을 하려는지」(실행할 명령 · 고칠 파일) 한 줄, 선택지는 화면에 뜬 항목 그대로 버튼, 터미널 원문은 「더 보기」로 접기. 뽑지 못하면 지금처럼 원문. 이미 있는 것: `public/js/approval.js` 의 `parseDialog`(종류 · Claude 의 설명 · 명령/파일) · `optionKo` · `approvalHtml` · `renderApproval` · 대기 창 `renderModal`.
+
+### ③ 결재를 「결정」 화면에 합친다
+「답할 것」 목록 맨 위에 급한 카드로(메뉴 배지 · 탭 제목 수 · 알림 · 키보드 · 보낸 뒤 다음 카드 그대로), 답하면 그 세션 터미널로(키는 지금 결재 상자와 같은 `/api/key`). 「대기 중인 항목」 창의 결재 탭은 겹치니 없애거나 결정 화면 링크로 — 정한 것을 보고에 적는다. 결정 화면 코드는 `public/js/decisions.js`, 알림 `notify.js`, 탭 제목 `updateTabTitle`.
 
 ## 완료 (2026-12-08, 확인한 것)
 - 4단계 테스트(a385070): `npm test`(= `node --test test/`) 14개 — decisions(읽기 · 깨진 파일 · sent 와 카드 갱신 겹침 · 답 한 줄 ` / ` · 검수 파일 경로 검사) · transcript(숨김 · peer · queued · 접힘 mid · 보고 본문 · 홈 밖/jsonl 아님 거부) · observer/org(중단됨 · 분리됨 · 휴게실 · 결재 · 보고 목록) · server(답 받을 터미널 없음 → 안 보냄, sent 기록 없음). 가짜 HOME(`test/helpers.js` 가 host.db 와 transcript 를 만듦)과 `AO_DATA_DIR`(새 환경변수 · 시험용 data 폴더)로 돌아 실제 기록을 건드리지 않는다. 변이 `data/test-kit/mutate_tests.py` 14개 중 14개 잡힘(되돌리기는 저장해 둔 글을 다시 쓰고 해시 비교, git checkout 안 씀). 그 김에 `lib/decisions.js` 의 `answerLine` 을 server 에서 꺼내 씀, `refresh()` 는 도는 중이면 그 promise 를 돌려줌.
