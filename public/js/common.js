@@ -12,7 +12,7 @@ export const S = {
   data: null, conn: 'connecting', connErr: null, gen: 0,
   models: { claude: true, codex: true, agy: true, opencode: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
   selectedId: null, view: 'office',
-  decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decMore: new Set(), decMode: 'open', decPast: { proj: '', cat: '', q: '' }, decBase: new Map(), decAllDone: false, booted: false, decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false, decSide: false, decReturn: null, decUp: new Map(),
+  decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decMore: new Set(), decMode: 'open', decPast: { proj: '', cat: '', q: '' }, decBase: new Map(), decAllDone: false, booted: false, decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false, decHoldFor: null, decSide: false, decReturn: null, decUp: new Map(),
   acceptMode: 'auto', acks: {},
   seqs: new Map(), played: new Set(),
   detail: { id: null, key: '' },

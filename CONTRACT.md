@@ -7,7 +7,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 의존성 없음. Node 22.5+ 내장 모듈만(`node:http`, `node:sqlite`, `node:fs`, `node:child_process`). npm 설치·번들러 없음.
 - 서버는 **127.0.0.1에만** 연다. Host·Origin 검사. 밖으로 나가는 네트워크 없음. **관측을 위한 모델 호출 0회**(화면에 표시).
 - 앱 밖의 파일은 **읽기만** 한다. `host.db`는 `{ readOnly: true }`. Superset·Claude·Codex 설정·기록을 바꾸지 않는다.
-  예외는 사용자가 누른 동작뿐: 세션에 입력 보내기, 새 세션·워크스페이스·터미널 만들기, 닫기, 중단(Esc), 결정 카드의 검수 파일 열기(macOS `open`).
+  예외는 사용자가 누른 동작뿐: 세션에 입력 보내기, 새 세션·워크스페이스·터미널 만들기, 닫기, 중단(Esc), 결정 카드의 검수 파일 열기(macOS `open`), 결정 카드 보류 · 다시 꺼내기(카드 파일에서 그 카드만 고침).
   `install.sh --with-statusline`만 Claude `settings.json`에 상태줄 한 항목을 넣는다(백업 후, 기존 상태줄이 있으면 그대로 둠).
 - 앱이 쓰는 파일은 `data/`(git 제외)에만: `projects.json`, `departments.json`, `reports-seen.json`, `shells.json`,
   `sent.log`(시각·대상·글자 수·성공 여부만, **본문 없음**), `uploads/`(7일 뒤 자동 삭제), `server.log`,
@@ -26,7 +26,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 | 화면·결재 선택지 | host-service `terminal.snapshot`(약 2ms, 실패하면 `superset terminals read`) |
 | 부서 간 지시 | transcript의 `superset agents create`/`terminals send` 호출, 24시간 |
 | 인턴 | 결과가 아직 없는 `Agent`/`Task` 도구 호출 |
-| 결정 대기 카드 | `data/decisions.json`(어느 프로젝트 세션이든 `tools/decision_cards.py` 로 씀, 앱은 읽기만 · 시험은 `DECISIONS_FILE`·`DECISIONS_SENT`·`DECISIONS_SEEN` 환경변수로 바꿈). 꼴: `{updated, reply_terminal, items:[{id, category, bet, ask, problem(뭐가 문제인지 · 줄바꿈으로 여러 줄), examples[{name,now,want,why}], names[], options[{key,text,effect(고르면 생기는 일)}], recommend, review, urgent, status(답 필요·검수뷰 확인·전달됨·끝, 그 밖은 답 필요로 봄), thread[{who,at,text}], updated, detail(더 볼 배경, 마크다운 · 없어도 됨), changed{at, what[]}, project(없으면 NER), reply_terminal(카드별, 없으면 맨 위 값)}]}`. 없거나 깨지면 0 |
+| 결정 대기 카드 | `data/decisions.json`(어느 프로젝트 세션이든 `tools/decision_cards.py` 로 씀. 앱은 읽고, 사용자가 누른 보류 · 다시 꺼내기 때만 그 카드의 `status` · `held` · `thread` · `updated` 를 고쳐 도구와 같은 꼴로 파일을 바꿔 놓는다 · 시험은 `DECISIONS_FILE`·`DECISIONS_SENT`·`DECISIONS_SEEN` 환경변수로 바꿈). 꼴: `{updated, reply_terminal, items:[{id, category, bet, ask, problem(뭐가 문제인지 · 줄바꿈으로 여러 줄), examples[{name,now,want,why}], names[], options[{key,text,effect(고르면 생기는 일)}], recommend, review, urgent, status(답 필요·검수뷰 확인·보류·전달됨·끝, 그 밖은 답 필요로 봄), held{at, from(보류 전 상태), reason} (보류일 때만), thread[{who,at,text}], updated, detail(더 볼 배경, 마크다운 · 없어도 됨), changed{at, what[]}, project(없으면 NER), reply_terminal(카드별, 없으면 맨 위 값)}]}`. 없거나 깨지면 0 |
 | 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
 
 ## 상태 → 화면
@@ -41,6 +41,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 화이트보드는 「결정 대기 N」 한 칸(0 이면 강조색 없이, 열린 급함 카드가 있으면 「급함 N」)과 결재가 1 이상일 때만 뜨는 「결재 대기」뿐이다. 「결재 대기」는 결정 화면의 첫 결재 카드로 간다(예전 「대기 중인 항목」 창은 없앴다).
 - 결재 카드: 결재 대기(`waiting` 의 approval) 직원마다 한 장이 「답할 것」 맨 위 「결재」 묶음에 급함으로 붙는다(id `appr:<terminal>:<lastEventAt>`, 세션 필터 「결정 N」을 켜면 그 세션 것만). 목록 줄 = 세션 제목 — 무엇을 허락하는지(화면을 읽은 뒤), 상세 = 층 · 요청 시각 · 「세션: <제목> →」(옆에 대화 열기) + 직원 상세와 같은 결재 상자. 버튼은 그 세션 터미널로 키(`/api/key`)를 보낸다. 번호 · Enter · Esc 를 보내면 다음 카드로 간다(다른 결재 먼저, 그다음 급한 카드, 없으면 목록에서 그다음). 키보드: j/k 로 오가고 Enter 는 고른 선택지 버튼에 초점만 옮긴다(키 하나로 허락이 가지 않게). 결정 화면이 열려 있으면 결재 카드 화면을 2초마다 읽는다. 메뉴 「결정」 배지 · 위 경로 「답할 것 N건」 = 열린 결정 + 결재, 앱을 열 때 결재만 있어도 결정 화면이 먼저 뜬다. 결재 알림을 누르면 그 결재 카드.
 - 결정 카드는 본문의 「결정」 화면 한 곳에서만 본다(왼쪽 메뉴 「결정」 + 열린 수 배지, 「오피스」 위). 열린 카드(N = 답 필요 + 검수뷰 확인)가 있으면 앱을 열 때 이 화면이 먼저 뜬다. 화이트보드 「결정 대기 N」 · 책상 「결정 N」 · 직원 상세 「결정 N」이 모두 이 화면으로 간다. 「답할 것」은 카테고리별 묶음(project 가 둘 이상이면 부서 → 카테고리)에 급함이 위, 「지난 결정」은 전달됨 · 끝 카드를 부서 · 카테고리로 거르고 글(정할 것 · detail · 주고받은 말)로 찾으며 상세는 읽기 전용이다. 왼쪽 목록 + 오른쪽 상세(760px 아래는 한 칸). 상세는 정할 것 아래로 「뭐가 문제인지」(`problem`) · 「예시」(`examples` 표 — 예시 · 지금 · 맞는 값 · 왜, 좁으면 줄마다 카드) · 「어떻게 할지」(안 이름 + `effect`, 추천 안에 딱지와 이유) · 검수 파일 · `detail`(「더 보기」로 접힘) · 주고받은 말 순서다. `problem` 과 `examples` 가 없는 옛 카드는 `detail` 을 정할 것 바로 아래 연한 상자로 전부 보이고 그 아래 상품명 · 안이 온다.
+- 보류: 열린 카드의 답 칸 아래 「보류」를 누르면 사유 한 줄 칸이 열린다(비워도 됨 · Enter 나 「보류하기」 · Esc 나 「취소」). 서버(`/api/decisions/move`)가 카드를 「보류」로 바꾸고 `held` 와 주고받은 말에 「보류 — <사유>」 한 줄을 남긴 뒤, 답 받을 터미널에 `[<카테고리> <id>] 보류 — <사유>`(사유가 없으면 `[<카테고리> <id>] 보류`) 한 줄을 보내 그 세션이 답을 기다리지 않게 한다. 그 세션이 없어도 카드는 보류되고 화면이 「알리지는 못했어요」라고 알린다. 보류 카드는 「답할 것」 · 메뉴 배지 · 위 경로 · 탭 제목 · 책상 「결정 N」 · 화이트보드 수에서 빠지고 「보류」 탭(「답할 것」과 「지난 결정」 사이)에 모인다. 보류 탭의 카드는 읽기 전용이고 「다시 꺼내기」가 보류 전 상태(기록이 없으면 「답 필요」)로 돌린다(주고받은 말에 「다시 꺼냄」 · 세션에는 보내지 않음). 세션도 `status --status 보류` 로 보류할 수 있다.
 - 바뀜: `changed.at` 이 그 카드를 연 시각보다 새로우면 목록 줄에 「바뀜」, 상세 위에 「바뀜 HH:MM — what」, what 의 「안 ⓧ 추가」는 그 안 버튼에 「새 안」. 상세에 보이면 연 것으로 친다(`/api/decisions/seen`).
 - 세션별: 답 받을 터미널(카드 `reply_terminal`, 없으면 맨 위)이 그 직원인 열린 카드 수를 책상에 「결정 N」, 책상 「결정 N」과 직원 상세의 「결정 N」 버튼은 그 세션 카드만 걸러 연다(「전체 보기」로 풀림). 화이트보드 수는 전체.
 - 올린 세션으로 가기: 카드 상세의 메타 줄에 「올린 세션: <세션 제목> →」(답 받을 터미널의 직원, 퇴근 · 없음이면 「올린 세션을 찾지 못함」 — 보내기가 거절되는 조건과 같다. 「지난 결정」은 세션이 살아 있을 때만 버튼). 누르면 결정 화면을 떠나지 않고 그 직원 상세 패널이 카드 오른쪽에 열린다(패널은 줄의 절반까지, 결정 화면 폭이 728px 아래가 되면 목록 · 카드 한 칸씩). 본문 폭이 800px 아래면 오피스의 직원 상세로 넘어가고 상세 머리에 「← 결정 <번호>」가 생겨 그 카드(와 「지난 결정」 여부)로 돌아온다. 쓰던 답은 그대로 남는다.
@@ -54,7 +55,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 
 ## HTTP API (`PORT`, 기본 4777)
 - 읽기: `GET /api/state`, `/api/events`(SSE), `/api/report?id=`, `/api/employee?id=`, `/api/chat?id=`, `/api/screen?id=`, `/api/usage`, `/api/shells`, `/api/shells/screen?id=`, `GET·PUT /api/projects/info`, `/api/departments/info`(409 충돌 감지)
-- 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`, `/api/decisions/send`({id, text}), `/api/decisions/open`({id}), `/api/decisions/seen`({id})
+- 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`, `/api/decisions/send`({id, text}), `/api/decisions/move`({id, action: hold·unhold, reason} → {ok, status, notified}), `/api/decisions/open`({id}), `/api/decisions/seen`({id})
 - `?demo=1`: 가상 데이터, 모든 동작 거부.
 
 ## 캐릭터

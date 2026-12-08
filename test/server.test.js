@@ -1,5 +1,5 @@
 // server.js over HTTP with a fake HOME: a decision answer whose reply terminal is not a live session is not sent,
-// and the answer is not recorded as sent.
+// and the answer is not recorded as sent; 보류 · 다시 꺼내기 change the card file even when that session is gone.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,6 +29,22 @@ test('결정 답: 답 받을 터미널이 지금 세션에 없으면 보내지 �
   assert.equal(fs.existsSync(path.join(W, 'sent.json')), false);
   const s = await (await fetch(`${base}/api/state`)).json();
   assert.equal(s.decisions.items[0].status, '답 필요');
+});
+
+test('보류: 올린 세션이 없어도 카드는 보류되고(알림 못 함), 열린 수에서 빠졌다가 다시 꺼내면 돌아옴', async () => {
+  const r = await post('/api/decisions/move', { id: 'G1', action: 'hold', reason: ' 내일\n다시 ' });
+  assert.equal(r.ok, true); assert.equal(r.status, '보류'); assert.equal(r.notified, false);
+  let s = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(s.decisions.count, 0); assert.equal(s.decisions.items[0].status, '보류'); assert.equal(s.decisions.items[0].held.reason, '내일 / 다시');
+  assert.equal((await post('/api/decisions/move', { id: 'G1', action: 'hold' })).ok, false, '이미 보류');
+  assert.equal((await post('/api/decisions/move', { id: 'G1', action: 'nope' })).ok, false);
+  assert.equal((await post('/api/decisions/move', { id: 'NOPE', action: 'hold' })).ok, false);
+  assert.equal((await post('/api/decisions/move?demo=1', { id: 'G1', action: 'unhold' })).ok, false, '체험 모드');
+  const u = await post('/api/decisions/move', { id: 'G1', action: 'unhold' });
+  assert.equal(u.ok, true); assert.equal(u.notified, null);
+  s = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(s.decisions.count, 1); assert.equal(s.decisions.items[0].status, '답 필요');
+  assert.deepEqual(s.decisions.items[0].thread.map((t) => t.text), ['보류 — 내일 / 다시', '다시 꺼냄']);
 });
 
 test('결정 답: 빈 답 · 없는 카드는 거절', async () => {
