@@ -3,13 +3,9 @@
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
 ## 맡은 일 — NER 허브 세션 「ner-77」의 「agent-office 다음 단계」 2~4단계
-0단계 · 카드 글 꼴 · 1단계는 끝났다(아래 완료). 남은 것은 2 → 3 → 4 순서로 하고, **단계마다 확인 → 그 단계 한 커밋 → `git push origin main` → ner-77 에 보고** 뒤 다음 단계로 간다.
-보고: SendMessage 로 `ner-77` 에게 직접 — 첫 줄 `[agent-office 다음 단계] <N>단계 DONE|BLOCKED — 한 줄` + 핵심 수치(+ 찍은 화면 경로). 막히거나 사용자가 정할 것이 생기면 그 단계에서 멈추고 알린다.
+0단계 · 카드 글 꼴 · 1단계 · 2단계는 끝났다(아래 완료). 남은 것은 3 → 4 순서로 하고, **단계마다 확인 → 그 단계 한 커밋 → `git push origin main` → 실서버 다시 켜고 버전 확인 → 보고** 뒤 다음 단계로 간다.
+보고: 맡긴 세션 터미널에 한 줄로 직접(줄바꿈 없이 · 구분은 「 / 」) — `superset terminals send --local --workspace 578b5054-98e5-4767-bac8-0a7c89967a84 --terminal 091dbbe8-fb5e-4229-a743-8b1f7eabb7de --text "[agent-office 다음 단계] <N>단계 DONE|BLOCKED — 한 줄 / 핵심 수치 / 찍은 화면 경로"`. (「SendMessage 로 ner-77」은 이름이 바뀌어 안 닿는다.) 막히거나 사용자가 정할 것이 생기면 결정 카드(`tools/decision_cards.py add --project agent-office …`)로 올리고 그 단계만 미룬 채 다음으로 간다.
 공통: 사용자 실제 작업 세션에는 시험 입력을 보내지 않는다(버릴 세션을 만들어 쓰고 닫은 뒤 `terminals list` 0건 확인). 요구에 없는 화면 정리는 하지 않는다. 비밀값 · `data/` 는 커밋하지 않는다.
-
-### 2단계 — 작은 것들
-- **다음에 바로 할 것 — 완료 보고 수 세는 법**(결정 카드 R1 답 2026-12-08 「ⓐ」 = 직원 수로 맞춤 · 시간 기준 없음 · 3일 상수는 넣지 않는다). 아직 코드 안 고침. 할 일: 보고는 「지금 어떤 직원(퇴근 아님 · lastEventType Stop)의 최신 보고 `${e.id}:${e.lastEventAt}`」일 때만 안 봄으로 치고 그 밖(같은 세션의 지난 보고 · 다시 일하는 세션 · 떠난 세션)은 읽은 것으로 친다 — main.js `isAcked` 한 곳에서(S.data 단위로 최신 보고 id 집합을 캐시). 그러면 메뉴 배지 · 탭 제목 (N)(`unackedCount`) = 아래 막대(office.js `describe(i).kind === 'done'`, 필터를 걸면 보이는 직원만) = 보고함의 안 봄 수가 같은 수가 된다. 지난 보고 줄의 「안 봄으로 되돌리기」 칩은 눌러도 안 바뀌니 title 을 「새 보고가 와서 읽은 것으로 침」으로 바꾸거나 끈다. 확인(시험 서버 · 한 번의 evaluate 로 같이 읽기): 배지 = 막대 = 보고함 안 봄 수, 봤음 표시하면 셋이 같이 줄어듦. 끝나면 `python3 tools/decision_cards.py status --id R1 --status 끝` 으로 카드를 닫고 ner-77 에 `[agent-office 다음 단계] 2단계 DONE` 보고. 실측(14:50): 막대 8 대 배지 200, 서버는 보고를 24시간 · 최신 200건만 준다(`lib/observer.js`).
-- 커밋: 이미 한다(단계마다). 미커밋 정리는 0단계 전에 끝냄.
 
 ### 3단계 — 서버가 멈추지 않게
 - 「전」 측정 끝(코드는 아직 안 고침): `data/test-kit/perf.mjs 60 <out.json>`(서버의 1초 일을 HTTP 없이 60번 · 결과 `data/test-kit/perf-before.json`). 직원 26 · transcript 118개에서 한 틱 평균 133ms · 최대 2,170ms(pollDb 평균 63 · 최대 1,099 / buildSnapshot 40 · 548 / decisionsView 25 · 546 / stringify+hash 6 · 173), 이벤트 루프 지연 평균 7ms · p99 35ms · 최대 2,177ms. 고칠 곳으로 본 것: pollDb 의 `resolveSafe`(transcript 마다 realpathSync 2번 + statSync) · `readRows`(host.db 를 매초 다시 엶 — mtime · 크기 같으면 건너뛰기) · buildSnapshot 의 `detachedState`(매번 256KB 동기 읽기) · `senderOf` 의 execFileSync ps · `agyInterns` 의 readFileSync · `settingsSay1M` · decisionsView 의 `readSent` · `readJson(SEEN)`(매 스냅샷 동기 읽기) · server.js 의 `security` execFileSync(5초 제한) · 요청마다 buildSnapshot 을 다시 부르는 6곳(resolveTarget · handleDecisionOpen · handleEmployee · usage · 678 · 745 줄).
@@ -21,6 +17,7 @@
 - `public/js/main.js`(약 1,850줄 · 400자 넘는 줄 많음)를 기능별 파일로: 결정 판 · 대화창 · 결재/선택지 상자 · 새 일/부서 · 알림 · 공용(상태 · post). 동작은 바꾸지 않는다. 나누기 전후 같은 시험 데이터에서 주요 화면(오피스 · 직원 상세 대화 · 결정 · 완료 보고 · `?demo=1` 결재 상자)을 찍어 같음을 보인다. 긴 한 줄은 나누는 김에 푼다.
 
 ## 완료 (2026-12-08, 확인한 것)
+- 2단계 완료 보고 수(결정 카드 R1 ⓐ · 카드 닫음): main.js `isLatestReport` — 지금 자리에 있고(퇴근 아님) Stop 뒤이며 중단되지 않은 직원의 최신 보고 `${e.id}:${e.lastEventAt}` 만 안 봄이 될 수 있고, 나머지는 `isAcked` 가 읽은 것으로 친다(S.data 마다 Map 캐시). 지난 보고 칩은 꺼지고 title 「새 보고가 왔거나 세션이 다시 일하거나 떠나서 읽은 것으로 침」. 시험 `data/test-kit/t_step2.mjs <port> <before|after>`(같은 reports-seen.json): 전 배지 200 · 탭 200 · 보고함 200 대 막대 4 → 후 넷 다 4, 하나 봤음 뒤 넷 다 3. 화면 `data/test-kit/shots3/`.
 - 세션으로 가기(2단계 맨 위 · 사용자 지적 2026-12-08): 카드 메타 줄 「올린 세션: <제목> →」 → 직원 상세 `#detail` 을 `#main.decside` 로 옮겨 카드 오른쪽에 연다(`S.decSide` · `layout()` · `openDecPoster`). 본문 폭 800px 아래면 오피스 상세로 넘어가고 「← 결정 <번호>」(`S.decReturn` · `backToDecision`). 세션 없으면 「올린 세션을 찾지 못함」, 「지난 결정」은 살아 있을 때만 버튼. 결정 화면의 한 칸 배치는 창 폭 media 가 아니라 `#viewDecisions[data-narrow]`(화면 폭 728px 이하 · `fitDecBox` 가 붙임). 상품명 원문 상자는 예시와 같은 줄을 뺀다(ner-77 요청). 시험 `data/test-kit/t_goto.mjs`(카드 폴더 `t2/` · 화면 `shots2/`) 33항목 중 33 통과, 1단계 시험 47 중 47 통과.
 - 답 칸 올리기(사용자 지적 2026-12-08 · ner-77 전달): 결정 답 칸에 붙여넣기 · 끌어다 놓기 · 「📎 파일」(같은 `uploadFiles`). 답 칸은 자주 다시 그려져서 요소를 붙잡지 않고 `decUploader(id)` 가 그때 화면의 답 칸과 `S.drafts` 에 쓴다(진행 · 오류 글은 `S.decUp`). 문서 drop 은 `dropTarget(ev.target)` — 결정 화면이면 답 칸, 옆 세션 패널 위면 그 입력창. 시험 `data/test-kit/t_upload.mjs`(카드 폴더 `t2/`) 17항목 중 17 통과, 세션으로 가기 33 · 1단계 47 다시 통과.
 - `edit --clear-names`(432d6bb · ner-77 이 넣음): 상품명 원문을 모두 비움, pytest 42 통과.
