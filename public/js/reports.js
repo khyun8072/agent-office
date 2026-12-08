@@ -95,7 +95,7 @@ export function reportItemHtml(r, e) {
   ${ui.open ? `<div class="rbody">${body}</div>` : ''}</article>`;
 }
 export function reportsKey(ev) {
-  if (S.view !== 'reports' || ev.metaKey || ev.ctrlKey || ev.altKey || S.modalOpen || !$('#guide').hidden || !$('#newDlg').hidden || $('#confirmDlg')) return;
+  if (S.view !== 'reports' || ev.metaKey || ev.ctrlKey || ev.altKey || !$('#guide').hidden || !$('#newDlg').hidden || $('#confirmDlg')) return;
   const tag = document.activeElement?.tagName; if (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(tag) && !(tag === 'INPUT' && document.activeElement.type === 'checkbox' && ev.key !== ' ')) { if (tag !== 'INPUT') return; }
   const k = ev.key; if (!['j', 'k', 'ArrowDown', 'ArrowUp', 'x', 'e', 'Enter'].includes(k)) return;
   const rows = [...$('#viewReports').querySelectorAll('.ritem[data-id]')]; if (!rows.length) return;

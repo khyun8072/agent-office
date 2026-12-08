@@ -32,6 +32,12 @@ test('새 파일 창: 슬래시 없는 파일 이름도 파일로(설명으로 �
   assert.equal(d.questionKo, 'notes.md 파일을 만들까요?');
 });
 
+test('파일 읽기 창(여러 건 중 하나): 제목의 「1 of 4」는 차례로, 「Read(경로)」 는 경로 한 줄로, 이 세션 허용 안 번역', () => {
+  const L = lines('screen-dialog-read-step.txt'); const d = A.parseDialog(L);
+  assert.equal(d.kind, '파일 읽기'); assert.equal(d.step, '4개 중 1번째'); assert.equal(d.target, '/tmp/ao/data/uploads/20261208-164546-image.png'); assert.equal(d.body, '');
+  assert.equal(A.optionKo(A.parseChoices(L)[1].label), '허락 + 이 세션 동안 묻지 않기: /tmp/ao/data/uploads 읽기');
+});
+
 test('꼬리말: 「ctrl+x r」 같은 두 키 조합은 버튼으로 만들지 않고 Esc 취소는 남김', () => {
   const keys = A.parseHints(lines('screen-real-dialog.txt')).map((h) => h.key);
   assert.ok(keys.includes('esc')); assert.ok(!keys.includes('ctrl-x'));

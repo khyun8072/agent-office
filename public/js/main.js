@@ -1,10 +1,9 @@
 import { esc, renderMarkdown } from './md.js';
 import { createOffice } from './office.js';
-import { answerKey, closeModal, openModal, renderModal } from './approval.js';
 import { closeDetail, closeSession, ctxOf, decSideOn, destroyPanel, fetchScreen, layout, openDetail, openInSuperset, renderChat, renderDetail, runLabel, showCtx, syncScreen, trunc } from './chat.js';
 import { $, $$, MODEL_LABEL, S, allEmployees, api, askConfirm, baseFiltered, changed, effective, floorName, floorsMap, fmtTime, isAcked, loadPrefs, lsSet, post, rel, reportsList, sigCache, toast, unackedCount, visibleEmployees } from './common.js';
 import { interruptSession, renderComposers } from './composer.js';
-import { backToDecision, fitDecBox, openDecisions, renderDecisions, wireDecisions } from './decisions.js';
+import { apprCards, apprCount, backToDecision, fitDecBox, openDecisions, renderDecisions, wireDecisions } from './decisions.js';
 import { checkNewArrival, closeNew, deleteDept, initNew, openNew, wireDept } from './newtask.js';
 import { loadNotifyPrefs, notifyDiff, renderNotify, updateTabTitle } from './notify.js';
 import { fetchReport, renderReports, reportsKey, reportsShown, setSeen } from './reports.js';
@@ -94,7 +93,7 @@ function renderSidebar() {
   for (const e of allEmployees()) if ((e.state !== 'offline' || S.recent) && n[e.model] != null) n[e.model]++;
   $('#nClaude').textContent = n.claude; $('#nCodex').textContent = n.codex; $('#nAgy').textContent = n.agy; $('#nOc').textContent = n.opencode;
   const un = unackedCount(); const b = $('#unackBadge'); b.hidden = !un; b.textContent = un; b.setAttribute('aria-label', `안 본 보고 ${un}건`);
-  const dn = S.data?.decisions?.count || 0; const db = $('#decBadge'); db.hidden = !dn; db.textContent = dn; db.setAttribute('aria-label', `답할 결정 ${dn}장`);
+  const dn = (S.data?.decisions?.count || 0) + apprCount(); const db = $('#decBadge'); db.hidden = !dn; db.textContent = dn; db.setAttribute('aria-label', `답할 것 ${dn}건 (결재 ${apprCount()} 포함)`);
   const cnt = new Map(); for (const e of base) cnt.set(e.floorKey, (cnt.get(e.floorKey) || 0) + 1);
   const fl = S.data?.floors || [];
   const sig = [S.floor, base.length, fl.map((f) => [f.key, f.name, cnt.get(f.key) || 0])];
@@ -111,7 +110,7 @@ function renderTop() {
   const c = $('#connChip'); c.dataset.s = S.conn;
   c.textContent = { live: '실시간 연결됨', connecting: '연결 중…', error: '연결 끊김 · 재연결 중' }[S.conn];
   $('#crumbView').textContent = { reports: '완료 보고', depts: '부서 · 층', decisions: '결정' }[S.view] || '오피스';
-  $('#crumbFloor').textContent = { reports: '최근 24시간', depts: '전체', decisions: `답할 카드 ${d?.decisions?.count || 0}장` }[S.view] || (S.floor ? floorName(S.floor) : '전체 오피스');
+  $('#crumbFloor').textContent = { reports: '최근 24시간', depts: '전체', decisions: `답할 것 ${(d?.decisions?.count || 0) + apprCount()}건` }[S.view] || (S.floor ? floorName(S.floor) : '전체 오피스');
   $('#banner').hidden = !S.demo;
 
   const eb = $('#errbar'); const msgs = [];
@@ -339,8 +338,8 @@ function guideHtml() {
   return `<div class="gsec"><h3>직원 · 방 · 상태</h3><p>직원을 클릭하거나 Tab·화살표로 고른 뒤 Enter를 누르면 상세가 열려요. 직원 한 명 = Superset 터미널에서 도는 Claude/Codex 세션 하나예요. 각자 자기 부서(워크스페이스) 카펫의 책상에 앉아 있어요. 방을 옮기지 않고 자리에서 노트북을 열면 작업 중, 빨간 「Needs you!」 표지판이 뜨면 결재 대기예요.</p><p>책상 위 이름표는 지금 쓰는 도구(예: <code>Edit lib/org.js</code>), 아래 줄은 「제목 · typing / reading / running / thinking / delegating / waiting」이에요. 오른쪽 휴게실에는 24시간 안에 퇴근한 직원이 앉아요(「최근 기록 포함」을 켰을 때).</p><p>책상 위 배지: 빨간 <b>Needs you!</b>(결재) &gt; <b>확인 필요</b> &gt; 파란 <b>작업 중</b>(30분 넘게 조용하면 <b>작업 중?</b>, Esc 로 멈추면 <b>중단됨</b>) &gt; 초록 <b>완료!</b>(안 본 보고) &gt; 회색 <b>대기</b>. <b>완료!</b> 는 그 직원의 상세 「대화」 탭을 열어 보는 순간 봤음 처리돼 사라지고(메신저처럼), 「완료 보고」 화면에서 「안 봄」으로 되돌리면 다시 떠요. 아래 막대의 「안 본 완료 N」을 누르면 그 직원들로 차례로 이동해요.</p><p>부서 자리는 만든 순서대로 왼쪽부터 고정이라, 누가 일을 시켜도 옮겨지지 않아요(새 부서는 오른쪽 끝). 점선 화살표는 부서 간 지시(화살촉 쪽이 지시받은 부서)이고 숫자는 마지막 지시 시각과 횟수예요. 책상 옆에 서 있는 작은 직원은 인턴(서브에이전트)이에요.</p><p><b>★ 팀장</b> = 최근 24시간 안에 다른 세션에 일을 시킨 세션이에요. <code>superset agents create</code>·<code>terminals send</code> 로 시켰거나, 다른 세션에서 「[…] DONE / BLOCKED」 결과 보고를 받았거나, 「[… 지시]」 메시지를 보낸 경우예요. 팀장은 쉬어도 책상에 남고, 나머지는 30분 넘게 쉬면 휴게실로 가요.</p></div>
   <div class="gsec"><h3>일 시키기</h3><p>직원을 누르면 상세 아래쪽 입력창이 그 세션에 연결돼요. <b>Enter 보내기 · Shift+Enter 줄바꿈</b>(⌘/Ctrl+Enter 도 보내기, 한글 조합 중에는 보내지 않아요). ↑ 를 누르면 이전에 보낸 지시를 불러오고(보내지는 않아요), Esc 로 쓰던 글로 돌아와요.</p><p>작업 중인 세션의 입력창에서 <b>Esc</b> 만 눌러도 터미널처럼 바로 중단돼요(확인창 없음). ↑ 로 이전 지시를 보는 중이면 첫 Esc 는 쓰던 글로 돌아와요. 「■ 중단」 버튼은 진행 중인 도구가 있을 때만 한 번 물어요.</p><p>파일은 📎 버튼, 끌어다 놓기, 붙여넣기로 올리면 경로가 입력창에 들어가요.</p><p><code>/</code> 를 치면 명령·내 스킬·플러그인 스킬이 추천돼요(Tab 으로 채우기). <code>/model</code> <code>/effort</code> <code>/resume</code> 처럼 메뉴가 열리면 「선택지」에 항목과 그 메뉴의 키(예: 「s 이 세션에만」, 「Enter 기본값으로」, ←/→)가 버튼으로 나와요. 「이 세션에만」 같은 동작이 있는 메뉴에서는 항목을 누르면 커서만 옮기고, 아래 버튼으로 확정해요. 메뉴가 Ctrl+A 같은 키를 안내하면 그 버튼도 생기고, 「Type to search」 메뉴(<code>/config</code> <code>/resume</code>)에는 검색어 칸이 생겨요.</p><p>작업 중인 세션에 보내면 중간에 끼어들게 돼요.</p></div>
   <div class="gsec"><h3>새 일 시키기</h3><p>아래 막대 또는 위쪽의 「+ 새 일 시키기」를 누르면 새 세션을 만들 수 있어요. 부서(워크스페이스)와 에이전트(Claude / Codex)를 고르고 지시문을 적은 뒤 「만들기」(또는 Enter, 줄바꿈은 Shift+Enter)를 누르세요.</p><p>세션 제목은 지시를 보고 에이전트가 자동으로 지어요. 만들어지면 곧 사무실에 출근하고, 출근하면 자동으로 선택돼 상세가 열려요(최대 30초 기다려요).</p><p>지시문은 최대 8000자이고 기록에는 글자 수만 남아요. 체험 모드에서는 쓸 수 없어요.</p></div>
-  <div class="gsec"><h3>알림</h3><p>위쪽 「🔔 알림 켜기」를 누르면 브라우저가 허용 여부를 물어요(누르기 전에는 묻지 않아요). 켜 두면 결재 요청 · 완료 · 확인 필요 · 결정 카드(새 카드 · 급함 · 바뀜) 때 알림이 떠요. 알림을 누르면 그 직원의 상세(결정 알림은 그 카드)가 열려요.</p><p>같은 직원 · 같은 카드는 30초에 한 번만 알려요. 처음 연결된 순간의 상태는 알리지 않아요. 탭 제목의 <code>(N)</code> 은 결재 대기 + 미확인 보고 + 답할 결정 수이고 알림이 꺼져 있어도 표시돼요.</p><p>「결재 소리」를 켜면 결재 요청에만 짧은 소리가 나요. 차단돼 있으면 주소창 왼쪽 자물쇠 → 사이트 설정에서 「알림」을 허용으로 바꾸세요. Superset 안 브라우저 창은 알림을 지원하지 않을 수 있어 크롬에서 열어야 해요.</p></div>
-  <div class="gsec"><h3>결재 답하기</h3><p>결재 대기 직원의 상세(또는 결재가 있을 때 화이트보드에 뜨는 「결재 대기」를 눌러 여는 목록)에 「결재」 상자가 나와요. 맨 위에 무슨 허락인지(명령 실행 · 새 파일 만들기 · 파일 고치기 …), Claude가 붙인 설명, 실행할 명령이나 파일 내용이 보이고, 그 아래 버튼마다 누르면 어떻게 되는지가 한국어로 적혀 있어요(작은 글씨는 원래 영어 문구). 터미널 화면 그대로 보고 싶으면 맨 아래 「터미널 화면 그대로 보기」를 펼치세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
+  <div class="gsec"><h3>알림</h3><p>위쪽 「🔔 알림 켜기」를 누르면 브라우저가 허용 여부를 물어요(누르기 전에는 묻지 않아요). 켜 두면 결재 요청 · 완료 · 확인 필요 · 결정 카드(새 카드 · 급함 · 바뀜) 때 알림이 떠요. 알림을 누르면 그 직원의 상세(결재 · 결정 알림은 결정 화면의 그 카드)가 열려요.</p><p>같은 직원 · 같은 카드는 30초에 한 번만 알려요. 처음 연결된 순간의 상태는 알리지 않아요. 탭 제목의 <code>(N)</code> 은 결재 대기 + 미확인 보고 + 답할 결정 수이고 알림이 꺼져 있어도 표시돼요.</p><p>「결재 소리」를 켜면 결재 요청에만 짧은 소리가 나요. 차단돼 있으면 주소창 왼쪽 자물쇠 → 사이트 설정에서 「알림」을 허용으로 바꾸세요. Superset 안 브라우저 창은 알림을 지원하지 않을 수 있어 크롬에서 열어야 해요.</p></div>
+  <div class="gsec"><h3>결재 답하기</h3><p>결재는 「결정」 화면의 「답할 것」 맨 위 「결재」 묶음에 급한 카드로 올라와요(화이트보드 「결재 대기」 · 결재 알림을 눌러도 그 카드로 가요). 결재 대기 직원의 상세에도 같은 「결재」 상자가 나와요. 맨 위에 무슨 허락인지(명령 실행 · 새 파일 만들기 · 파일 고치기 …), Claude가 붙인 설명, 실행할 명령이나 파일 내용이 보이고, 그 아래 버튼마다 누르면 어떻게 되는지가 한국어로 적혀 있어요(작은 글씨는 원래 영어 문구). 터미널 화면 그대로 보고 싶으면 맨 아래 「터미널 화면 그대로 보기」를 펼치세요.</p><p>번호만으로 확정되지 않으면 「Enter 보내기」를 눌러요. Esc·방향키는 보낼 수 없어요.</p></div>
   <div class="gsec"><h3>결정 답하기</h3><p>세션이 올린 결정 카드는 왼쪽 메뉴 「결정」에 모여요. 입력칸 밖에서 <b>a · b · c…</b> 는 그 안의 기호를 답 칸에 넣고, <b>j / k</b>(또는 ↑ ↓)는 카드를 옮기고, <b>Enter</b> 는 답 칸으로 가요. 보내면 다음 카드로 넘어가요.</p></div>
   <div class="gsec"><h3>보이지 않는 것</h3><p>Claude 일반 채팅(claude.ai·데스크톱 앱)은 관측할 수 없어요. Superset 터미널에서 실행한 Claude Code·Codex만 보여요.</p></div>
   <div class="gsec"><h3>무엇이 실제로 전송되나요</h3><p>입력한 글은 고른 그 터미널에만, 직접 타이핑한 것처럼 들어가요. 이 앱은 인터넷으로 아무것도 보내지 않아요.</p><p>보낸 기록은 시각·글자 수만 <code>data/sent.log</code> 에 남고 내용은 저장하지 않아요.</p><p>「/clear 후 보내기」는 먼저 /clear 를 보내고 입력창이 비어 돌아올 때까지(최대 10초) 확인한 뒤 지시를 보내요. 확인이 안 되면 지시는 보내지 않아요.</p><p>상세 맨 아래 「세션 닫기」는 그 터미널을 닫아요. 닫아도 대화 기록 파일은 남아 Superset에서 이어서 열 수 있어요.</p></div>
@@ -383,7 +382,6 @@ export function renderAll(force) {
   if ((S.view === 'office' || decSideOn()) && S.selectedId) renderDetail(force);
   if (S.view === 'depts') renderBelow();
   renderReports(force); renderDecisions(force);
-  if (S.modalOpen) renderModal();
   syncScreen(); renderComposers(); if (S.panel) renderChat(false);
 }
 
@@ -396,7 +394,7 @@ function applyState(d) {
   if (S.notify.base) notifyDiff(prev, d); S.notify.base = true;
   if (S.floor && !(d.floors || []).some((f) => f.key === S.floor)) S.floor = null;
   // opening the app: cards waiting for an answer come first
-  if (!S.booted) { S.booted = true; if (!S.demo && d.decisions?.count) setView('decisions'); }
+  if (!S.booted) { S.booted = true; if (!S.demo && (d.decisions?.count || apprCount())) setView('decisions'); }
   checkSequences();
   // refresh detail records when the selected employee got a new event
   const sel = S.selectedId && allEmployees().find((e) => e.id === S.selectedId);
@@ -436,11 +434,11 @@ function setDemo(on) {
   history.replaceState(null, '', u);
   S.selectedId = null; S.detail = { id: null, key: '' };
   S.editors.clear(); cardEls.forEach((c) => c.el.remove()); cardEls.clear(); deptEditors.clear(); deptCards.forEach((c) => c.el.remove()); deptCards.clear();
-  S.modalOpen = false; S.q = ''; $('#q').value = ''; S.floor = null; S.reportUI.clear(); S.reportCache.clear(); S.waitFilter = 'all'; S.reportFilter = 'all';
+  S.q = ''; $('#q').value = ''; S.floor = null; S.reportUI.clear(); S.reportCache.clear(); S.reportFilter = 'all';
   clearSequences(); office.hideBubble();
   for (const k of Object.keys(sigCache)) delete sigCache[k];
   S.drafts.clear(); S.decBase.clear(); S.pending.clear(); S.awaiting.clear(); S.screens.clear(); destroyPanel(); S.sending.clear();
-  S.newWait = null; $('#newDlg').hidden = true; S.data = null; loadPrefs(); layout(); $('#modal').hidden = true;
+  S.newWait = null; $('#newDlg').hidden = true; S.data = null; loadPrefs(); layout();
   $('#detail').innerHTML = ''; $('#floorCards').innerHTML = '';
   connect();
 }
@@ -452,7 +450,7 @@ export function init() {
   wireShell(); wireDept(); wireDecisions();
   office = createOffice($('#map'), { onSelect: onPick, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => (agent === 'shell' ? createShell(ws) : agent === 'delete' ? deleteDept(ws) : openNew({ ws, agent })),
       onBoard: (k) => {
-      if (k === 'decision') openDecisions(); else if (k === 'approval') openModal();
+      if (k === 'decision') openDecisions(); else if (k === 'approval') openDecisions({ id: apprCards()[0]?.id || null }); // 결재 cards sit on top of 「결정」
     }, onDecision: (id) => openDecisions({ emp: id }), onCtx: (id, x, y) => showCtx(id, x, y) });
   const pickEmp = (id) => { if (!visibleEmployees().some((x) => x.id === id)) { toast('지금 필터에서 보이지 않는 직원이에요'); return; } openDetail(id); };
   $('#detail').addEventListener('click', (e) => { const b = e.target.closest('[data-select]'); if (b) pickEmp(b.dataset.select); });
@@ -470,15 +468,6 @@ export function init() {
   $('#fRecent').addEventListener('change', (e) => { S.recent = e.target.checked; renderAll(false); connect(); });
   $('#q').addEventListener('input', (e) => { S.q = e.target.value; renderAll(false); });
   $('#backReal').addEventListener('click', () => setDemo(false));
-  $('#modalClose').addEventListener('click', closeModal);
-  $('#modal').addEventListener('click', (e) => {
-    if (e.target.id === 'modal') closeModal(); const wf = e.target.closest('[data-wf]'); if (wf) {
-      S.waitFilter = wf.dataset.wf; renderModal();
-    }
-    const ak = e.target.closest('[data-akey]'); if (ak) answerKey(ak.dataset.emp, ak.dataset.akey); const p = e.target.closest('[data-pick]'); if (p) {
-      closeModal(); setView('office'); openDetail(p.dataset.pick);
-    }
-  });
   window.addEventListener('resize', fitOfficeBox);
   new ResizeObserver(() => { fitOfficeBox(); fitDecBox(); }).observe($('.top'));
   $('#sideToggle').addEventListener('click', (e) => { const o = document.body.classList.toggle('side-open'); e.currentTarget.setAttribute('aria-expanded', o); });
@@ -525,14 +514,13 @@ export function init() {
     if (e.key !== 'Escape') return;
     if (!$('#newDlg').hidden) return closeNew();
     if (!$('#guide').hidden) return closeGuide();
-    if (S.modalOpen) return closeModal();
     if (S.selectedId && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) closeDetail();
     else if (S.selectedId && document.activeElement?.id === 'q') closeDetail(false);
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchScreen(); });
   const loadUsage = async () => { try { const r = await fetch(api('/api/usage')); const b = await r.json(); if (b.ok) { S.usage = b; renderUsage(); } } catch { /* keep last */ } };
   loadUsage(); setInterval(() => { if (document.visibilityState === 'visible') loadUsage(); }, 60000);
-  setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.modalOpen) renderModal(); if (S.selectedId) renderDetail(false); if (S.view === 'depts') renderBelow(); } }, 30000);
+  setInterval(() => { if (S.data) { renderTop(); if (S.view === 'reports') renderReports(false); if (S.selectedId) renderDetail(false); if (S.view === 'depts') renderBelow(); } }, 30000);
   initChatUi(); new ResizeObserver(fitDetail).observe($('.mapcol'));
   connect();
 }

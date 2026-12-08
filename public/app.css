@@ -292,12 +292,6 @@ path.edge.hot{animation:dash .7s linear infinite}
 .seg button i{font-style:normal;color:var(--mut);margin-left:4px}
 .seg button[aria-pressed=true]{background:var(--card2);box-shadow:0 1px 3px rgba(0,0,0,.4);color:#aef0c6}
 .seg.small{margin:0 0 8px}.seg.small button{padding:2px 12px;font-size:.85rem}
-.waitlist{display:grid;gap:10px}
-.witem{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:12px 14px}
-.witem header{display:flex;gap:10px;align-items:center}.witem h3{margin:0;font-size:1.02rem;overflow-wrap:anywhere}
-.kindchip{border-radius:999px;color:#fff;font-weight:800;font-size:.8rem;padding:1px 10px;background:#3f66b8;flex:none}
-.kindchip[data-kind=approval]{background:var(--redbtn)}
-.witem dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:8px 0;font-size:.9rem}.witem dt{color:var(--mut)}.witem dd{margin:0}
 .mnote{color:var(--mut);font-size:.82rem;margin:10px 2px 0}
 
 /* ===== reports ===== */
@@ -633,7 +627,7 @@ body.filedrag .detail{outline:3px dashed var(--amber);outline-offset:-3px}
 .slnote{margin:4px 0;color:var(--mut);font-size:.8rem}
 /* no rubber-band bounce: the page itself never scrolls, and scrolling inside the chat/screen/sidebar never drags the page */
 html,body{overscroll-behavior:none}
-.chat,.screen,.apprraw,.shellscreen,.side,.slashmenu,.compmenu,.waitlist,.modalbox{overscroll-behavior:contain}
+.chat,.screen,.apprraw,.shellscreen,.side,.slashmenu,.compmenu,.modalbox{overscroll-behavior:contain}
 .danger-text{color:#ff8a80}
 .zmenu button.zdel{background:#5a2a2a}
 /* lounge grid: sitters at desk scale with a name tag */
@@ -695,7 +689,7 @@ html,body{overscroll-behavior:none}
 .ditem{all:unset;box-sizing:border-box;width:100%;display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:2px solid transparent;border-radius:8px;cursor:pointer}
 .ditem:hover{background:var(--card)}.ditem[aria-current=true]{background:var(--card2);border-color:var(--line)}.ditem:focus-visible{outline:2px solid var(--amber)}
 .ddot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:7px;background:#3f66b8}
-.ditem[data-st="검수뷰 확인"] .ddot{background:#7a4fb3}.ditem[data-st="전달됨"] .ddot{background:#5d6b5f}.ditem[data-st="끝"] .ddot{background:#555}
+.ditem[data-st="결재"] .ddot{background:var(--redbtn)}.dapprg .dcat{color:#f08a7a}.ditop small{margin-left:auto;font-size:.72rem}.dapprd .appr{margin-top:8px}.ditem[data-st="검수뷰 확인"] .ddot{background:#7a4fb3}.ditem[data-st="전달됨"] .ddot{background:#5d6b5f}.ditem[data-st="끝"] .ddot{background:#555}
 .ditem[data-st="전달됨"],.ditem[data-st="끝"]{opacity:.75}
 .dit{flex:1;min-width:0;display:grid;gap:2px}.ditop{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .did{font-family:var(--mono)}.dstx{font-size:.75rem;color:var(--mut)}

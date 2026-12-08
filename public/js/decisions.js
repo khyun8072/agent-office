@@ -1,5 +1,6 @@
-import { decSideOn, layout, openDetail, trunc } from './chat.js';
-import { $, S, allEmployees, api, askConfirm, changed, pad, post, toast } from './common.js';
+import { approvalHtml, answerKey, parseChoices, parseDialog, refreshApprovalScreens } from './approval.js';
+import { decSideOn, empById, layout, openDetail, trunc } from './chat.js';
+import { $, S, allEmployees, api, askConfirm, changed, floorName, fmtTime, pad, post, rel, toast } from './common.js';
 import { uploadFiles } from './composer.js';
 import { fitDetail, office, refreshState, setView } from './main.js';
 import { esc, renderMarkdown } from './md.js';
@@ -27,6 +28,17 @@ export function decRec(i) {
 export const decUnseen = (i) => !!(i.changed && i.changed.at > (i.seenAt || 0));
 export const decNewKeys = (i) => new Set((i.changed?.what || []).map((w) => /^안\s*(\S+?)\s*추가/.exec(w)?.[1]).filter(Boolean));
 
+// ---- 결재: a session waiting on a permission dialog is the first, urgent card of 「답할 것」. Its buttons send keys to that
+// session's terminal (/api/key, as the detail panel's box does); the card goes away once the server sees the dialog closed.
+export const apprCards = () => (S.data?.waiting || []).filter((w) => w.kind === 'approval' && (!S.decEmp || w.employeeId === S.decEmp))
+  .sort((a, b) => a.since - b.since).map((w) => ({ id: 'appr:' + w.id, appr: true, empId: w.employeeId, title: w.title, since: w.since, floorKey: w.floorKey }));
+export const apprCount = () => (S.data?.waiting || []).filter((w) => w.kind === 'approval').length;
+// what the dialog asks, in one line (the list shows it under the session title); '' until its screen is read
+export function apprWhat(i) {
+  const L = S.screens.get(i.empId)?.lines; if (!L) return '';
+  const d = parseDialog(L); if (d) return `${d.kind || d.titleEn}${d.target ? ' · ' + d.target : ''}`;
+  return parseChoices(L).length ? '선택지가 떠 있어요' : '';
+}
 // the session that posted a card = the employee on its reply terminal (the desk 「결정 N」 tag matches the same way);
 // gone or 퇴근 = not found, the same condition under which an answer is not sent
 export const decPoster = (i) => allEmployees().find((e) => e.id === i.term && e.state !== 'offline') || null;
@@ -35,7 +47,7 @@ export const DEC_SIDE_MIN = 800; // px of #main below which a card and a session
 // 「올린 세션 →」: that session's detail panel opens beside the card, which stays (with the answer being written).
 // Too narrow for both: the office's own detail panel, which then shows 「← 결정 <id>」 to come back.
 export function openDecPoster(cardId) {
-  const card = decCards().find((x) => x.id === cardId); const emp = card && decPoster(card); if (!emp) return;
+  const card = decOrderAll().find((x) => x.id === cardId); const emp = card && (card.appr ? empById(card.empId) : decPoster(card)); if (!emp) return;
   if (decCanSide()) { S.decSide = true; S.decReturn = null; S.decSel = cardId; S.decPane = 'detail'; openDetail(emp.id); rerenderDec(); return; }
   S.decReturn = { id: cardId, emp: emp.id, mode: S.decMode, only: S.decEmp };
   setView('office'); showInOffice(emp.id); openDetail(emp.id);
@@ -95,15 +107,26 @@ export function decGroups(items) {
 export const decMine = () => (S.decEmp ? decCards().filter((i) => i.term === S.decEmp) : decCards());
 // 「답할 것」 = open cards; 「지난 결정」 = 전달됨 · 끝, narrowed by project · category · text (question, detail, thread)
 export function decShown() {
-  if (S.decMode !== 'past') return decGroups(decMine().filter(decIsOpen));
+  if (S.decMode !== 'past') { const a = apprCards(); return [...(a.length ? [{ c: '결재', l: a, appr: true }] : []), ...decGroups(decMine().filter(decIsOpen))]; }
   const { proj, cat, q } = S.decPast; const needle = q.trim().toLowerCase();
   return decGroups(decMine().filter((i) => !decIsOpen(i) && (!proj || i.project === proj) && (!cat || i.category === cat)
     && (!needle || [i.ask, i.detail, ...i.thread.map((t) => t.text)].join('\n').toLowerCase().includes(needle))));
 }
 export const decOrder = () => decShown().flatMap(({ l }) => l);
+const decOrderAll = () => [...apprCards(), ...decCards()];
+// after an answer: another 결재 first, then an urgent card, else the next card down the list (wrapping to the top)
+export function decNext(id) {
+  const open = decOrder().filter((i) => i.appr || decIsOpen(i)); const at = open.findIndex((i) => i.id === id); const rest = open.filter((i) => i.id !== id);
+  return rest.find((i) => i.appr) || rest.find((i) => i.urgent) || (at >= 0 ? open.slice(at + 1).concat(open.slice(0, at))[0] : rest[0]) || null;
+}
 
 // list (left): one line per card — status dot · id · the question clamped to two lines
 export function decItem(i) {
+  if (i.appr) {
+    const what = apprWhat(i);
+    return `<button type="button" class="ditem dappri" data-dsel="${esc(i.id)}" data-st="결재" aria-current="${i.id === S.decSel}"><span class="ddot" title="결재"></span>`
+      + `<span class="dit"><span class="ditop"><b class="did">결재</b><span class="durg">급함</span><small class="muted">${esc(rel(i.since))}</small></span><span class="dask">${esc(i.title || '(제목 없음)')}${what ? ` — ${esc(what)}` : ''}</span></span></button>`;
+  }
   const open = decIsOpen(i);
   const tags = `${i.urgent && open ? '<span class="durg">급함</span>' : ''}${decUnseen(i) ? '<span class="dchg">바뀜</span>' : ''}${open ? '' : `<span class="dstx">${esc(i.status)}</span>`}`;
   return `<button type="button" class="ditem" data-dsel="${esc(i.id)}" data-st="${esc(i.status)}" aria-current="${i.id === S.decSel}"><span class="ddot" title="${esc(i.status)}"></span>`
@@ -165,6 +188,20 @@ export function decDetail(i, ro) {
   </div></div>
   ${answer}</div>`;
 }
+// a 결재 card: the session, when it asked, and its permission dialog as the detail panel shows it (buttons = keys to that terminal)
+export function apprDetail(i) {
+  const e = empById(i.empId); const lines = S.screens.get(i.empId)?.lines;
+  const from = e ? `<button type="button" class="dfrom" data-dfrom="${esc(i.id)}" title="이 세션의 대화를 옆에 열어요">세션: ${esc(trunc(e.title || e.workspaceName || '(제목 없음)', 30))} →</button>` : '';
+  const meta = `<span>결재</span><span class="durg">급함</span><span>${esc(floorName(i.floorKey))}</span><span>요청 ${fmtTime(i.since)} · ${esc(rel(i.since))}</span>${from}`;
+  const box = S.demo ? '<p class="muted">체험 모드에서는 답할 수 없어요.</p>'
+    : lines ? approvalHtml(i.empId, lines, `data-emp="${esc(i.empId)}"`) : '<p class="muted">화면을 불러오는 중…</p>';
+  return `<div class="ddet dapprd" data-did="${esc(i.id)}"><div class="ddscroll"><div class="ddin">
+    <button type="button" class="dback" data-dback>← 목록</button>
+    <p class="dmeta">${meta}</p>
+    <h3 class="dq" tabindex="-1">${esc(i.title || '(제목 없음)')} — 허락을 기다려요</h3>
+    ${box}
+  </div></div></div>`;
+}
 // 지난 결정: project (only when several) · category pickers and a text box
 export function decPastTools() {
   const done = decMine().filter((i) => !decIsOpen(i)); const P = S.decPast; const ko = (a, b) => a.localeCompare(b, 'ko');
@@ -195,7 +232,7 @@ export function renderDecisions(force) {
   fitDecBox();
   if (S.decComposing) { S.decHeld = true; return; } // re-rendering mid-syllable would break the Korean IME
   const mine = decMine(); const past = S.decMode === 'past';
-  const nOpen = mine.filter(decIsOpen).length; const nPast = mine.length - nOpen;
+  const nDec = mine.filter(decIsOpen).length; const nOpen = nDec + apprCards().length; const nPast = mine.length - nDec;
   if (nOpen) S.decAllDone = false;
   const tools = past ? decPastTools() : ''; // also drops a picked project · category that no longer exists
   const gl = decShown(); const order = gl.flatMap(({ l }) => l);
@@ -203,23 +240,25 @@ export function renderDecisions(force) {
   const sel = order.find((i) => i.id === S.decSel);
   if (!sel) S.decPane = 'list';
   const seg = [['open', '답할 것', nOpen], ['past', '지난 결정', nPast]].map(([k, l, n]) => `<button type="button" data-dmode="${k}" aria-pressed="${(past ? 'past' : 'open') === k}">${l} <i>${n}</i></button>`).join('');
-  const keys = past ? 'j/k·↑↓ 카드 이동' : 'a b c… 안 고르기 · j/k·↑↓ 카드 이동 · Enter 답 쓰기';
+  const keys = past ? 'j/k·↑↓ 카드 이동' : sel?.appr ? 'j/k·↑↓ 카드 이동 · Enter 선택지로 (버튼을 눌러야 답이 가요)' : 'a b c… 안 고르기 · j/k·↑↓ 카드 이동 · Enter 답 쓰기';
   const filt = S.decEmp ? `<p class="dfilt">${esc(allEmployees().find((e) => e.id === S.decEmp)?.title || '이 세션')} 카드만 <button type="button" class="btn ghost small" data-dall>전체 보기</button></p>` : '';
   const none = past ? (nPast ? '찾는 카드가 없어요.' : '지난 결정이 아직 없어요.') : (S.decAllDone ? '모두 답했어요.' : '답할 카드가 없어요.');
-  const list = gl.map(({ c, l }) => `<section class="dgrp"><h3 class="dcat">${esc(c)}${past ? '' : ` <i>${l.length}</i>`}</h3>${l.map(decItem).join('')}</section>`).join('');
+  const list = gl.map(({ c, l, appr }) => `<section class="dgrp${appr ? ' dapprg' : ''}"><h3 class="dcat">${esc(c)}${past ? '' : ` <i>${l.length}</i>`}</h3>${l.map(decItem).join('')}</section>`).join('');
   const html = `<div class="dhead"><h1>결정</h1><div class="seg" role="group" aria-label="카드 종류">${seg}</div><small class="muted dkeys">${keys}</small></div>
-    <div class="declay" data-pane="${S.decPane}"><nav class="dlist" aria-label="결정 카드 목록">${filt}${tools}${list || `<p class="muted pad dnonel">${none}</p>`}</nav>${sel ? decDetail(sel, past) : `<div class="ddet dnone"><p>${none}</p></div>`}</div>`;
+    <div class="declay" data-pane="${S.decPane}"><nav class="dlist" aria-label="결정 카드 목록">${filt}${tools}${list || `<p class="muted pad dnonel">${none}</p>`}</nav>${sel ? (sel.appr ? apprDetail(sel) : decDetail(sel, past)) : `<div class="ddet dnone"><p>${none}</p></div>`}</div>`;
   if (!force && box.dataset.dh === html) return;
   const ae = document.activeElement; const inBox = ae && box.contains(ae);
   const foc = inBox && ae.dataset.dans ? { sel: `[data-dans="${CSS.escape(ae.dataset.dans)}"]`, s: ae.selectionStart, e: ae.selectionEnd }
-    : inBox && ae.matches('[data-dpq]') ? { sel: '[data-dpq]', s: ae.selectionStart, e: ae.selectionEnd } : null;
+    : inBox && ae.matches('[data-dpq]') ? { sel: '[data-dpq]', s: ae.selectionStart, e: ae.selectionEnd }
+    : inBox && ae.dataset.akey && ae.dataset.emp ? { sel: `[data-emp="${CSS.escape(ae.dataset.emp)}"][data-akey="${CSS.escape(ae.dataset.akey)}"]` } : null;
   const ls = box.querySelector('.dlist')?.scrollTop || 0; const ds = box.querySelector('.ddscroll'); const dTop = ds && ds.closest('.ddet').dataset.did === S.decSel ? ds.scrollTop : 0;
   box.dataset.dh = html; box.innerHTML = html;
   const nl = box.querySelector('.dlist'); if (nl) nl.scrollTop = ls;
   const nd2 = box.querySelector('.ddscroll'); if (nd2) nd2.scrollTop = dTop;
   for (const t of box.querySelectorAll('[data-dans]')) t.value = S.drafts.get('dec:' + t.dataset.dans) || '';
   const pq = box.querySelector('[data-dpq]'); if (pq) pq.value = S.decPast.q;
-  if (foc) { const t = box.querySelector(foc.sel); if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(foc.s, foc.e); } }
+  if (foc) { const t = box.querySelector(foc.sel); if (t) { t.focus({ preventScroll: true }); if (foc.s != null) t.setSelectionRange(foc.s, foc.e); } }
+  if (sel?.appr && !S.screens.has(sel.empId)) refreshApprovalScreens([sel.empId]).then(() => renderDecisions());
   // the card on screen counts as opened (narrow: only once its detail pane shows)
   if (sel && decUnseen(sel) && (S.decPane === 'detail' || !box.hasAttribute('data-narrow'))) {
     const k = `${sel.id}:${sel.changed.at}`;
@@ -240,9 +279,7 @@ export async function sendDecision(id) {
   // the card moved while the answer was being written: ask once before it goes (the typed answer stays either way)
   const card = decCards().find((x) => x.id === id); const drift = card && decDrift(card);
   if (drift && !(await askConfirm({ title: '쓰는 동안 카드가 바뀌었어요', lines: [esc(drift.join(' · ')), '쓴 답은 그대로 있어요.'], ok: '그래도 보내기', cancel: '다시 보기' }))) return;
-  // what comes after this card: an urgent one first, else the next card down the list (wrapping to the top)
-  const open = decOrder().filter(decIsOpen); const at = open.findIndex((i) => i.id === id); const rest = open.filter((i) => i.id !== id);
-  const next = rest.find((i) => i.urgent) || (at >= 0 ? open.slice(at + 1).concat(open.slice(0, at))[0] : rest[0]) || null;
+  const next = decNext(id); // what comes after this card
   S.decSending.add(id); S.decErr.delete(id); rerenderDec();
   let sent = false;
   try {
@@ -266,7 +303,7 @@ export function pickDecOption(id, k) {
 // Letters are read from the physical key (ev.code) so they also work while the Korean keyboard is on.
 export function decKey(ev) {
   if (S.view !== 'decisions' || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey || ev.isComposing) return;
-  if (S.modalOpen || !$('#guide').hidden || !$('#newDlg').hidden || !$('#deptDlg').hidden || !$('#shellWin').hidden || $('#confirmDlg')) return;
+  if (!$('#guide').hidden || !$('#newDlg').hidden || !$('#deptDlg').hidden || !$('#shellWin').hidden || $('#confirmDlg')) return;
   const ae = document.activeElement; const tag = ae?.tagName; if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
   const box = $('#viewDecisions'); const order = decOrder(); const letter = /^Key([A-K])$/.exec(ev.code)?.[1].toLowerCase();
   const step = letter === 'j' || ev.key === 'ArrowDown' ? 1 : letter === 'k' || ev.key === 'ArrowUp' ? -1 : 0;
@@ -279,6 +316,12 @@ export function decKey(ev) {
     return;
   }
   const card = order.find((c) => c.id === S.decSel); if (!card || S.decMode === 'past') return;
+  // a 결재 card: Enter only moves the focus to its highlighted option (a key never answers a permission dialog by itself)
+  if (card.appr) {
+    if (ev.key !== 'Enter' || /^(BUTTON|A|SUMMARY)$/.test(tag)) return;
+    const b = box.querySelector('.dapprd .dlgopts .cur, .dapprd [data-akey="1"], .dapprd [data-akey]'); if (!b) return;
+    ev.preventDefault(); S.decPane = 'detail'; b.focus(); return;
+  }
   if (ev.key === 'Enter') {
     if (/^(BUTTON|A|SUMMARY)$/.test(tag)) return; // Enter on a focused button presses that button
     ev.preventDefault(); S.decPane = 'detail'; rerenderDec();
@@ -292,6 +335,13 @@ export function decKey(ev) {
   const o = lettered ? card.options.find((x) => x.key === circ(n) || x.key.toLowerCase() === letter) : card.options[n];
   if (!o) return;
   ev.preventDefault(); pickDecOption(card.id, o.key);
+}
+// a key on a 결재 card goes to that session; an answer (a number, Enter, Esc) moves on to the next card as a sent decision does
+export async function answerApproval(empId, key) {
+  const card = apprCards().find((x) => x.empId === empId);
+  if (card && /^(\d|enter|esc)$/.test(key) && S.decSel === card.id) { const n = decNext(card.id); S.decSel = n?.id || null; S.decPane = n ? 'detail' : 'list'; if (!n) S.decAllDone = true; }
+  await answerKey(empId, key);
+  await refreshApprovalScreens([empId]); rerenderDec();
 }
 export function wireDecisions() {
   const box = $('#viewDecisions');
@@ -328,11 +378,17 @@ export function wireDecisions() {
     const fr = e.target.closest('[data-dfrom]'); if (fr) return openDecPoster(fr.dataset.dfrom);
     const at = e.target.closest('[data-dattach]'); if (at) { fileFor = at.dataset.dattach; file.click(); return; }
     const op = e.target.closest('[data-dopt]'); if (op) return pickDecOption(op.dataset.dopt, op.dataset.k);
+    const ak = e.target.closest('[data-akey][data-emp]'); if (ak) return answerApproval(ak.dataset.emp, ak.dataset.akey);
     const rv = e.target.closest('[data-dreview]');
     if (rv) { try { await post('/api/decisions/open', { id: rv.dataset.dreview }); toast('열었어요'); } catch (err) { toast(`열지 못했어요: ${err.message}`); } return; }
     const sd = e.target.closest('[data-dsend]'); if (sd) sendDecision(sd.dataset.dsend);
   });
   document.addEventListener('keydown', decKey);
+  // the 결재 cards' screens: the one on screen every 2s while this view is open (the list line reads them too)
+  setInterval(() => {
+    if (S.view !== 'decisions' || S.demo || document.visibilityState !== 'visible') return;
+    const ids = apprCards().map((i) => i.empId); if (ids.length) refreshApprovalScreens(ids).then(() => renderDecisions()); // redraws only when something changed
+  }, 2000);
   // the window shrank under the open session panel: move on to the office detail, as a narrow screen does from the start
   window.addEventListener('resize', () => { if (decSideOn() && S.selectedId && S.decSel && !decCanSide()) { S.decSide = false; layout(); openDecPoster(S.decSel); } else fitDecBox(); });
 }

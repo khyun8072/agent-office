@@ -20,7 +20,7 @@ cd ~/agent-office
 - 제거: `./install.sh --uninstall` (자동 시작만 끄고 폴더는 남김)
 - 설치 없이 한 번만 띄우기: `npm start` (종료는 `Ctrl+C`)
 - 자동 테스트: `npm test` (`node --test test/` — 가짜 HOME 과 임시 data 폴더에서 돌아 실제 기록을 건드리지 않음)
-- 화면 코드: `public/js/main.js`(오피스 · 사이드바 · 화면 전환 · 데이터 연결) + 기능별 파일 `common.js`(상태 · 공용 함수 · post) · `chat.js`(직원 상세 · 대화창) · `composer.js`(입력창 · 파일 올리기) · `approval.js`(결재 · 선택지 상자 · 대기 창) · `notify.js`(알림) · `newtask.js`(새 일 · 부서) · `decisions.js`(결정 화면) · `reports.js`(완료 보고함)
+- 화면 코드: `public/js/main.js`(오피스 · 사이드바 · 화면 전환 · 데이터 연결) + 기능별 파일 `common.js`(상태 · 공용 함수 · post) · `chat.js`(직원 상세 · 대화창) · `composer.js`(입력창 · 파일 올리기) · `approval.js`(결재 · 선택지 상자 · 결재 화면 읽기) · `notify.js`(알림) · `newtask.js`(새 일 · 부서) · `decisions.js`(결정 화면) · `reports.js`(완료 보고함)
 
 ### Claude 사용 한도 · 터미널 하단 상태줄 (선택)
 
@@ -69,7 +69,7 @@ Codex 사용량은 설정 없이 `~/.codex/sessions` 기록에서 읽는다.
 - 대상은 현재 스냅샷의 직원에서만 찾음(클라이언트가 준 터미널 id 는 쓰지 않음). 퇴근·체험 직원은 거부(체험은 403). 최대 8000자. 보낸 기록은 `data/sent.log`(시각·직원 id·제목·글자 수·성공 여부, 본문은 기록 안 함).
 - 상세 패널: **대화** 탭(기본) = transcript 의 내 요청(오른쪽)·최종 답변(왼쪽, 도구·생각 제외, 최근 20턴, `GET /api/chat`, 3초 갱신, 마크다운 안전 렌더). 보낸 직후 내 말풍선이 「전송됨」으로 먼저 뜨고 「작업 중…」 표시가 새 답변·Stop 까지 유지. **화면** 탭 = `GET /api/screen`(마지막 60줄, 3초 갱신, ↻) + 키 버튼.
 - OpenCode 상세 헤더의 문맥 수치는 터미널 상태줄에 표시된 값을 읽는다. 대화에는 앱으로 올린 파일의 이름만 짧게 표시하며, OpenCode에는 파일 자체가 아니라 로컬 경로를 보낸다.
-- 결재: `approval` 상태면 상세·대기 목록에 결재 상자. Claude 허락 창이면 맨 위에 무엇을 하려는지 한 줄(「명령 실행 `echo hi > a.txt`」 · 「새 파일 만들기 `notes.md`」), Claude 설명, 새 파일 내용 · 여러 줄 명령, 질문(한국어 + 원문), 화면에 뜬 선택지 그대로 버튼(뜻을 한국어로, 원문은 아래 작게) · 키 버튼, 터미널 원문은 「터미널 화면 그대로 보기」로 접힘. 허락 창으로 읽지 못하면 화면 원문 + 번호 선택지. 번호 버튼은 `POST /api/key`, 확정이 안 되면 「Enter」를 따로 누름. host.db 가 PermissionRequest 라도 화면에 선택지 없이 `esc to interrupt` 만 있으면(허락을 이미 했거나 bypass 세션에서 사람 없이 거절된 경우) 작업 중으로 보이고 결재에 세지 않는다.
+- 결재: `approval` 상태면 결정 화면 「답할 것」 맨 위의 결재 카드와 그 직원 상세에 결재 상자(화이트보드 「결재 대기」 · 결재 알림은 그 카드로). Claude 허락 창이면 맨 위에 무엇을 하려는지 한 줄(「명령 실행 `echo hi > a.txt`」 · 「새 파일 만들기 `notes.md`」), Claude 설명, 새 파일 내용 · 여러 줄 명령, 질문(한국어 + 원문), 화면에 뜬 선택지 그대로 버튼(뜻을 한국어로, 원문은 아래 작게) · 키 버튼, 터미널 원문은 「터미널 화면 그대로 보기」로 접힘. 허락 창으로 읽지 못하면 화면 원문 + 번호 선택지. 번호 버튼은 `POST /api/key`, 확정이 안 되면 「Enter」를 따로 누름. host.db 가 PermissionRequest 라도 화면에 선택지 없이 `esc to interrupt` 만 있으면(허락을 이미 했거나 bypass 세션에서 사람 없이 거절된 경우) 작업 중으로 보이고 결재에 세지 않는다.
 - 키 한계(throwaway 터미널 실측): `--no-submit` 은 붙여넣기(`ESC[200~…ESC[201~`)로 들어가서 Esc·↑·↓·Tab 은 키로 전달되지 않음(API 422, 버튼 비활성). Enter = 빈 문자열 submit(진짜 `\r` 로 도착), 숫자·Ctrl+C 는 붙여넣기로 도착 — 셸에선 먹지만 TUI(에이전트)에서는 안 먹을 수 있음.
 
 ### /clear 후 보내기 · 세션 닫기
@@ -146,7 +146,7 @@ python3 $T list --open; python3 $T check
 ## 새 일 시키기 · 알림
 
 - **「+ 새 일 시키기」** (상단 칩 + 아래 막대) — 모달: 부서(워크스페이스, 빈 부서 포함 · 선택한 직원의 부서가 기본) · 에이전트(Claude/Codex, 기본 Claude) · 지시문(필수, ≤ 8000자, ⌘/Ctrl+Enter 로 만들기). 제목은 에이전트가 지시를 보고 자동으로 지음. `POST /api/create {workspaceId, agent:'claude'|'codex', prompt}` → `superset agents create --local --workspace W --agent A --prompt P --json`(30초 제한) → `{ok, terminalId}`(CLI 응답의 `sessionId`). workspaceId 는 host.db 의 보관되지 않은 워크스페이스만, 체험 모드는 403, Host/Origin 검사 유지. `data/sent.log` 에 `action=create workspace=… agent=…` 와 글자 수만 기록(본문은 기록 안 함). 만들면 토스트 후 최대 30초 동안 같은 terminalId 의 직원이 스냅샷에 나타나길 기다렸다가 자동 선택·상세 열기.
-- **알림** (상단 「🔔 알림 켜기」) — 누를 때만 `Notification.permission` 을 요청(자동 요청 없음). 켬/끔은 `localStorage` `ao.notify.v1`(기본 꺼짐). 연속된 SSE 스냅샷을 비교해 결재 요청(`approval` 진입) · 완료(새 Stop/보고, 보고 본문이 이미 캐시돼 있으면 앞 80자) · 확인 필요(`unknown`) · 결정 카드(새로 열림 · 급함이 됨 · 열린 카드의 바뀜, 카드당 30초 1회, 누르면 그 카드)를 브라우저 알림으로 띄움. 접속/재연결 직후 첫 스냅샷은 기준선이라 알리지 않음, id(`terminal:lastEventAt`) 중복 제거, 직원당 30초 1회, `tag` 로 반복 교체, 클릭 시 창 포커스 + 그 직원 상세, 체험 모드 제외. 탭 제목 `(N) 야근없는회사` 의 N = 결재 대기 + 미확인 보고 + 열린 결정(알림이 꺼져도 갱신). 「결재 소리」(WebAudio, 결재 요청에만, `ao.notify.beep.v1`, 기본 꺼짐). 차단되면 「브라우저에서 알림이 차단됨」+ 사이트 설정 안내, `Notification` 이 없는 창(Superset 안 브라우저 등)은 「이 창에서는 알림을 지원하지 않아요 — 크롬에서 열어 주세요」.
+- **알림** (상단 「🔔 알림 켜기」) — 누를 때만 `Notification.permission` 을 요청(자동 요청 없음). 켬/끔은 `localStorage` `ao.notify.v1`(기본 꺼짐). 연속된 SSE 스냅샷을 비교해 결재 요청(`approval` 진입) · 완료(새 Stop/보고, 보고 본문이 이미 캐시돼 있으면 앞 80자) · 확인 필요(`unknown`) · 결정 카드(새로 열림 · 급함이 됨 · 열린 카드의 바뀜, 카드당 30초 1회, 누르면 그 카드)를 브라우저 알림으로 띄움. 접속/재연결 직후 첫 스냅샷은 기준선이라 알리지 않음, id(`terminal:lastEventAt`) 중복 제거, 직원당 30초 1회, `tag` 로 반복 교체, 클릭 시 창 포커스 + 그 직원 상세(결재 요청은 결정 화면의 그 결재 카드), 체험 모드 제외. 탭 제목 `(N) 야근없는회사` 의 N = 결재 대기 + 미확인 보고 + 열린 결정(알림이 꺼져도 갱신). 「결재 소리」(WebAudio, 결재 요청에만, `ao.notify.beep.v1`, 기본 꺼짐). 차단되면 「브라우저에서 알림이 차단됨」+ 사이트 설정 안내, `Notification` 이 없는 창(Superset 안 브라우저 등)은 「이 창에서는 알림을 지원하지 않아요 — 크롬에서 열어 주세요」.
 
 ## 사용법 · Superset 안에서 열기
 
