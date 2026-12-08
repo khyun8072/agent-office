@@ -1,0 +1,32 @@
+
+❯ Write 도구로 notes.md 파일을 새로 만들고 내용은 '시험 메모' 한 줄로 하세요.                                           
+
+⏺ Write(notes.md)
+  ⎿  Wrote 1 line to notes.md
+      1 시험 메모
+
+⏺ 만들었습니다: /tmp/apt/notes.md, 내용은 시험 메모 한 줄입니다.
+
+✻ Sautéed for 5s · done 4:30 PM
+
+❯ Bash 도구로 이 계산을 실행하고 결과 숫자만 알려 주세요: python3 -c "print(sum(1 for n in range(2,200000) if all(n%p   
+  for p in range(2,int(n**0.5)+1))))"                                                                                   
+     
+⏺ Counting primes below 200,000 with trial division
+  ⎿  $ python3 -c "print(sum(1 for n in range(2,200000) if all(n%p for p in range(2,int(n**0.5)+1))))"
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Count primes below 200,000 with trial division
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ python3 -c "print(sum(1 for n in range(2,200000) if all(n%p for p in range(2,int(n**0.5)+1))))"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don’t ask again for: python3 *
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel

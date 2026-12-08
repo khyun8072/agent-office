@@ -650,7 +650,7 @@ html,body{overscroll-behavior:none}
 .lounge .sofa.front{display:none}
 /* permission dialog in plain words */
 .dlg{margin:6px 0 4px}
-.dlgkind{margin:2px 0 4px;font-size:.95rem}.dlgkind small,.apprq small{color:var(--mut);font-weight:400;margin-left:4px}
+.dlgkind{margin:2px 0 4px;font-size:.95rem}.dlgwhat{margin:2px 0 6px;font-size:1rem;line-height:1.45;word-break:break-all}.dlgwhat code{font-size:.92rem;background:#07080d;color:#f3e6b0;padding:1px 6px;border-radius:5px}.dlgkind small,.apprq small{color:var(--mut);font-weight:400;margin-left:4px}
 .dlgdesc{margin:2px 0 6px;font-size:.88rem}.dlgdesc small{color:var(--mut);margin-right:4px}
 .dlgbody{margin:4px 0 8px;max-height:220px;overflow:auto;background:#07080d;color:#e9e4d2;border-radius:8px;padding:7px 9px;font:12.5px/1.4 var(--mono);white-space:pre-wrap;word-break:break-all;overscroll-behavior:contain}
 .dlgopts{flex-direction:column;align-items:stretch}
