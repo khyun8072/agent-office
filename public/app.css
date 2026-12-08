@@ -747,11 +747,15 @@ html,body{overscroll-behavior:none}
 .dans{flex:none;border-top:2px solid var(--line);padding:10px 14px;background:var(--card)}.dans .errtxt{margin:0 0 6px}
 .dansrow{display:flex;gap:8px;align-items:flex-end}
 .dansrow textarea{flex:1;min-width:0;max-height:30vh;font:inherit;resize:vertical;border-radius:8px;border:2px solid var(--line);background:#12162a;color:inherit;padding:8px 10px}
-@media (max-width:760px){
-  .declay{grid-template-columns:minmax(0,1fr)}
-  .declay[data-pane=list] .ddet,.declay[data-pane=detail] .dlist{display:none}
-  .dback{display:inline-block}.ddscroll{padding:14px 16px}.dnonel{display:block}.dkeys{display:none}
-}
+/* data-narrow (set by fitDecBox): the view is 728px or less — a small window, or the session panel open beside it */
+#viewDecisions[data-narrow] .declay{grid-template-columns:minmax(0,1fr)}
+#viewDecisions[data-narrow] .declay[data-pane=list] .ddet,#viewDecisions[data-narrow] .declay[data-pane=detail] .dlist{display:none}
+#viewDecisions[data-narrow] .dback{display:inline-block}#viewDecisions[data-narrow] .ddscroll{padding:14px 16px}#viewDecisions[data-narrow] .dnonel{display:block}#viewDecisions[data-narrow] .dkeys{display:none}
+/* 「올린 세션 →」: the session's detail panel beside the card (never more than half of the row) */
+#main.decside{display:grid;grid-template-columns:minmax(0,1fr) min(var(--detailw,clamp(480px,40vw,640px)),50%);gap:16px;align-items:start}
+#main.decside>.detail{position:sticky;top:12px;min-width:0}
+.dfrom,.decret{all:unset;cursor:pointer;color:var(--amber);font-weight:700;overflow-wrap:anywhere}.dfrom:hover,.decret:hover{text-decoration:underline}.dfrom:focus-visible,.decret:focus-visible{outline:2px solid var(--amber)}
+.decret{display:block;font-size:.85rem;margin-bottom:4px}.dnofrom{font-size:.78rem}
 .dchg{flex:none;background:#1f6fd1;color:#fff;font-weight:800;font-size:.72rem;border-radius:999px;padding:1px 8px}
 .dchgline{margin:0;font-size:.85rem;color:var(--mut);overflow-wrap:anywhere}
 .ddetail{background:var(--bg2);border-radius:8px;padding:10px 16px;min-width:0}.ddetail>:first-child{margin-top:0}.ddetail>:last-child{margin-bottom:0}
