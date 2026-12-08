@@ -339,6 +339,9 @@ def cmd_edit(a):
         if arg is not None and arg != new.get(field):
             new[field] = arg
             what.append(label)
+    if a.clear_names and new.get("names"):
+        new["names"] = []
+        what.append("상품명 비움")
     added = [n for n in dict.fromkeys(a.name) if n not in new.setdefault("names", [])]
     if added:
         new["names"].extend(added)
@@ -453,6 +456,7 @@ def build():
     s.add_argument("--ask")
     s.add_argument("--problem", action="append", default=[], help="뭐가 문제인지를 통째로 바꾼다(여러 번 쓰면 여러 줄)")
     s.add_argument("--example", action="append", default=[], help="예시 줄을 더한다")
+    s.add_argument("--clear-names", action="store_true", help="상품명 원문을 모두 지운다(같이 준 --name 은 그 뒤에 더한다)")
     s.add_argument("--clear-examples", action="store_true", help="예시를 모두 지운다(같이 준 --example 은 그 뒤에 더한다)")
     s.add_argument("--option", action="append", default=[])
     s.add_argument("--effect", action="append", default=[])
