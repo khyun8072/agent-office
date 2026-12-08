@@ -11,7 +11,7 @@ const S = {
   data: null, conn: 'connecting', connErr: null, gen: 0,
   models: { claude: true, codex: true, agy: true, opencode: true }, floor: (() => { try { return localStorage.getItem('ao.floor.v1') || null; } catch { return null; } })(), recent: false, q: '',
   selectedId: null, view: 'office',
-  waitFilter: 'all', modalOpen: false, decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decMore: new Set(), decMode: 'open', decPast: { proj: '', cat: '', q: '' }, decBase: new Map(), decAllDone: false, booted: false, decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false,
+  waitFilter: 'all', modalOpen: false, decSel: null, decPane: 'list', decEmp: null, decSeenPosted: new Set(), decMore: new Set(), decMode: 'open', decPast: { proj: '', cat: '', q: '' }, decBase: new Map(), decAllDone: false, booted: false, decErr: new Map(), decSending: new Set(), decComposing: false, decHeld: false, decSide: false, decReturn: null,
   acceptMode: 'auto', acks: {},
   seqs: new Map(), played: new Set(),
   detail: { id: null, key: '' },
@@ -183,7 +183,7 @@ function fitOfficeBox() {
 function fitDetail() { // the detail panel is exactly as tall as the map column (wide screens); narrow screens use CSS
   const d = $('#detail'), mc = $('.mapcol'); if (!d || !mc) return;
   const wide = window.matchMedia('(min-width: 901px)').matches;
-  const h = wide && !d.hidden ? Math.max(420, mc.offsetHeight) + 'px' : '';
+  const h = d.hidden ? '' : decSideOn() ? $('#viewDecisions').style.height : wide ? Math.max(420, mc.offsetHeight) + 'px' : ''; // beside a decision card: as tall as that view
   if (d.style.height !== h) d.style.height = h;
 }
 function renderOffice() { if (S.data) { fitOfficeBox(); office.render(buildModel(), S.selectedId); } }
@@ -490,6 +490,7 @@ async function saveDeptEditor(key) {
 // ================= detail =================
 function openDetail(id, fromKeyboard) {
   S.selectedId = id; S.lastFocus = id;
+  if (S.decReturn && S.decReturn.emp !== id) S.decReturn = null;
   S.detail = { id, key: '' };
   layout(); renderOffice(); renderDetail(true); syncScreen();
   renderComposers();
@@ -498,13 +499,20 @@ function openDetail(id, fromKeyboard) {
   if (!fromKeyboard && ct && !ct.disabled && !typing) ct.focus({ preventScroll: true }); else if (!typing) $('#detail h2')?.focus({ preventScroll: false });
 }
 function closeDetail(focusBack = true) {
-  const id = S.selectedId; S.selectedId = null; S.detail = { id: null, key: '' };
+  const id = S.selectedId; const side = decSideOn();
+  S.selectedId = null; S.detail = { id: null, key: '' }; S.decSide = false; S.decReturn = null;
   layout(); renderOffice(); renderDetail(true); syncScreen(); renderComposers();
-  if (focusBack && id) office.focusEmployee(id);
+  if (side) { if (focusBack) $('#viewDecisions [data-dfrom]')?.focus(); } else if (focusBack && id) office.focusEmployee(id);
 }
+// the detail panel sits beside the office map, or — opened from a decision card (「올린 세션」) — beside that card
+const decSideOn = () => S.view === 'decisions' && S.decSide;
 function layout() {
-  const open = !!S.selectedId && S.view === 'office';
-  $('#stage').classList.toggle('has-detail', open); $('#detail').hidden = !open; fitDetail();
+  const side = decSideOn() && !!S.selectedId;
+  const open = !!S.selectedId && (S.view === 'office' || side);
+  const d = $('#detail'); const home = side ? $('#main') : $('#stage');
+  if (d.parentElement !== home) home.appendChild(d);
+  $('#main').classList.toggle('decside', side);
+  $('#stage').classList.toggle('has-detail', open && !side); d.hidden = !open; fitDecBox(); fitDetail();
   requestAnimationFrame(() => office.relayout());
 }
 function linkHtml(label, href) {
@@ -762,7 +770,7 @@ async function fetchScreen() {
 function stopPolling() { if (S.panel?.timer) { clearInterval(S.panel.timer); S.panel.timer = null; } }
 function syncScreen() {
   const P = S.panel;
-  if (!P || !S.selectedId || S.view !== 'office' || S.demo) { stopPolling(); return; }
+  if (!P || !S.selectedId || !(S.view === 'office' || decSideOn()) || S.demo) { stopPolling(); return; }
   if (!P.timer) {
     // screen reads are ~2ms now (host-service snapshot): the screen/menus refresh every 0.7s, the chat every ~2.8s
     let n = 0;
@@ -1359,13 +1367,21 @@ async function submitNew() {
   } catch (err) { nd.err.textContent = `만들지 못했어요: ${err.message}`; }
   nd.busy = false; nd.submit.disabled = false; nd.submit.textContent = '만들기';
 }
+// an employee hidden by the floor · model · search filters: clear them so the office shows that desk
+function showInOffice(id) {
+  if (visibleEmployees().some((x) => x.id === id)) return;
+  S.floor = null; S.q = ''; $('#q').value = '';
+  S.models.claude = S.models.codex = S.models.agy = S.models.opencode = true;
+  $('#fClaude').checked = $('#fCodex').checked = $('#fAgy').checked = $('#fOc').checked = true;
+  renderAll(false);
+}
 function checkNewArrival() {
   const w = S.newWait; if (!w) return;
   if (Date.now() > w.until) { S.newWait = null; return; }
   const e = empById(w.id); if (!e) return;
   S.newWait = null;
   if (S.view !== 'office') setView('office');
-  if (!visibleEmployees().some((x) => x.id === e.id)) { S.floor = null; S.q = ''; $('#q').value = ''; S.models.claude = S.models.codex = S.models.agy = S.models.opencode = true; $('#fClaude').checked = $('#fCodex').checked = $('#fAgy').checked = $('#fOc').checked = true; renderAll(false); }
+  showInOffice(e.id);
   openDetail(e.id);
   toast(`${e.title || e.workspaceName} 가 출근했어요`);
 }
@@ -1426,7 +1442,8 @@ function renderDetail(force) {
   const ef = effective(e);
   const reading = S.screenCtx.get(e.id);
   const screenModel = e.model === 'opencode' && reading && Date.now() - reading.at < 20000 ? reading.model : null;
-  const key = JSON.stringify([e, ef.pose, S.demo, ctxOf(e)?.pct, screenModel]);
+  const back = S.view === 'office' && S.decReturn?.emp === e.id ? S.decReturn.id : null; // came here from a decision card on a narrow screen
+  const key = JSON.stringify([e, ef.pose, S.demo, ctxOf(e)?.pct, screenModel, back]);
   if (!force && !changed('detail', key)) return;
   changed('detail', key);
   const fl = floorsMap().get(e.floorKey);
@@ -1440,7 +1457,7 @@ function renderDetail(force) {
   <section><h3>원래 채팅으로 이동</h3><div class="links">${links.join('') || '<p class="muted">연결된 링크 정보가 없어요. Superset 앱에서 직접 열어주세요.</p>'}${S.demo ? '' : '<button type="button" class="btn" id="openSuperset">Superset에서 열기</button>'}</div></section>
   <section class="closezone"><button type="button" class="btn danger small" id="closeSession" ${S.demo || e.state === 'offline' ? 'disabled' : ''} title="${S.demo ? '체험 모드에서는 닫을 수 없어요' : '이 터미널 세션 닫기'}">세션 닫기</button></section>`;
   box.innerHTML = `<div class="dresize" id="dresize" title="드래그해서 너비 조절" role="separator" aria-orientation="vertical"></div>
-  <header class="dh"><div><h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}" title="${esc(modelTip)}">${esc(MODEL_LABEL[e.model] || e.model)}${modelName ? ` · ${esc(modelName)}` : ''}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
+  <header class="dh"><div>${back ? `<button type="button" class="decret" id="decBackBtn">← 결정 ${esc(back)}</button>` : ''}<h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}" title="${esc(modelTip)}">${esc(MODEL_LABEL[e.model] || e.model)}${modelName ? ` · ${esc(modelName)}` : ''}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
   <div class="dhbtns">${decOpenFor(e.id) ? `<button type="button" class="btn small decempbtn" id="decEmpBtn" title="이 세션이 올린 결정 카드 보기">결정 ${decOpenFor(e.id)}</button>` : ''}${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc, 입력창 밖에서)">✕</button></div></header>
   <section class="sendbox" id="sendHost"></section>
 `;
@@ -1495,6 +1512,26 @@ function decRec(i) {
 // 「바뀜」: the card changed (options · recommendation · question) after it was last opened here; 「안 ⓒ 추가」 marks that option new
 const decUnseen = (i) => !!(i.changed && i.changed.at > (i.seenAt || 0));
 const decNewKeys = (i) => new Set((i.changed?.what || []).map((w) => /^안\s*(\S+?)\s*추가/.exec(w)?.[1]).filter(Boolean));
+
+// the session that posted a card = the employee on its reply terminal (the desk 「결정 N」 tag matches the same way);
+// gone or 퇴근 = not found, the same condition under which an answer is not sent
+const decPoster = (i) => allEmployees().find((e) => e.id === i.term && e.state !== 'offline') || null;
+const decCanSide = () => $('#main').clientWidth >= DEC_SIDE_MIN;
+const DEC_SIDE_MIN = 800; // px of #main below which a card and a session panel do not fit side by side
+// 「올린 세션 →」: that session's detail panel opens beside the card, which stays (with the answer being written).
+// Too narrow for both: the office's own detail panel, which then shows 「← 결정 <id>」 to come back.
+function openDecPoster(cardId) {
+  const card = decCards().find((x) => x.id === cardId); const emp = card && decPoster(card); if (!emp) return;
+  if (decCanSide()) { S.decSide = true; S.decReturn = null; S.decSel = cardId; S.decPane = 'detail'; openDetail(emp.id); rerenderDec(); return; }
+  S.decReturn = { id: cardId, emp: emp.id, mode: S.decMode, only: S.decEmp };
+  setView('office'); showInOffice(emp.id); openDetail(emp.id);
+  $('#detail').scrollIntoView({ block: 'start' });
+}
+function backToDecision() {
+  const r = S.decReturn; if (!r) return;
+  S.decReturn = null; S.decEmp = r.only; S.decMode = r.mode; S.decSel = r.id; S.decPane = 'detail';
+  setView('decisions'); $('#viewDecisions .ddet .dq')?.focus({ preventScroll: true });
+}
 
 // ---- 「쓰는 동안 바뀌었어요」: what the card looked like when the user started typing its answer
 const decSig = (i) => ({ at: i.changed?.at || 0, ask: i.ask, rec: i.recommend, opts: i.options.map((o) => [o.key, `${o.text}\n${o.effect || ''}`]) });
@@ -1564,13 +1601,18 @@ function decDetail(i, ro) {
   const err = S.decErr.get(i.id); const sending = S.decSending.has(i.id); const rec = decRec(i); const lab = i.review ? decOpenLabel(i.review) : ''; const nk = decNewKeys(i);
   const drift = ro ? null : decDrift(i);
   const fresh = !!(i.problem || i.examples.length);
+  const poster = decPoster(i);
+  const from = poster ? `<button type="button" class="dfrom" data-dfrom="${esc(i.id)}" title="이 카드를 올린 세션의 대화를 옆에 열어요">올린 세션: ${esc(trunc(poster.title || poster.workspaceName || '(제목 없음)', 30))} →</button>`
+    : ro ? '' : '<span class="dnofrom">올린 세션을 찾지 못함</span>';
   const meta = `${decProjects().length > 1 ? `<span>${esc(i.project)}</span>` : ''}<span>${esc(i.category)}</span><b class="did">${esc(i.id)}</b><span class="dst" data-st="${esc(i.status)}">${esc(i.status)}</span>`
-    + `${i.urgent && decIsOpen(i) ? '<span class="durg">급함</span>' : ''}${i.bet ? `<span>벌 ${esc(i.bet)}</span>` : ''}`;
+    + `${i.urgent && decIsOpen(i) ? '<span class="durg">급함</span>' : ''}${i.bet ? `<span>벌 ${esc(i.bet)}</span>` : ''}${from}`;
   const problem = i.problem ? `<section class="dsec dkey"><h4>뭐가 문제인지</h4><ul class="dprob">${i.problem.split('\n').filter((l) => l.trim()).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></section>` : '';
   const review = i.review
     ? `<p class="drev">${lab ? `<button type="button" class="btn" data-dreview="${esc(i.id)}">${lab}</button> ` : '<span class="muted">검수 파일</span> '}<code title="${esc(i.review)}">${esc(lab ? i.review.split('/').pop() : i.review)}</code></p>`
     : '';
-  const names = i.names.length ? `<section class="dsec"><h4>상품명 원문 ${i.names.length}줄</h4><ol class="dnames">${i.names.map((n) => `<li>${esc(n)}</li>`).join('')}</ol></section>` : '';
+  // a name already shown as an example is not repeated here (all of them: no box)
+  const exNames = new Set(i.examples.map((e) => e.name.trim())); const nameList = i.names.filter((n) => !exNames.has(n.trim()));
+  const names = nameList.length ? `<section class="dsec"><h4>상품명 원문 ${nameList.length}줄</h4><ol class="dnames">${nameList.map((n) => `<li>${esc(n)}</li>`).join('')}</ol></section>` : '';
   const hint = ro ? '' : ' <small>누르면 답 칸에 들어가요 (키 a · b · c…)</small>';
   const options = (i.options.length ? `<section class="dsec${fresh ? ' dkey' : ''}"><h4>${fresh ? '어떻게 할지' : '안'}${hint}</h4><div class="dopts">${i.options.map((o) => decOptionHtml(i, o, rec, nk, ro)).join('')}</div></section>` : '')
     + (!rec.key && rec.why ? `<p class="drec"><b>추천</b> ${esc(rec.why)}</p>` : '');
@@ -1610,7 +1652,11 @@ function fitDecBox() {
   const padB = parseFloat(getComputedStyle($('.main')).paddingBottom) || 0;
   const h = Math.max(360, window.innerHeight - top - padB - 4) + 'px';
   if (box.style.height !== h) box.style.height = h;
+  // one pane at a time when the view itself is narrow: a small window, or the session panel open beside it
+  box.toggleAttribute('data-narrow', box.clientWidth <= DEC_NARROW);
+  if (decSideOn()) fitDetail();
 }
+const DEC_NARROW = 728; // = a 760px window minus the page padding
 function renderDecisions(force) {
   if (S.view !== 'decisions') return;
   const box = $('#viewDecisions');
@@ -1643,7 +1689,7 @@ function renderDecisions(force) {
   const pq = box.querySelector('[data-dpq]'); if (pq) pq.value = S.decPast.q;
   if (foc) { const t = box.querySelector(foc.sel); if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(foc.s, foc.e); } }
   // the card on screen counts as opened (narrow: only once its detail pane shows)
-  if (sel && decUnseen(sel) && (S.decPane === 'detail' || !matchMedia('(max-width:760px)').matches)) {
+  if (sel && decUnseen(sel) && (S.decPane === 'detail' || !box.hasAttribute('data-narrow'))) {
     const k = `${sel.id}:${sel.changed.at}`;
     if (!S.decSeenPosted.has(k)) { S.decSeenPosted.add(k); post('/api/decisions/seen', { id: sel.id }).then(refreshState).catch(() => S.decSeenPosted.delete(k)); }
   }
@@ -1739,13 +1785,15 @@ function wireDecisions() {
     const sl = e.target.closest('[data-dsel]'); if (sl) { S.decSel = sl.dataset.dsel; S.decPane = 'detail'; rerenderDec(); box.querySelector('.ddet .dq')?.focus?.({ preventScroll: true }); return; }
     if (e.target.closest('[data-dall]')) { S.decEmp = null; rerenderDec(); return; }
     if (e.target.closest('[data-dback]')) { S.decPane = 'list'; rerenderDec(); box.querySelector('.ditem[aria-current="true"]')?.focus(); return; }
+    const fr = e.target.closest('[data-dfrom]'); if (fr) return openDecPoster(fr.dataset.dfrom);
     const op = e.target.closest('[data-dopt]'); if (op) return pickDecOption(op.dataset.dopt, op.dataset.k);
     const rv = e.target.closest('[data-dreview]');
     if (rv) { try { await post('/api/decisions/open', { id: rv.dataset.dreview }); toast('열었어요'); } catch (err) { toast(`열지 못했어요: ${err.message}`); } return; }
     const sd = e.target.closest('[data-dsend]'); if (sd) sendDecision(sd.dataset.dsend);
   });
   document.addEventListener('keydown', decKey);
-  window.addEventListener('resize', fitDecBox);
+  // the window shrank under the open session panel: move on to the office detail, as a narrow screen does from the start
+  window.addEventListener('resize', () => { if (decSideOn() && S.selectedId && S.decSel && !decCanSide()) { S.decSide = false; layout(); openDecPoster(S.decSel); } else fitDecBox(); });
 }
 function closeModal() { S.modalOpen = false; clearInterval(S.modalTimer); $('#modal').hidden = true; (document.contains(S.modalFrom) ? S.modalFrom : $('#map'))?.focus?.(); }
 
@@ -1862,7 +1910,8 @@ function reportsKey(ev) {
 
 // ================= view switching =================
 function setView(v) {
-  S.view = v; $('#viewOffice').hidden = v !== 'office'; $('#viewReports').hidden = v !== 'reports'; $('#viewDepts').hidden = v !== 'depts'; $('#viewDecisions').hidden = v !== 'decisions';
+  S.view = v; if (v !== 'decisions') S.decSide = false;
+  $('#viewOffice').hidden = v !== 'office'; $('#viewReports').hidden = v !== 'reports'; $('#viewDepts').hidden = v !== 'depts'; $('#viewDecisions').hidden = v !== 'decisions';
   layout(); renderAll(true);
 }
 
@@ -1870,9 +1919,10 @@ function setView(v) {
 let rafPending = false;
 function renderAll(force) {
   if (!S.data) return;
-  if (S.selectedId && !visibleEmployees().some((e) => e.id === S.selectedId)) { S.selectedId = null; S.detail = { id: null, key: '' }; layout(); }
+  // beside a decision card the panel may show a session the office filters hide
+  if (S.selectedId && !(decSideOn() ? allEmployees() : visibleEmployees()).some((e) => e.id === S.selectedId)) { S.selectedId = null; S.detail = { id: null, key: '' }; S.decSide = false; layout(); }
   renderTop(); renderSidebar(); renderOffice();
-  if (S.view === 'office' && S.selectedId) renderDetail(force);
+  if ((S.view === 'office' || decSideOn()) && S.selectedId) renderDetail(force);
   if (S.view === 'depts') renderBelow();
   renderReports(force); renderDecisions(force);
   if (S.modalOpen) renderModal();
@@ -1968,6 +2018,7 @@ function init() {
   $$('.navbtn[data-nav]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.nav)));
   $('#detail').addEventListener('click', async (e) => {
     if (e.target.closest('#detailClose')) return closeDetail();
+    if (e.target.closest('#decBackBtn')) return backToDecision();
     if (e.target.closest('#closeSession')) return closeSession(S.selectedId);
     if (e.target.closest('#stopBtn')) return interruptSession(S.selectedId);
     if (e.target.closest('#decEmpBtn')) return openDecisions({ emp: S.selectedId });
@@ -2018,12 +2069,16 @@ function init() {
   connect();
 }
 function initChatUi() {
-  const stage = $('#stage'); let w0 = null; try { w0 = Number(localStorage.getItem('ao.detailw.v1')) || null; } catch { /* ignore */ }
-  if (w0) stage.style.setProperty('--detailw', Math.min(900, Math.max(380, w0)) + 'px');
+  const main = $('#main'); let w0 = null; // on #main: the panel keeps its width in the office and beside a decision card try { w0 = Number(localStorage.getItem('ao.detailw.v1')) || null; } catch { /* ignore */ }
+  if (w0) main.style.setProperty('--detailw', Math.min(900, Math.max(380, w0)) + 'px');
   $('#detail').addEventListener('pointerdown', (ev) => {
     if (!ev.target.closest('#dresize')) return; ev.preventDefault();
     document.body.classList.add('resizing'); let w = null, raf = 0;
-    const move = (e) => { const r = stage.getBoundingClientRect(); w = Math.round(Math.min(Math.max(r.right - e.clientX, 380), Math.min(900, r.width - 320))); stage.style.setProperty('--detailw', w + 'px'); if (!raf) raf = requestAnimationFrame(() => { raf = 0; office.relayout(); }); };
+    const move = (e) => {
+      const r = $('#detail').parentElement.getBoundingClientRect();
+      w = Math.round(Math.min(Math.max(r.right - e.clientX, 380), Math.min(900, r.width - 320))); main.style.setProperty('--detailw', w + 'px');
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; office.relayout(); fitDecBox(); });
+    };
     const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.body.classList.remove('resizing'); if (w) { try { localStorage.setItem('ao.detailw.v1', String(w)); } catch { /* ignore */ } } office.relayout(); };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   });
