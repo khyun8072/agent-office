@@ -31,6 +31,8 @@
         <h3 id="gModel">모델</h3>
         <label class="chk"><input type="checkbox" id="fClaude" checked><i class="dot claude"></i>Claude <span class="n" id="nClaude">0</span></label>
         <label class="chk"><input type="checkbox" id="fCodex" checked><i class="dot codex"></i>Codex <span class="n" id="nCodex">0</span></label>
+        <label class="chk"><input type="checkbox" id="fAgy" checked><i class="dot agy"></i>Antigravity <span class="n" id="nAgy">0</span></label>
+        <label class="chk"><input type="checkbox" id="fOc" checked><i class="dot opencode"></i>OpenCode <span class="n" id="nOc">0</span></label>
       </section>
       <section class="grp" aria-labelledby="gFloor">
         <h3 id="gFloor">층</h3>
@@ -104,6 +106,8 @@
     <fieldset class="fld agents"><legend>에이전트</legend>
       <label class="agopt"><input type="radio" name="newAgent" value="claude" checked><span class="agspr claude" aria-hidden="true"></span>Claude</label>
       <label class="agopt"><input type="radio" name="newAgent" value="codex"><span class="agspr codex" aria-hidden="true"></span>Codex</label>
+      <label class="agopt"><input type="radio" name="newAgent" value="agy"><span class="agspr agy" aria-hidden="true"></span>Antigravity</label>
+      <label class="agopt"><input type="radio" name="newAgent" value="opencode"><span class="agspr opencode" aria-hidden="true"></span>OpenCode</label>
     </fieldset>
     <label class="fld"><span>지시문 <small id="newCount">0 / 8000</small></span><textarea id="newPrompt" rows="9" maxlength="8000" required placeholder="새 세션이 처음 받을 지시를 적으세요 — Enter 만들기 · Shift+Enter 줄바꿈"></textarea></label>
     <p class="mnote"><button type="button" class="btn ghost small" id="newAttach" title="파일을 올려 경로를 넣어요 — 지시문 칸에 끌어다 놓거나 붙여넣어도 돼요">📎 파일</button><input type="file" id="newFile" multiple hidden> 세션 제목은 지시를 보고 에이전트가 자동으로 지어요</p>
