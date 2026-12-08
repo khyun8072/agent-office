@@ -1,39 +1,45 @@
-# 인계 (2026-10-27 · 마지막 커밋 277e753)
+# 인계 (2026-12-08 · 마지막 커밋 75b843d)
 
-새 세션은 이 파일 → `CONTRACT.md`(규칙·데이터 출처·API) → `README.md`(사용법) 순서로 읽고 시작한다.
+새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
-## 완료 (이 세션에서 확인한 것)
-- 저장소: GitHub 비공개 `khyun8072/agent-office`, `main`, 원격과 같음. 서버는 이 Mac의 launchd `com.kyeonghyun.agent-office`(포트 4777). 정적 파일은 매번 다시 읽어서 프런트 수정은 새로고침만 하면 되고, 서버 코드(`server.js`, `lib/`)를 고치면 `launchctl kickstart -k gui/$(id -u)/com.kyeonghyun.agent-office`.
-- 다른 컴퓨터: `./install.sh [--with-statusline] [--auto-update]`. 자동 업데이트는 15분마다 ff-only pull 후 서버를 다시 켜고, 열린 화면은 버전이 바뀌면 스스로 새로고침함(`tools/update.sh`, `data/update.log`). 노트북 설치는 사용자가 확인함(2026-10-26).
-- 빨라진 경로: 화면 읽기는 host-service `terminal.snapshot`(~2ms), 글 보내기는 `terminal.send`, 키는 `terminal.writeInput`. 실패하면 `superset` CLI로 돌아감. 모두 Superset 비공식 경로.
-- 대화창: 다른 세션이 보낸 메시지는 기본으로 접혀 「▸ ↘ 이름 세션이 보낸 메시지 · 펼치기」 한 줄만 보이고 누르면 본문이 펼쳐짐(2026-10-27, `.peerhd`), `<pasted_content>`·`[Image #N]` 정리, 「전송됨」은 순서로 짝지음, 읽던 메시지 위치 고정.
-- 결재 상자(2026-10-26): Claude 권한 창을 풀어서 보여 줌 — 종류(명령 실행·새 파일 만들기·파일 고치기…)·파일 경로·Claude 설명·명령/내용·질문 번역, 버튼마다 한국어 뜻 + 작은 영어 원문. 터미널 원문은 맨 아래 접힘. `parseDialog`/`optionKo`(main.js). 실제 Bash·Write 창으로 확인, 결재 대기 목록에서 「4. 거절」 한 번 클릭으로 바로 거절됨.
-- 선택지 상자: 번호 메뉴·확인 창·`/effort` 슬라이더를 읽어 버튼으로 보여 줌. 메뉴 맨 아래 키 안내(Enter/s/←→/Space/Ctrl+?)가 버튼이 되고, 상자에 초점이 있으면 방향키가 메뉴로 감. `/config`·`/resume`은 검색어 칸이 생김. `/` 치면 명령 + 내 스킬·플러그인 스킬 추천.
-- 사무실: 30분 넘게 대기(Attached는 활동으로 안 침)인 팀원은 휴게실로 감. 휴게실은 폭의 약 30%까지만 쓰고, 넘치면 휴게실 캐릭터를 작게 그림. 팀장(★) = 24시간 안에 `superset agents create|terminals send`로 일을 시켰거나, DONE/BLOCKED 보고를 받았거나, 「[… 지시]」 메시지를 보낸 세션. 지금 팀장은 NER 보고 허브 세션(=ner-c0), NER-night, NER-supervise.
-- 부서: 「+ 새 부서」(프로젝트 층이면 브랜치 worktree, 개인 작업이면 세션 폴더), 「부서 지우기…」(커밋 안 된 파일·원격에 없는 브랜치를 먼저 보여 주고, 일하는 세션이 있으면 거부). 「+ 터미널」로 일반 터미널을 앱 안에서 씀.
-- 부서 자리 고정(2026-10-26): 층 안 부서 순서 = 워크스페이스 생성 시각(`workspaces.created_at`) → 이름. 지시 관계로는 안 바뀜, 화살표는 왼쪽·오른쪽 어느 쪽으로든 그림(`layout.js`). 폭은 인원에 따라 여전히 변함.
-- `/clear` 후(2026-10-26): 같은 터미널에 새 대화 파일이 붙어도 이전 AI 제목·휴게실 타이머·지시 기록을 이어받음(`org.js` scanOrg). 새 제목이 생기면 그걸로 바뀜. 서버를 다시 켜면 이어받을 이전 정보가 없어 「Claude Code」로 보일 수 있음.
-- Esc 중단(2026-10-26): 대화 기록의 `[Request interrupted by user` / Codex `turn_aborted` 시각이 마지막 Start 이후면 서버가 idle + 「중단됨」으로 바꿈(앱 밖 Superset에서 눌러도). 다음 지시의 Start 가 오면 다시 작업 중.
-- 설정 창(2026-10-26): `/usage`·`/status`·`/config` 의 전체 화면 설정 창(탭 줄 `Settings Status Config Usage`)을 「설정 창」 상자로 보여 줌(←→ 탭, ↑↓, Esc 닫기). 상세가 열려 있으면 화면을 ~2.8초마다 읽어 Superset 에서 연 메뉴도 뜸.
-- 선택지·결재·설정 창 상자는 상세 패널의 입력창 바로 위(2026-10-26). `/`로 시작하는 명령을 보내면 「작업 중..」을 기다리지 않음(Start/Stop 이 안 오는 명령이 있어서).
-- 「분리됨」 세션(2026-10-26): Superset이 살아 있는 세션을 `end_reason='detached'`로 끝냄 처리하는 경우가 있음(그 세션이 터미널에서 `codex`를 실행한 직후 관찰). 터미널이 열려 있으면 대화 파일 끝의 마지막 시각 기록으로 상태를 정함 — 턴 종료 기록(turn_duration·stop_hook_summary·away_summary)이면 대기, 아니면 작업 중, 하루 넘으면 뺌(`observer.js` detachedState). 파일 수정 시각만 보면 안 됨: Claude가 턴이 끝난 뒤에도 파일 끝에 메타 정보를 덧붙임.
-- 대화창에서 `<task-notification>`(백그라운드 작업 완료 알림) 숨김(`transcript.js`).
-- 사이드바: 사용 한도(Claude 5시간·주간·오늘 +%p, Codex), 부서·층 탭, 열린 터미널.
+## 맡은 일 — NER 허브 세션 「ner-77」의 「agent-office 다음 단계」 1~4단계
+0단계는 끝났다(아래 완료). 1 → 2 → 3 → 4 순서로 하고, **단계마다 확인 → 그 단계 한 커밋 → `git push origin main` → ner-77 에 보고** 뒤 다음 단계로 간다.
+보고: SendMessage 로 `ner-77` 에게 직접 — 첫 줄 `[agent-office 다음 단계] <N>단계 DONE|BLOCKED — 한 줄` + 핵심 수치(+ 찍은 화면 경로). 막히거나 사용자가 정할 것이 생기면 그 단계에서 멈추고 알린다.
+공통: 사용자 실제 작업 세션에는 시험 입력을 보내지 않는다(버릴 세션을 만들어 쓰고 닫은 뒤 `terminals list` 0건 확인). 요구에 없는 화면 정리는 하지 않는다. 비밀값 · `data/` 는 커밋하지 않는다.
 
-## 자산
-- 코드: `server.js`, `lib/{observer,org,transcript,screen,store,util,demo}.js`, `public/js/{main,office,layout,pixelart,md}.js`, `public/app.css`
-- 설치: `install.sh`, `tools/agent-office.plist.template`, `tools/agent-office-update.plist.template`, `tools/update.sh`, `tools/statusline.mjs`
-- 앱 데이터(git 제외): `data/` — `sent.log`(본문 없음), `shells.json`, `uploads/`(7일 뒤 삭제), `reports-seen.json`, `projects.json`, `departments.json`
+### 1단계 — 결정을 매일 쓰는 흐름으로
+- 첫 화면: 왼쪽 메뉴에 「결정」(열린 수 배지)을 「오피스」 위에 둔다. 열린 카드가 있으면 앱을 열 때 그 화면이 먼저 뜬다(없으면 오피스). 지금 대기 창(#modal) 안의 두 칸 결정 화면(renderDecisions · decDetail · decItem · wireDecisions, `public/js/main.js`)을 팝업이 아니라 본문 자리(`#viewReports` 같은 view)에 그린다. 화이트보드 「결정 대기」와 책상 「결정 N」 · 직원 상세 「결정 N」 버튼은 그 화면으로 간다. 대기 창의 「결정」 칸은 없앤다(한 곳만).
+- 알림: 새 열린 카드 · 급함 카드 · 열린 카드의 changed 갱신 때 브라우저 알림. 지금 「알림 켜기」와 30초 묶음 규칙 그대로, 누르면 그 카드가 열림, 처음 연결된 순간의 상태는 알리지 않음. 탭 제목 `(N)` 에 열린 결정 수를 더한다. 급함 소리는 넣지 않는다.
+- 바뀜 경고: 사용자가 그 카드에 답을 쓰기 시작한 뒤 changed.at 이나 안 · 추천 · 정할 것이 바뀌면 입력칸 위에 「쓰는 동안 바뀌었어요 — 안 ⓒ 추가 · 추천 바뀜」, 보내기를 누르면 한 번 확인(「그래도 보내기」 · 「다시 보기」). 쓰던 글은 지우지 않는다.
+- 답한 뒤 흐름: 보내면 다음 열린 카드로(급함 → 목록 순, 없으면 「모두 답했어요」). 키보드: 입력칸 밖에서 a/b/c… = 그 안 기호 넣고 입력칸으로, j/k 또는 ↑↓ = 카드 이동, Enter = 입력칸으로. 입력칸 안은 지금 그대로(Enter 보내기 · Shift+Enter 줄바꿈). 도움말(가이드, main.js `gsec`)에 한 줄.
+- 지난 결정 보기: 「전달됨 · 끝」 카드를 부서 · 카테고리로 걸러 보고 글자로 찾는 칸(정할 것 · detail · 대화에서 찾음). 카드 상세는 지금 상세를 읽기 전용으로.
+- 확인: 시험 서버와 시험 json 으로 640 · 1600 화면 + 알림 발생 조건(새 카드 · 급함 · changed) 각 1회 · 쓰는 중 changed 를 올렸을 때 경고와 확인 · 보낸 뒤 다음 카드 · 키 a/j/k · 찾기.
 
-## 다음 (사용자가 요청하면)
-- UI 새 판: `ui-floorplan` 브랜치(작업 폴더 `~/agent-office-ui`)의 `NEXT.md` 「다음」 첫 항목에 계획이 있음(2026-10-27 합의, 아직 시작 안 함).
-- desktop-training 부서 정리: 사용자가 지우기로 했지만, 커밋 안 된 `06_학습-모델비교/deploy/DELIVERY.md`와 원격에 없는 브랜치 `model_training`이 있어 앱에서 경고만 확인하고 지우지 않음. 사용자가 직접 「부서 지우기…」로 지우기로 함.
-- 확인 못 한 것: 새 메시지가 도착하는 순간 대화창이 위로 튀지 않는지(b46d8a7). 결재 상자는 Edit(diff)·Fetch·MCP 창 실물로는 아직 안 봄 — 종류 이름이 표에 없으면 영어 제목 그대로 나옴.
+### 2단계 — 작은 것들
+- 「완료 보고」 안 읽음: 3일 넘은 안 읽은 보고는 자동으로 읽음 처리(기준일수는 상수 하나). 아래 「안 본 완료 N」 막대와 왼쪽 메뉴 배지가 같은 수를 쓴다. 읽음 상태는 localStorage `ao.acks.v1`(main.js `S.acks` · `isAcked` · `reportsList`).
+- 커밋: 이미 한다(단계마다). 미커밋 정리는 0단계 전에 끝냄.
+
+### 3단계 — 서버가 멈추지 않게
+- 먼저 잰다: 스냅샷 한 번 만드는 시간(평균 · 최댓값)과 이벤트 루프 지연을 지금 세션 수에서 1분. 그다음 1초 주기 경로(pollDb · buildSnapshot · scanOrg · transcript 읽기) 안의 동기 파일 읽기 · execFileSync(ps · security)를 비동기나 캐시(mtime · 크기 같으면 다시 안 읽음)로 바꾸고, 요청 처리 중 buildSnapshot 을 다시 부르는 곳(resolveTarget · handleDecisionOpen 등)은 마지막 스냅샷을 쓴다. 어떤 읽기가 막혀도(macOS 폴더 접근 창 등) 그 조각만 옛 값으로 남고 서버는 응답한다(`lib/decisions.js` refresh 가 본보기).
+- 확인: 같은 조건으로 다시 재서 전후 숫자. 화면에 보이는 값(직원 상태 · 제목 · 사용 한도)이 전후 같은지 스냅샷 json 비교(시각 필드 제외). 시험용 지연을 넣어 응답 유지 확인.
+
+### 4단계 — 테스트와 파일 나누기
+- `node --test` 자동 테스트, `npm test` 로 돈다(지금 package.json 확인): lib/decisions(읽기 · 깨진 파일 · sent/seen 겹침 · 열기 경로 검사) · transcript(숨김 · 접힘 규칙) · observer/org 상태 판정(중단됨 · 분리됨 · 휴게실) · 보내기 줄바꿈 → ` / ` · 터미널 찾지 못함. 테스트마다 코드를 일부러 틀리게 해 빨개지는지 확인하고, 되돌릴 때 `git checkout` 을 쓰지 않고 손으로 되돌린다. 보고는 「변이 N개 중 N개 잡힘」.
+- `public/js/main.js`(약 1,850줄 · 400자 넘는 줄 많음)를 기능별 파일로: 결정 판 · 대화창 · 결재/선택지 상자 · 새 일/부서 · 알림 · 공용(상태 · post). 동작은 바꾸지 않는다. 나누기 전후 같은 시험 데이터에서 주요 화면(오피스 · 직원 상세 대화 · 결정 · 완료 보고 · `?demo=1` 결재 상자)을 찍어 같음을 보인다. 긴 한 줄은 나누는 김에 푼다.
+
+## 완료 (2026-12-08, 확인한 것)
+- 미커밋 수정 8커밋으로 나눠 push(19dabbc … 0103b8d): 개인 층 인식 · agy/OpenCode · 새 일 모델/effort · 인턴 · 대화창 접기/따라가기 · Esc 중단 표시 · 휴게실 부서별 자리 · 결정 판과 화이트보드 정리.
+- 0단계(75b843d): 카드 파일 `data/decisions.json`(옛 `~/Desktop/connect_wave/.agent_workspace/NER/결정대기_카드.json` 은 `.옮김_20261208` 로 이름만 바꿈 · 옮길 때 두 파일 동일 · 16장). 정본 도구 `tools/decision_cards.py` + `tools/tests/`(pytest 36 통과 · 새 규칙 변이 3개 중 3개 잡힘). 옛 자리 도구는 정본을 exec 해서 `check` exit 0. queue 없으면 카테고리 검사 건너뜀, who 는 아무 세션 이름. 검수 파일 열기 허용 = 층 경로 · 직원 worktree(HOME 아래 2단계 이상) + `~/Desktop/connect_wave/.agent_workspace/`. README 「내 프로젝트 세션이 사용자에게 물을 때」 절(예시를 임시 파일로 실제 실행해 확인).
+
+## 자산 · 시험 방법
+- 서버: launchd `com.kyeonghyun.agent-office`(4777). 다시 켜기 `launchctl kickstart -k gui/$(id -u)/com.kyeonghyun.agent-office`. 버전 = git HEAD + public/ 해시라 다시 켜면 열린 화면이 저절로 새로 고쳐진다.
+- 시험 서버: `PORT=4799 DECISIONS_FILE=<시험 json> DECISIONS_SENT=<...> DECISIONS_SEEN=<...> node server.js`(직원 목록은 실제 Paradev 그대로). 끝나면 PID 로 kill(pkill 은 hook 이 막음).
+- 화면 시험: 헤드리스 Chrome `--headless=new --remote-debugging-port=<포트> --user-data-dir=<새 폴더>` + Node 내장 WebSocket 으로 CDP(Runtime.evaluate · Input.insertText · Emulation.setDeviceMetricsOverride · Page.captureScreenshot). 새 프로필은 사용법 창이 먼저 떠서 `#guideClose` 를 눌러야 한다. 본보기 스크립트는 지난 세션 scratchpad 에 있었지만 사라질 수 있으니 새로 쓴다.
+- 버릴 세션: `~/.paradev/bin/paradev agents create --local --workspace <ws> --agent claude --model haiku --prompt "시험용 버릴 세션입니다. 아무 작업도 하지 말고 '대기'라고만 답하세요." --json` → sessionId. 화면 읽기 `terminals read --local --workspace <ws> --terminal <id>`, 닫기 `terminals close …`, 확인 `terminals list --local --workspace <ws> | grep -c <id>` = 0.
+- 사용자 Chrome 에는 탭을 띄우지 않는다. .html 검수 파일은 `open -a "ego lite"`.
 
 ## 함정
-- 사용자의 실제 작업 세션에는 시험 입력을 보내지 않는다. 시험은 /doctor 워크스페이스(`731a2280-fd84-42d6-8649-d680ecb8c075`)에 `/api/create`로 임시 세션을 만들어 하고 끝나면 `/api/close`로 닫는다.
-- 시험 세션은 기본이 bypass 모드라 결재 창이 안 뜸 → Shift+Tab(`\x1b[Z`, host-service writeInput)으로 「manual mode」까지 돌린 뒤 시킨다.
-- `/model` 메뉴에서 숫자나 Enter는 새 세션 기본값까지 바꾼다. 시험은 `s`(이 세션에만)나 Esc로 한다.
-- `~/Library/LaunchAgents`에 쓰는 것은 권한 분류기가 막는다. 이 Mac에서 `install.sh`를 돌리면 지금 서비스를 덮어쓰므로 돌리지 않는다.
-- `terminals read` 화면 텍스트로는 Claude 입력줄의 회색 추천 문구와 진짜 남은 글을 구분할 수 없다(그래서 보내기 전 Ctrl+U로 비움).
-- 서버를 다시 켠 직후 1~3초는 `/api/state`의 직원 목록이 비어 있다.
+- launchd node 가 ~/Desktop 을 처음 읽으면 macOS 권한 창을 기다리며 동기 읽기가 서버 전체를 멈춘다(3분 멈춘 적 있음). 1초 주기 경로에 동기 fs 를 새로 넣지 않는다.
+- 한국어 IME: 조합 중(compositionstart~end)에는 다시 그리지 않는다(`S.decComposing` · `S.decHeld`).
+- 결정 판 다시 그리기는 html 문자열이 같으면 건너뛰고, 다를 때 입력 글 · 포커스 · 선택 범위 · 목록/상세 스크롤을 복원한다. 카드별 쓰던 글은 `S.drafts` 의 `dec:<id>`.
+- 「찾지 못했어요」 안내 문구는 그대로 둔다(허브 지시).
