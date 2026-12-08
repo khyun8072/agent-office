@@ -280,6 +280,7 @@ def cmd_status(a):
         item["held"] = {"at": now(), "from": item.get("status") if item.get("status") in OPEN_STATUSES else "답 필요", "reason": ""}
     elif a.status != "보류":
         item.pop("held", None)
+    item.pop("closed", None)  # 화면에서 사용자가 닫은 기록 — 세션이 상태를 정하면 지운다(「다시 열기」는 사용자가 닫은 카드에만 뜬다)
     item["status"] = a.status
     item["updated"] = now()
     save(a.file, data)

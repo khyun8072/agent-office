@@ -357,8 +357,9 @@ async function handleDecisionSend(req, res) {
   if (r.ok) await markSent(card.id, answer);
   sendJson(res, 200, cleared ? { ...r, clearedLine: clip(cleared, 200) } : r);
 }
-// The user's own move on a card ({id, action: hold|unhold, reason}): the card file is changed here. 보류 also tells the
-// session that posted the card, in one line, so it stops waiting; the card is set aside even when that session is gone.
+// The user's own move on a card ({id, action: hold|unhold|close|reopen, reason}): the card file is changed here. 보류 also tells
+// the session that posted the card, in one line, so it stops waiting; the card is set aside even when that session is gone.
+// 닫기 · 다시 열기 · 다시 꺼내기 send nothing.
 async function handleDecisionMove(req, res) {
   const body = await readBody(req);
   const id = String(body.id || ''); if (!CARD_ID_RE.test(id)) return sendJson(res, 400, { ok: false, error: 'id 형식 오류' });

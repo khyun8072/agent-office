@@ -435,3 +435,14 @@ def test_status_hold_is_not_open_and_records_what_it_was(env):
     run(env, "status", "--id", "A1", "--status", "답 필요")
     d = json.load(open(env["file"], encoding="utf-8"))
     assert d["items"][0]["status"] == "답 필요" and "held" not in d["items"][0]
+
+
+def test_status_by_session_drops_closed_by_user_mark(env):
+    """화면에서 사용자가 닫은 기록(closed)은 세션이 상태를 정하면 지운다 — 「다시 열기」는 사용자가 닫은 카드에만 뜬다."""
+    add(env, "A1")
+    d = json.load(open(env["file"], encoding="utf-8"))
+    d["items"][0].update(status="끝", closed={"at": "2026-12-08T10:00:00", "from": "답 필요"})
+    json.dump(d, open(env["file"], "w", encoding="utf-8"), ensure_ascii=False)
+    assert run(env, "check").returncode == 0
+    assert run(env, "status", "--id", "A1", "--status", "끝").returncode == 0
+    assert "closed" not in json.load(open(env["file"], encoding="utf-8"))["items"][0]

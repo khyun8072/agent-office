@@ -1,5 +1,5 @@
 // server.js over HTTP with a fake HOME: a decision answer whose reply terminal is not a live session is not sent,
-// and the answer is not recorded as sent; 보류 · 다시 꺼내기 change the card file even when that session is gone.
+// and the answer is not recorded as sent; 보류 · 다시 꺼내기 · 닫기 · 다시 열기 change the card file even when that session is gone.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,6 +45,18 @@ test('보류: 올린 세션이 없어도 카드는 보류되고(알림 못 함),
   s = await (await fetch(`${base}/api/state`)).json();
   assert.equal(s.decisions.count, 1); assert.equal(s.decisions.items[0].status, '답 필요');
   assert.deepEqual(s.decisions.items[0].thread.map((t) => t.text), ['보류 — 내일 / 다시', '다시 꺼냄']);
+});
+
+test('닫기: 「끝」이 되어 열린 수에서 빠지고 세션에는 알리지 않음(notified null), 다시 열면 돌아옴', async () => {
+  const c = await post('/api/decisions/move', { id: 'G1', action: 'close' });
+  assert.equal(c.ok, true); assert.equal(c.status, '끝'); assert.equal(c.notified, null);
+  let s = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(s.decisions.count, 0); assert.equal(s.decisions.items[0].closedByUser, true); assert.equal(s.decisions.items[0].thread.at(-1).text, '사용자가 화면에서 닫음');
+  const o = await post('/api/decisions/move', { id: 'G1', action: 'reopen' });
+  assert.equal(o.ok, true); assert.equal(o.status, '답 필요');
+  s = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(s.decisions.count, 1); assert.equal(s.decisions.items[0].closedByUser, false);
+  assert.equal((await post('/api/decisions/move', { id: 'G1', action: 'reopen' })).ok, false, '열린 카드는 다시 열 것이 없음');
 });
 
 test('결정 답: 빈 답 · 없는 카드는 거절', async () => {

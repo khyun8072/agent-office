@@ -152,13 +152,19 @@ export const decThreadHtml = (t) => `<li class="${t.who === '사용자' ? 'me' :
 // detail (right). New cards (problem · examples): meta · question · 뭐가 문제인지 · 예시 · 어떻게 할지 · review file · detail folded under 「더 보기」 · thread.
 // Older cards (neither): meta · question · detail · review file · names · options · thread, as before. The answer bar sits below the scroller.
 // ro (보류 · 지난 결정): the same card, read only — options are not buttons and there is no answer bar
-// the user's own moves: an open card has 「보류」 under the answer box (a reason line is optional), a held one 「다시 꺼내기」
+// the user's own moves: an open card has 「보류」 (a reason line is optional) and 「대화에서 정함(닫기)」 under the answer box,
+// a held one 「다시 꺼내기」 and the same close, a card closed here 「다시 열기」
 export function decMovesHtml(i, ro) {
   const id = esc(i.id); const dis = S.decSending.has(i.id) ? 'disabled' : '';
-  if (ro) return decIsHeld(i) ? `<div class="dmovebar">${S.decErr.get(i.id) ? `<p class="errtxt">${esc(S.decErr.get(i.id))}</p>` : ''}<div class="dmoves"><button type="button" class="btn" data-dmove="unhold" data-id="${id}" ${dis} title="「답할 것」으로 돌려요">다시 꺼내기</button></div></div>` : '';
+  const close = `<button type="button" class="btn ghost small" data-dmove="close" data-id="${id}" ${dis} title="대화로 이미 정한 카드를 끝내요 — 세션에는 아무것도 보내지 않고, 「지난 결정」에서 다시 열 수 있어요">대화에서 정함(닫기)</button>`;
+  if (ro) {
+    const btns = decIsHeld(i) ? `<button type="button" class="btn" data-dmove="unhold" data-id="${id}" ${dis} title="「답할 것」으로 돌려요">다시 꺼내기</button>${close}`
+      : i.closedByUser ? `<button type="button" class="btn ghost" data-dmove="reopen" data-id="${id}" ${dis} title="화면에서 닫은 카드를 닫기 전 상태로 돌려요">다시 열기</button>` : '';
+    return btns ? `<div class="dmovebar">${S.decErr.get(i.id) ? `<p class="errtxt">${esc(S.decErr.get(i.id))}</p>` : ''}<div class="dmoves">${btns}</div></div>` : '';
+  }
   if (S.decHoldFor === i.id) return `<div class="dmoves"><input type="text" data-dhold="${id}" maxlength="200" aria-label="${id} 보류 사유" placeholder="보류 사유 한 줄 (안 써도 돼요) — Enter 보류" autocomplete="off">`
     + `<button type="button" class="btn small" data-dmove="hold" data-id="${id}" ${dis}>보류하기</button><button type="button" class="btn ghost small" data-dholdno>취소</button></div>`;
-  return `<div class="dmoves"><button type="button" class="btn ghost small" data-dholdask="${id}" ${dis} title="지금은 답하지 않고 「보류」 탭으로 치워요 — 올린 세션에 한 줄 알려요">보류</button></div>`;
+  return `<div class="dmoves"><button type="button" class="btn ghost small" data-dholdask="${id}" ${dis} title="지금은 답하지 않고 「보류」 탭으로 치워요 — 올린 세션에 한 줄 알려요">보류</button>${close}</div>`;
 }
 export function decDetail(i, ro) {
   const err = S.decErr.get(i.id); const sending = S.decSending.has(i.id); const rec = decRec(i); const lab = i.review ? decOpenLabel(i.review) : ''; const nk = decNewKeys(i);
@@ -304,7 +310,7 @@ export async function sendDecision(id) {
   } catch (err) { if (!sent) S.decErr.set(id, err.message); } // the typed answer stays in the box
   finally { S.decSending.delete(id); rerenderDec(); if (sent) $('#viewDecisions .ddet .dq')?.focus({ preventScroll: true }); }
 }
-// 보류 · 다시 꺼내기: the server changes the card (and, for 보류, tells the posting session); then on to the next card
+// 보류 · 다시 꺼내기 · 닫기 · 다시 열기: the server changes the card (and, for 보류, tells the posting session); then on to the next card
 export async function moveDecision(id, action) {
   if (S.decSending.has(id)) return;
   const reason = action === 'hold' ? (S.drafts.get('hold:' + id) || '').trim() : '';
@@ -315,7 +321,8 @@ export async function moveDecision(id, action) {
     const r = await post('/api/decisions/move', { id, action, reason });
     S.drafts.delete('hold:' + id); if (S.decHoldFor === id) S.decHoldFor = null;
     if (S.decSel === id) { S.decSel = next?.id || null; S.decPane = next ? 'detail' : 'list'; }
-    toast(action === 'hold' ? (r.notified ? '보류했어요 — 올린 세션에 알렸어요' : '보류했어요 — 올린 세션을 찾지 못해 알리지는 못했어요') : '「답할 것」으로 다시 꺼냈어요');
+    toast({ hold: r.notified ? '보류했어요 — 올린 세션에 알렸어요' : '보류했어요 — 올린 세션을 찾지 못해 알리지는 못했어요', unhold: '「답할 것」으로 다시 꺼냈어요',
+      close: '닫았어요 — 「지난 결정」에서 다시 열 수 있어요', reopen: `다시 열었어요 — 「${r.status === '보류' ? '보류' : '답할 것'}」에 있어요` }[action]);
     await refreshState();
   } catch (err) { S.decErr.set(id, err.message); }
   finally { S.decSending.delete(id); rerenderDec(); }
