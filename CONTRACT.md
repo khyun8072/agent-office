@@ -30,7 +30,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 | 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
 
 ## 상태 → 화면
-- `Start` → 작업 중(30분 넘게 이벤트 없으면 「작업 중?」) · `PermissionRequest` → 결재 대기(「Needs you!」) · `Stop` → 완료 보고 후 대기 · `Attached` → 대기 · `Failed`·그 밖 → 상태 확인 필요.
+- `Start` → 작업 중(30분 넘게 이벤트 없으면 「작업 중?」) · `PermissionRequest` → 결재 대기(「Needs you!」). 단 서버가 그 직원 화면을 틱마다 읽어(`lib/screen.js` `approvalVerdict`) 번호 선택지 · 메뉴 꼬리말 없이 `esc to interrupt` 만 있으면 작업 중(stateSource `screen`, 결재 목록에서 빠짐) — 허락을 이미 했거나 bypass 세션에서 사람 없이 거절되고 계속 일하는 경우다. 화면을 못 읽었거나 15초 넘게 새 판정이 없으면 결재 대기 그대로 · `Stop` → 완료 보고 후 대기 · `Attached` → 대기 · `Failed`·그 밖 → 상태 확인 필요.
 - 층 = Superset 프로젝트(세션 폴더 워크스페이스는 「개인 작업」), 부서 = 워크스페이스, 직원 = 에이전트가 붙은 터미널.
 
 ## 보내기·키

@@ -1,0 +1,12 @@
+ ▐▛███▛█   Claude Code v2.1.339
+
+⏺ Bash(rm -rf "$S/$d")
+  ⎿  Error: the permission prompt timed out, or none was shown
+
+· Dilly-dallying… (50s · ↓ 1.2k tokens)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ◆ Opus 5.5 ⟨1M⟩  │  ⌂ agent-office  │  ✦ high
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt

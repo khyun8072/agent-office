@@ -62,3 +62,17 @@ test('결재 대기와 완료 보고: PermissionRequest 는 waiting 에, Stop �
   assert.equal(r.id, `${id(7)}:${now - 20e3}`); assert.equal(r.title, '보고하는 직원');
   assert.equal(s.reports.some((x) => x.employeeId === id(4)), false);
 });
+
+test('거짓 결재: 같은 이벤트에 화면이 working 이면 작업 중(stateSource screen) · waiting 에서 빠짐, 다른 이벤트 · null 이면 결재 그대로', () => {
+  const at = now - 10e3;
+  assert.deepEqual(obs.approvalTargets().map((t) => t.id), [id(6)]);
+  obs.noteApprovalScreen(id(6), at, 'working');
+  let s = obs.buildSnapshot();
+  assert.equal(emp(s, 6).state, 'working'); assert.equal(emp(s, 6).stateSource, 'screen'); assert.deepEqual(s.waiting, []);
+  obs.noteApprovalScreen(id(6), at - 1, 'working'); // the verdict of an older event
+  assert.equal(emp(obs.buildSnapshot(), 6).state, 'approval');
+  obs.noteApprovalScreen(id(6), at, null);
+  s = obs.buildSnapshot(); assert.equal(emp(s, 6).state, 'approval'); assert.deepEqual(s.waiting.map((w) => w.employeeId), [id(6)]);
+  obs.noteApprovalScreen(id(6), at, 'approval');
+  assert.equal(emp(obs.buildSnapshot(), 6).state, 'approval');
+});

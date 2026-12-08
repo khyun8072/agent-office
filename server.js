@@ -6,13 +6,13 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { HOME, PUBLIC_DIR, DATA_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
 import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
-import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists } from './lib/observer.js';
+import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists, approvalTargets, noteApprovalScreen } from './lib/observer.js';
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
 import { readReport, readRecent, readChat } from './lib/transcript.js';
 import { openCodeFooter } from './lib/opencode.js';
 import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
-import { analyzeScreen, clearDone } from './lib/screen.js';
+import { analyzeScreen, clearDone, approvalVerdict } from './lib/screen.js';
 import { decisionsView, findCard, markSent, markSeen, reviewPath, answerLine, CARD_ID_RE } from './lib/decisions.js';
 
 const PORT = Number(process.env.PORT) || 4777;
@@ -129,12 +129,25 @@ function pushTo(c, memo) {
   c.hash = h;
   c.res.write(`event: state\ndata: ${JSON.stringify(s)}\n\n`);
 }
+// Every PermissionRequest employee's screen is read each tick (host-service snapshot, ~2ms) to tell a real permission dialog from
+// a request that was refused with nobody asked (lib/screen.js approvalVerdict). One read in flight per employee; a failed read keeps
+// the last verdict, which goes stale after 15s (then the event's word, 결재 대기, stands again).
+const screenBusy = new Set();
+function checkApprovalScreens() {
+  return Promise.all(approvalTargets().map(async (t) => {
+    if (screenBusy.has(t.id) || !/^[A-Za-z0-9_-]{1,64}$/.test(t.workspaceId)) return;
+    screenBusy.add(t.id);
+    try { const r = await readTerm(t.workspaceId, t.id); if (r.ok && typeof r.result?.text === 'string') noteApprovalScreen(t.id, t.at, approvalVerdict(r.result.text)); }
+    catch { /* keep the last verdict */ } finally { screenBusy.delete(t.id); }
+  }));
+}
 // pollDb's reads are async; wait for them up to 500ms, then push whatever is there (a read that hangs keeps its last value)
 let ticking = false;
 setInterval(async () => {
   if (ticking) return; ticking = true;
   try {
     await Promise.race([pollDb(), new Promise((r) => setTimeout(r, 500))]);
+    await Promise.race([checkApprovalScreens(), new Promise((r) => setTimeout(r, 300))]);
     snapCache.clear();
     if (!clients.size) return;
     const memo = new Map();
@@ -221,21 +234,27 @@ const KEY_MAP = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', left: 
 // measured on throwaway Claude Code + Codex terminals: a single ESC interrupts the turn, ESC[A recalls history).
 // digits and Enter too: a pasted "1" is not a key press for Claude's numbered menu, so it needed an extra Enter
 const RAW_KEYS = new Set(['esc', 'up', 'down', 'left', 'right', 'tab', 'enter', '1', '2', '3', '4', '5', '6', '7', '8', '9', 's', 'space', 'backspace']);
-function hostManifest() {
+// async (the screen check calls this every tick) and remembered for 10s: a restarted host-service gets a new token, and the callers
+// fall back to the CLI when the host-service path fails meanwhile
+let manifestMemo = { at: 0, v: null };
+async function hostManifest() {
+  if (Date.now() - manifestMemo.at < 10000) return manifestMemo.v;
+  let v = null;
   try {
     const dir = path.join(HOME, '.superset', 'host');
-    for (const d of fs.readdirSync(dir)) {
+    for (const d of await fs.promises.readdir(dir)) {
       try {
-        const m = JSON.parse(fs.readFileSync(path.join(dir, d, 'manifest.json'), 'utf8'));
+        const m = JSON.parse(await fs.promises.readFile(path.join(dir, d, 'manifest.json'), 'utf8'));
         const u = new URL(m.endpoint);
-        if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && typeof m.authToken === 'string' && m.authToken) return { endpoint: u.origin, token: m.authToken };
+        if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && typeof m.authToken === 'string' && m.authToken) { v = { endpoint: u.origin, token: m.authToken }; break; }
       } catch { /* next host dir */ }
     }
   } catch { /* none */ }
-  return null;
+  manifestMemo = { at: Date.now(), v };
+  return v;
 }
 async function rawWrite(workspaceId, terminalId, data) {
-  const h = hostManifest();
+  const h = await hostManifest();
   if (!h) return { ok: false, error: 'Superset 호스트 연결 정보를 찾지 못했어요' };
   try {
     const r = await fetch(`${h.endpoint}/trpc/terminal.writeInput`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${h.token}` }, body: JSON.stringify({ json: { terminalId, workspaceId, data } }), signal: AbortSignal.timeout(5000) });
@@ -247,7 +266,7 @@ async function rawWrite(workspaceId, terminalId, data) {
 // Text into a terminal (paste, then Enter unless submit=false): host-service terminal.send (~10ms) instead of the CLI (~800ms).
 // Same result shape as `superset terminals send --json`; falls back to the CLI if the host-service path fails.
 async function sendTerm(workspaceId, terminalId, text, submit = true) {
-  const h = hostManifest();
+  const h = await hostManifest();
   if (h) {
     try {
       const r = await fetch(`${h.endpoint}/trpc/terminal.send`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${h.token}` }, body: JSON.stringify({ json: { terminalId, workspaceId, text, submit } }), signal: AbortSignal.timeout(5000) });
@@ -259,7 +278,7 @@ async function sendTerm(workspaceId, terminalId, text, submit = true) {
 // Screen text: the host-service's terminal.snapshot query answers in ~2ms (the CLI takes ~800ms to start);
 // falls back to `superset terminals read` if the host-service path fails. Same shape as the CLI: { ok, result: { text } }.
 async function readTerm(workspaceId, terminalId) {
-  const h = hostManifest();
+  const h = await hostManifest();
   if (h) {
     try {
       const input = encodeURIComponent(JSON.stringify({ json: { terminalId, workspaceId } }));
