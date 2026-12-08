@@ -22,6 +22,7 @@
     </div>
     <div class="sidebody" id="sideBody">
       <nav class="nav" aria-label="화면">
+        <button type="button" class="navbtn" data-nav="decisions"><span class="ic">🗳</span>결정 <span class="pill" id="decBadge" hidden>0</span></button>
         <button type="button" class="navbtn" data-nav="office" aria-current="page"><span class="ic">🏢</span>오피스</button>
         <button type="button" class="navbtn" data-nav="depts"><span class="ic">🗂</span>부서 · 층</button>
         <button type="button" class="navbtn" data-nav="reports"><span class="ic">📋</span>완료 보고 <span class="pill" id="unackBadge" hidden>0</span></button>
@@ -78,6 +79,7 @@
         <div class="floors" id="floorCards"></div>
       </section>
       <section id="viewReports" aria-label="완료 보고함" hidden></section>
+      <section id="viewDecisions" aria-label="결정" hidden></section>
     </main>
       </div>
 </div>
