@@ -677,7 +677,9 @@ function renderChatView(P, v, force, mode) {
   if (pend.length) { const t0 = Math.min(...pend.map((p) => p.at)) - 1500; const k = msgs.filter((m) => m.role === 'user' && !m.queued && (m.at || 0) >= t0).length; pend = pend.sort((a, b) => a.at - b.at).slice(k); }
   if (pend.length) S.pending.set(id, pend); else S.pending.delete(id);
   const sentAt = S.awaiting.get(id);
-  if (sentAt && (msgs.some((m) => m.role === 'assistant' && (m.at || 0) > sentAt) || (e && e.lastEventType === 'Stop' && e.lastEventAt > sentAt))) S.awaiting.delete(id);
+  // done waiting: an answer came, the turn stopped, or it was interrupted (Esc fires no Stop and may leave no answer).
+  // The interrupt must belong to this send: an older one is still flagged until the server sees the new prompt.
+  if (sentAt && (msgs.some((m) => m.role === 'assistant' && (m.at || 0) > sentAt) || (e && e.lastEventType === 'Stop' && e.lastEventAt > sentAt) || (e && e.interrupted && e.state !== 'working' && e.lastEventAt >= sentAt - 2000))) S.awaiting.delete(id);
   const working = S.awaiting.has(id) || e?.state === 'working';
   const runI = (e?.org?.interns || []).filter((x) => !x.doneAt);
   const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length, !!m.queued]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded], runI.map((x) => x.id)]);
