@@ -538,7 +538,7 @@ body.resizing{user-select:none;cursor:col-resize}
 .ritem.acked h3{font-weight:500;color:var(--mut)}
 .ritem{scroll-margin-top:110px}.ritem.kf{outline:3px solid #aef0c6;outline-offset:2px}
 .rchip{flex:none;border:2px solid transparent;border-radius:999px;padding:3px 14px;font-weight:800;font-size:.85rem;cursor:pointer}
-.rchip.new{background:var(--greenbtn,#2f9e5b);color:#fff}.rchip.seen{background:transparent;border-color:var(--line);color:var(--mut)}
+.rchip.new{background:var(--greenbtn,#2f9e5b);color:#fff}.rchip.seen{background:transparent;border-color:var(--line);color:var(--mut)}.rchip[disabled]{cursor:default;opacity:.7}
 .rgroup{border:2px solid var(--line);border-radius:12px;padding:8px;display:grid;gap:8px}
 .rghead{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .rgtoggle{display:flex;gap:8px;align-items:center;background:transparent;border:0;color:inherit;font-size:1rem;cursor:pointer;text-align:left}.rgtoggle small{color:var(--mut)}

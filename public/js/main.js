@@ -88,7 +88,16 @@ function visibleEmployees() {
   });
 }
 function reportsList() { const cut = Date.now() - 864e5; return (S.data?.reports || []).filter((r) => r.at >= cut).sort((a, b) => b.at - a.at); }
-const isAcked = (id) => !!S.acks[id];
+// A report counts as 안 봄 only while it is the latest report of a session that is still at its desk and idle after Stop
+// (not 퇴근, not interrupted). Older reports of the same session, sessions working again and sessions that left count as read,
+// so the menu badge, tab title, bottom bar and inbox all give the same number. Cached per snapshot.
+let latestReports = { data: undefined, ids: new Map() };
+function isLatestReport(id) {
+  if (latestReports.data !== S.data) latestReports = { data: S.data, ids: new Map(allEmployees().filter((e) => e.state !== 'offline' && e.lastEventType === 'Stop' && !e.interrupted).map((e) => [`${e.id}:${e.lastEventAt}`, e])) };
+  const e = latestReports.ids.get(id);
+  return !!e && S.interrupted.get(e.id) !== e.lastEventAt;
+}
+const isAcked = (id) => !!S.acks[id] || !isLatestReport(id);
 const unackedCount = () => reportsList().filter((r) => !isAcked(r.id)).length;
 function waitingFor(id) { return (S.data?.waiting || []).find((w) => w.employeeId === id); }
 
@@ -1918,7 +1927,7 @@ function reportItemHtml(r, e) {
   }
   const lk = e ? linkHtml('원래 채팅 열기', e.links?.superset || e.links?.codex) : '';
   return `<article class="ritem ${ack ? 'acked' : 'unseen'}" data-id="${esc(r.id)}"><header><input type="checkbox" class="rsel" data-rsel="${esc(r.id)}" aria-label="이 보고 선택" ${S.reportSel.has(r.id) ? 'checked' : ''}><span class="dot ${esc(r.model)}"></span><h3>${esc(r.title || '(제목 없음)')}</h3>
-  <button type="button" class="rchip ${ack ? 'seen' : 'new'}" data-rtog="${esc(r.id)}" title="${ack ? '눌러서 안 봄으로 되돌리기' : '눌러서 봤음으로 표시'}">${ack ? '봤음' : '안 봄'}</button></header>
+  ${isLatestReport(r.id) ? `<button type="button" class="rchip ${ack ? 'seen' : 'new'}" data-rtog="${esc(r.id)}" title="${ack ? '눌러서 안 봄으로 되돌리기' : '눌러서 봤음으로 표시'}">${ack ? '봤음' : '안 봄'}</button>` : '<button type="button" class="rchip seen" disabled title="새 보고가 왔거나 세션이 다시 일하거나 떠나서 읽은 것으로 침">봤음</button>'}</header>
   <p class="meta">${esc(MODEL_LABEL[r.model] || r.model)} · ${esc(floorName(r.floorKey))} · ${fmtTime(r.at)} (${rel(r.at)})</p>
   <div class="ract"><button type="button" class="btn ghost" data-ro="${esc(r.id)}" aria-expanded="${!!ui.open}">${ui.open ? '접기' : '본문 열기'}</button>${lk}</div>
   ${ui.open ? `<div class="rbody">${body}</div>` : ''}</article>`;
