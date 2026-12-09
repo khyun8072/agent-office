@@ -18,8 +18,9 @@ def env(tmp_path):
 
 
 def run(env, *args):
+    e = {k: v for k, v in os.environ.items() if k != "SUPERSET_TERMINAL_ID"}  # 시험을 돌리는 세션의 터미널이 카드에 섞이지 않게
     return subprocess.run([sys.executable, TARGET, "--file", env["file"], "--queue", env["queue"], *args],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=e)
 
 
 OK_ASK = "이대로 서빙할까요?"
@@ -484,3 +485,77 @@ def test_mine_needs_a_terminal(env):
     add(env, "A1")
     r = run_as(env, None, "mine")
     assert r.returncode == 1 and "터미널" in r.stderr and r.stdout == ""
+
+
+# --- 답은 올린 세션으로: add 의 reply_terminal 규칙(환경변수 SUPERSET_TERMINAL_ID 를 시험이 스스로 정한다) ---
+LIST_TERM = "DECISION-LIST-TERM"
+OTHER_TERM = "OTHER-SESSION-TERM"
+
+
+def add_as(env, term, iid, *extra):
+    return run_as(env, term, "add", "--id", iid, "--category", "메인보드", "--ask", OK_ASK, *OK_CARD, *extra)
+
+
+def seed_list_term(env):
+    with open(env["file"], "w", encoding="utf-8") as f:
+        json.dump({"updated": "", "reply_terminal": LIST_TERM, "items": []}, f)
+
+
+def stored_term(env, iid):
+    return next(i for i in json.load(open(env["file"], encoding="utf-8"))["items"] if i["id"] == iid)["reply_terminal"]
+
+
+def test_reply_ner_default_project_other_terminal_is_kept(env):
+    seed_list_term(env)
+    r = add_as(env, OTHER_TERM, "R1")
+    assert r.returncode == 0, r.stderr
+    assert stored_term(env, "R1") == OTHER_TERM
+    assert "답 받는 곳: 이 세션(OTHER-SE)" in r.stdout
+
+
+def test_reply_same_as_file_default_is_left_empty(env):
+    seed_list_term(env)
+    r = add_as(env, LIST_TERM, "R2")
+    assert r.returncode == 0, r.stderr
+    assert stored_term(env, "R2") == ""
+    assert "답 받는 곳: 결정목록(파일 기본값)" in r.stdout
+
+
+def test_reply_other_project_with_terminal_keeps_it(env):
+    seed_list_term(env)
+    r = add_as(env, OTHER_TERM, "R3", "--project", "x")
+    assert r.returncode == 0, r.stderr
+    assert stored_term(env, "R3") == OTHER_TERM
+
+
+def test_reply_other_project_without_terminal_rejected(env):
+    seed_list_term(env)
+    r = add_as(env, None, "R4", "--project", "x")
+    assert r.returncode == 1 and "답 받을 터미널" in r.stderr
+    assert json.load(open(env["file"], encoding="utf-8"))["items"] == []
+
+
+def test_reply_ner_without_terminal_passes_empty(env):
+    seed_list_term(env)
+    r = add_as(env, None, "R5")
+    assert r.returncode == 0, r.stderr
+    assert stored_term(env, "R5") == ""
+    assert "답 받는 곳: 결정목록(파일 기본값)" in r.stdout
+
+
+def test_reply_flag_beats_environment(env):
+    seed_list_term(env)
+    r = add_as(env, OTHER_TERM, "R6", "--reply-terminal", "FLAG-TERM-XYZ")
+    assert r.returncode == 0, r.stderr
+    assert stored_term(env, "R6") == "FLAG-TERM-XYZ"
+    assert "이 세션(FLAG-TER)" in r.stdout
+
+
+def test_reply_mine_follows_posting_session(env):
+    seed_list_term(env)
+    assert add_as(env, OTHER_TERM, "R7").returncode == 0
+    assert add_as(env, LIST_TERM, "R8").returncode == 0
+    mine_other = run_as(env, None, "mine", "--terminal", OTHER_TERM).stdout
+    mine_list = run_as(env, None, "mine", "--terminal", LIST_TERM).stdout
+    assert "R7" in mine_other and "R8" not in mine_other
+    assert "R7" not in mine_list and "R8" in mine_list

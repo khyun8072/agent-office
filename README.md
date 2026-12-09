@@ -82,7 +82,7 @@ Codex 사용량은 설정 없이 `~/.codex/sessions` 기록에서 읽는다.
 
 어느 프로젝트 세션이든 사용자에게 정할 것을 물을 때는 대화창에 늘어놓지 말고 결정 카드를 올린다. 앱의 「결정」 화면에 카드로 뜨고, 사용자가 답하면 그 답이 **카드를 올린 세션 터미널에 `[<카테고리> <id>] <답>` 한 줄로** 들어온다(여러 줄 답은 ` / ` 로 이어 붙음).
 
-도구는 `tools/decision_cards.py`(정본), 카드 파일은 `data/decisions.json`(앱 data · git 제외)이다. NER 밖 카드는 `--project` 를 꼭 적는다. 답 받을 터미널은 지금 세션(`SUPERSET_TERMINAL_ID`)이 기본이다.
+도구는 `tools/decision_cards.py`(정본), 카드 파일은 `data/decisions.json`(앱 data · git 제외)이다. NER 밖 카드는 `--project` 를 꼭 적는다. 답은 항상 카드를 올린 세션으로 간다 — `--reply-terminal` 을 주면 그 값, 아니면 지금 세션(`SUPERSET_TERMINAL_ID`)이다. 그 값이 파일 기본값(`reply-terminal` 명령으로 정한 결정목록 터미널)과 같으면 카드에는 비워 두고(결정목록은 세션이 바뀌므로 파일 기본값을 따라감), 올린 뒤 「답 받는 곳」 한 줄이 어디로 가는지 알려 준다. 터미널을 알 수 없으면 NER 은 비운 채(파일 기본값으로 감), NER 밖은 거절한다.
 
 ```bash
 T=~/agent-office/tools/decision_cards.py

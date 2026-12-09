@@ -15,7 +15,7 @@ const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-
 before(async () => {
   makeHostDb(home, [{ id: live, lastAt: Date.now() - 5e3, lastType: 'Stop' }]);
   const card = (id, term) => ({ id, category: '배포', ask: '할까요?', problem: 'p', status: '답 필요', updated: new Date().toISOString(), reply_terminal: term, options: [{ key: 'ⓐ', text: 'a', effect: 'x' }, { key: 'ⓑ', text: 'b', effect: 'y' }] });
-  fs.writeFileSync(path.join(W, 'cards.json'), JSON.stringify({ items: [card('G1', '99999999-0000-4000-8000-000000000000')] }));
+  fs.writeFileSync(path.join(W, 'cards.json'), JSON.stringify({ items: [card('G1', '99999999-0000-4000-8000-000000000000'), { ...card('G2'), reply_terminal: undefined, status: '끝' }] }));
   proc = spawn(process.execPath, ['server.js'], { cwd: path.dirname(import.meta.dirname), stdio: 'ignore',
     env: { ...process.env, HOME: home, PORT: String(PORT), AO_DATA_DIR: path.join(W, 'data'), DECISIONS_FILE: path.join(W, 'cards.json'), DECISIONS_SENT: path.join(W, 'sent.json'), DECISIONS_SEEN: path.join(W, 'seen.json') } });
   for (let i = 0; i < 50; i++) { try { const s = await (await fetch(`${base}/api/state`)).json(); if (s.decisions?.count === 1 && s.employees.length === 1) return; } catch { /* not up yet */ } await sleep(100); }
@@ -25,7 +25,9 @@ after(() => proc?.kill());
 
 test('결정 답: 답 받을 터미널이 지금 세션에 없으면 보내지 않고, 보낸 기록도 남기지 않음', async () => {
   const r = await post('/api/decisions/send', { id: 'G1', text: 'ⓐ\n이유' });
-  assert.equal(r.ok, false); assert.match(r.error, /세션을 찾지 못해 보내지 않았어요/);
+  assert.equal(r.ok, false); assert.match(r.error, /이 카드를 올린 세션을 찾지 못해 보내지 않았어요/);
+  const r2 = await post('/api/decisions/send', { id: 'G2', text: 'ⓐ\n이유' });
+  assert.equal(r2.ok, false); assert.match(r2.error, /결정목록 세션을 찾지 못해 보내지 않았어요/);
   assert.equal(fs.existsSync(path.join(W, 'sent.json')), false);
   const s = await (await fetch(`${base}/api/state`)).json();
   assert.equal(s.decisions.items[0].status, '답 필요');

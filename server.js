@@ -350,7 +350,9 @@ async function handleDecisionSend(req, res) {
   const { answer, line: text } = al;
   if (text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `답이 너무 길어요 (최대 ${MAX_TEXT}자)` });
   const t = resolveTarget(replyTerminal, false);
-  if (!t.emp) return sendJson(res, 200, { ok: false, error: '결정목록 세션을 찾지 못해 보내지 않았어요 (세션이 바뀌었으면 결정목록이 카드 파일을 고칠 때까지 기다려 주세요)' });
+  if (!t.emp) return sendJson(res, 200, { ok: false, error: card.ownTerm
+    ? '이 카드를 올린 세션을 찾지 못해 보내지 않았어요 (세션이 닫혔으면 「대화에서 정함(닫기)」로 치우거나, 새 세션이 카드를 다시 올려야 해요)'
+    : '결정목록 세션을 찾지 못해 보내지 않았어요 (세션이 바뀌었으면 결정목록이 카드 파일을 고칠 때까지 기다려 주세요)' });
   const cleared = await clearInputLine(t.emp);
   const r = await sendTerm(t.emp.workspaceId, t.emp.id, text, true);
   logSent(t.emp, text.length, r.ok, 'decision');
