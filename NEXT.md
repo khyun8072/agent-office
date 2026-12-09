@@ -2,7 +2,7 @@
 
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
-## 맡은 일 — 「스케치」 테마 (진행 중 · 코드는 브랜치 `sketch-theme` 149f549)
+## 맡은 일 — 「스케치」 테마 (1단계 끝 · main · 2단계 진행)
 
 맡긴 글(2026-12-09) 요약: 연필 스케치 화면을 **켤 수 있는 두 번째 테마**로 만든다. 도트는 그대로, 기본값도 도트. 전환은 단추 하나(localStorage 기억) + 주소 `?theme=sketch`. 서버·API 는 안 바꿈. 도트 동작·모양은 한 픽셀도 달라지면 안 됨. 시안 = `data/mockups/2026-12-09_스케치_여유.html` 1번 탭(찍은 그림 `data/mockups/shots/y1.png`, 색은 `.t2`), 기능 점검표 = `data/mockups/2026-12-09_기능_점검표.md`(영역 11 + 빠뜨리기 쉬운 것 12). 「지금 쓰는 기능은 다 유지」.
 - 1단계: 공통 틀(왼쪽 메뉴 · 위쪽 줄 · 직원 상세/대화창) + 오피스를 스케치로. 손대지 않은 화면(결정 · 완료 보고 · 부서·층 · 창)도 스케치에서 읽을 수 있게.
@@ -13,22 +13,19 @@
 - 단계마다 커밋 → `git push origin main` → 실서버 다시 켜고 버전 확인 → 보고 → 다음 단계(답 기다리지 않음). 정할 것은 `tools/decision_cards.py add --project agent-office …`. CONTRACT · README · NEXT 같이 고침.
 - **보고**(끝나거나 막히면, 한 줄 · 줄바꿈 없이): `superset terminals send --local --workspace 578b5054-98e5-4767-bac8-0a7c89967a84 --terminal d8061d51-dd13-432e-8e6e-6bf19f9637f0 --text "[agent-office 스케치 테마] <N>단계 DONE|BLOCKED — 한 줄 / 핵심 수치 / 찍은 화면 경로 / 켜는 방법"` (처음 받은 091dbbe8-… 는 끝난 터미널 — 쓰지 않는다).
 
-### 한 것 (브랜치 `sketch-theme`, main 에는 아직 없음 — 검증 전이라 자동 업데이트로 퍼지지 않게)
-- `public/js/theme.js` — `initialTheme`(주소 `?theme=` > localStorage `ao.theme.v1` > dot) · `applyTheme`(`<html data-theme=sketch>`, 흔들림 SVG 필터 `#wob` 를 스케치일 때만 body 에 넣음, meta color-scheme) · `saveTheme`(저장 + 주소의 theme 지움). `index.html` 머리의 인라인 스크립트가 같은 규칙으로 첫 그림 전에 속성을 붙인다(도트 깜빡임 없음).
-- 전환 단추 `#themeBtn`(「화면: 도트 / 스케치」)은 **왼쪽 메뉴의 화면 목록 바로 아래**. 처음엔 위쪽 줄에 넣었더니 1600px 에서 줄이 넘어가 오피스 높이가 920→883px 로 줄어(도트가 달라짐) 옮겼다. 도트에서 달라지는 것은 이 단추 한 줄뿐(app.css 끝 `.themebtn` 3줄).
-- `main.js`: `makeOffice(cb)`(테마에 따라 `createOffice` 또는 `createSketchOffice`, `#map` class `office`/`skoffice`) · `switchTheme`(새 `#map` 으로 갈아 끼우고 다시 그림 — 쓰던 글 · 고른 직원 유지, 새로고침 없음). office.js · pixelart.js · layout.js 는 안 건드림(`describe` 만 import).
-- `public/js/sketch-office.js`: 같은 `buildModel()` 결과로 그림. 머리(층 이름 · 「작업 폴더 N · 세션 M」 · 결정 대기 N(+급함) → 결정 화면 · 결재 대기 N(1 이상일 때) → 첫 결재 카드 · 안 본 완료 N → 누를 때마다 다음 카드로 스크롤·포커스 · DEMO) → 층별 구획(층이 둘 이상일 때 층 제목+경로) → 부서 구획(형광펜 이름 = 부서 6색, 도트의 pal 순서와 같음 · ✎ · 브랜치 · 세션 N · ⊕ 메뉴 = 모델 4 + 터미널 + 부서 지우기, Esc/바깥 클릭 닫힘 · ↑↓) → 부서 간 지시 칩(→/← 부서 · 시각 ×횟수, 10분 안 초록, title 에 미리보기) → 세션 카드(제목 2줄 · 상태 동그라미(describe().kind 9종 전부, 「완료!」 누르면 대화 탭) · 모델 점+이름 · 문맥 막대(60 주황 · 80 빨강) · 하위 에이전트 줄 · ★ 지시 담당 · 「결정 N」 · 보고/확인 배지 · 고른 카드 노랑+「지금 보는 중! ↓」 · 중단됨 빗금 · 결재 대기 연주황) → 「쉬는 중 N · 퇴근 M ▸」 접힌 줄(펴면 칩, 펼침은 `ao.sketch.open.v1`) → 「읽는 법 ▸」(상태 9종 · 모델 4색 · 그 밖 표시 설명). 말풍선(마우스·포커스: 제목 · 도구 전체 · 동사 · 경과 · 모델 · 인턴 목록 · 출처) · 우클릭 메뉴 · 화살표 키 이동 · 고친 뒤 포커스 복원 · 「완료!」는 끝난 순간 한 번만 짧게 튐.
-- `public/sketch.css`: 모든 규칙이 `html[data-theme=sketch]` 아래(CSS nesting). 앱 변수를 종이 색으로 바꾸고, 메뉴 · 칩 · 단추 · 상세 · 창 등에 손그림 두 겹 테두리(::before 흔들림 필터 + ::after). 이미 위치가 정해진 요소(토스트 fixed · 메뉴 · 상세 sticky)는 position 을 덮지 않는다. 결정 · 보고 · 부서·층 · 창은 지금은 색만(2단계 몫). 작은 글자 12.5px 모음 규칙 하나.
+### 1단계 끝 (2026-12-09 · main 에 합침 c9ecb3c)
+- 코드: `public/js/theme.js`(initialTheme · applyTheme · saveTheme) · `index.html` 머리 인라인 스크립트 · 메뉴 아래 `#themeBtn` · `main.js` `makeOffice` · `switchTheme`(새 `#map` 으로 갈아 끼움) · `public/js/sketch-office.js`(오피스 카드) · `public/sketch.css`(전부 `html[data-theme=sketch]` 아래). 설명은 CONTRACT 「화면 모양」 · README 「화면」.
+- 검증에서 고친 것(8fe9167): 900px 이하에서 스케치 규칙이 좁은 화면 규칙을 덮어 지도 106px · 상세 옆 → 900px 이하 규칙을 스케치 안에도 둠 / 12.5px 미만 글자 5곳 / ⊕ 메뉴가 열린 채 다시 그리면 `aria-expanded` 빠짐.
+- 확인: 스케치 흐름 `data/test-kit/t_sketch.mjs` 55/55(화면 `data/test-kit/shots-sk/step1/`) · 도트 전후 `FREEZE=1 node t_dot.mjs 4798 4799 <폴더>` 5화면 DOM 같음 · 메뉴 밖 픽셀 차이 0(`shots-dot/frozen/`, 비교 `pxdiff.py <폴더>`) — 예전에 본 오피스 픽셀 차이는 스프라이트 애니메이션 프레임 탓(전 대 전에서도 남, 멈추면 0) · t_step1 47 · t_goto 33 · t_upload 17 · t_hold 27 · t_appr 13 · npm test 30 · pytest 68. 점검표 대조 `data/mockups/2026-12-09_스케치_1단계_대조표.md`(92 중 92 · 빠뜨리기 쉬운 것 12 중 12 · 못 한 것: 실제 마우스 끌기, 창 · 토스트 · 확인창은 2단계).
 
-### 확인한 것
-- 스케치 첫 화면(1600×1000, 실데이터 직원 29): 카드 18 · 쉬는 칩 11 · 구획 7, JS 오류 0. 화면 `data/test-kit/shots-sk/sk_office.png` · `sk_detail.png`(시안 y1 과 같은 꼴 — 눈으로 봄). 그 뒤 「지금 보는 중!」 글씨 위치(카드 윗선 위)와 MCP 도구 이름 줄이기를 고쳤고 **다시 찍지 않았다**.
-- 도트 전후: `data/test-kit/t_dot.mjs 4798 4799 <폴더>`(t_split 바탕 · 전 서버는 `git archive` 사본 · 같은 스냅샷 · 고정 시각 · `#themeBtn` 과 뒤 공백만 빼고 비교) → 오피스 · 직원 상세 · 결정 · 완료 보고 · 체험 오피스 **5개 중 5개 DOM 같음**, 오류 0. 픽셀(`shots-dot/`): 상세 · 결정 · 보고 · 체험은 왼쪽 메뉴 밖 차이 없음. **오피스 한 장은 본문에 차이 상자 (336~765, 194~782)** — DOM 은 같으니 스프라이트 애니메이션 프레임 차이로 보이지만 확인 안 함.
+### 다음 — 2단계
+결정 · 완료 보고 · 부서·층 · 새 일/새 부서/터미널/사용법 창 · 결재 상자 · 토스트 · 확인창을 시안 느낌으로(지금은 색만). 같은 방법: 고치고 → `t_sketch.mjs` · `t_dot.mjs FREEZE=1` · 도트 화면 시험 → 대조표에 2단계 줄 → main · push · kickstart · 보고.
 
-### 다음 (순서대로)
-1. `git checkout sketch-theme` → 시험 서버 4799(카드 사본 `data/test-kit/sk/`) · 전 서버 4798(`/private/tmp/…/before` 는 사라질 수 있으니 `git archive 56eadc7` 로 다시 뜸) 띄우기 → `sk_shot.mjs 4799 <폴더>` 로 다시 찍고 y1 과 비교, 오피스 픽셀 차이가 애니메이션 탓인지 확인(애니메이션 멈춘 뒤 찍기).
-2. `npm test` · pytest · 기존 화면 시험(t_step1 · t_goto · t_upload · t_hold · t_appr — 각 파일 머리의 사용법) 도트에서 그대로.
-3. 스케치 핵심 흐름 시험 새로 쓰기(직원 열기 · 버릴 세션에 지시 · 결정 답 · 결재 · 보고 봤음 · 접힌 줄 펴기/접기 · 테마 전환 뒤 쓰던 글 유지) + 좁은 화면(900 · 728 · 560px) + 글자 12.5px 미만 0 검사 + 20명 넘을 때 스크롤.
-4. 점검표 대조표 작성 → 1단계 main 에 합치기 · push · 실서버 kickstart · 버전 확인 · 보고 → 2단계.
+### 시험 차리기 (이번에 쓴 방법)
+- 전 서버: `git archive <전 커밋> | tar -x -C <scratch>/before` → `PORT=4798 AO_DATA_DIR=<data 사본 B> node server.js`. 후 서버: 저장소에서 `PORT=4799 AO_DATA_DIR=<data 사본 A> [DECISIONS_FILE=… _SENT … _SEEN …] node server.js`. data 사본은 `projects.json reports-seen.json shells.json decisions*.json` 만 복사. **t_upload 만은 `AO_DATA_DIR` 없이**(올린 파일을 저장소 `data/uploads/` 에서 찾음).
+- 버릴 세션 둘: ① `agents create … --model haiku`(bypass 라 허락 창이 안 뜸 — 지시 · 결정 답용) ② 허락 창용은 `terminals create --command "claude --model haiku --permission-mode default '<echo 하나만 실행>'"` → manual 로 뜸. t_sketch 는 `SUPERSET_WORKSPACE_ID=<ws> node t_sketch.mjs <①> <②> [폴더]`(카드 폴더 `t5/` 를 `mkcards2.sh` 로 새로 만든 뒤 · ② 에 허락 창이 떠 있어야 함 · 허락하면 세션 폴더에 `ao-appr.txt` 가 생기니 지운다).
+- t_hold 전에는 ① 에 `/clear` — 앞 시험(t_upload)의 `[메인보드 N1]` 글이 화면에 남아 「닫을 때 아무것도 안 보냄」이 빨개진다. `/clear` 뒤 ① 은 「시험용」 지시를 잊고 카드 글을 받으면 카드 도구를 찾아본다(실제 카드 파일은 안 바뀜 — 확인함).
+- 헤드리스에서 `Page.reload` 뒤 `visibilityState` 가 hidden 이 될 수 있다(봤음 처리가 안 됨) → `Page.bringToFront`.
 
 ## 완료 (2026-12-08, 확인한 것)
 - 답은 올린 세션으로(2026-12-09): `decision_cards.py add` 가 프로젝트와 상관없이 `--reply-terminal` → `SUPERSET_TERMINAL_ID` 순으로 카드에 적고(파일 기본값과 같으면 비움), 올린 뒤 「답 받는 곳」 한 줄을 찍는다. 서버는 카드에 자기 터미널이 있을 때(`ownTerm`) 못 찾으면 「이 카드를 올린 세션을 찾지 못해…」 문구. 실서버(4777)는 다시 띄워야 문구가 바뀐다.
