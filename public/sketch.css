@@ -369,3 +369,34 @@ html[data-theme=sketch]{
   & .main{padding:12px 16px 40px}
   & .stage.has-detail{grid-template-columns:minmax(0,1fr)}
 }}
+
+/* ================= step 2: 결정 · 완료 보고 · 부서·층 · 창 · 결재 상자 · 토스트 · 확인창 in the office's pencil look =================
+   Highlighter = a thick underline drawn under the glyphs, so a heading that wraps gets one stroke per line (the office's .hl does the same on one line). */
+html[data-theme=sketch]{
+  & :is(.dhead h1,.rhead h1,h2.sec,.mhead h2,#cfTitle,.dq,.dcat,.dsec h4,.fcard h3,.rghead b){text-decoration-line:underline;text-decoration-thickness:.42em;text-underline-offset:-.24em;text-decoration-skip-ink:none;text-decoration-color:var(--hy)}
+  & :is(.dhead h1,.rhead h1){font-size:30px;font-weight:800;letter-spacing:-.5px;color:var(--ink)}
+  & .rhead h1{text-decoration-color:var(--hg)}
+  & h2.sec{font-size:22px;font-weight:800;color:var(--ink);text-decoration-color:var(--hb);margin-top:30px}
+  & h2.sec .btn{text-decoration:none}
+  & :is(.mhead h2,#cfTitle){font-size:21px;font-weight:800;color:var(--ink)}
+  & .dq{font-size:22px;font-weight:800;line-height:1.45;color:var(--ink)}
+  & .dcat{color:var(--ink);font-weight:800;text-decoration-color:var(--hk);margin-top:22px}
+  & .dapprg .dcat{color:var(--ink);text-decoration-color:var(--hr)}
+  & .dsec h4{color:var(--ink);font-weight:800;text-decoration-color:var(--ha)}
+  & .dsec.dkey h4{color:var(--ink);text-decoration-color:var(--ho)}
+  & .fcard h3{text-decoration-color:var(--hb)}
+  & .rghead b{text-decoration-color:var(--ht)}
+  /* decision list: a pencil line between cards, the open one stays the yellow 「지금 보는」 card */
+  & .ditem{border-bottom:1.5px dashed #b9b2a0;border-radius:6px 9px 7px 10px}
+  & .ditem[aria-current=true]{border:1.8px solid var(--pen)}
+  & .doptw.rec .dopt{background:var(--hu)}
+  & .dans textarea{border-radius:8px 12px 8px 11px}
+  /* inbox: unread reports look like a fresh memo */
+  & .ritem.unseen{background:#FFFBE3}
+  & .ritem.unseen h3{text-decoration-line:underline;text-decoration-thickness:.38em;text-underline-offset:-.22em;text-decoration-skip-ink:none;text-decoration-color:var(--hg)}
+  /* windows */
+  & .modalbox{padding:22px 24px}
+  & #deptDlg .chk input{flex:none;width:18px;padding:0} /* app.css #deptDlg input[id] also hits this checkbox (width:100% — the dot theme has the same) */
+  /* toast = a small sticky note */
+  & .toast{background:var(--hu)}
+}
