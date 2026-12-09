@@ -238,10 +238,11 @@ def cmd_add(a):
         a.detail = open(os.path.expanduser(a.detail_file), encoding="utf-8").read().strip()
     if a.review:  # 화면은 절대 경로만 연다 — 올린 자리(cwd) 기준 경로를 풀어 둔다
         a.review = os.path.abspath(os.path.expanduser(a.review))
-    if a.project != "NER" and not a.reply_terminal:
-        a.reply_terminal = os.environ.get("SUPERSET_TERMINAL_ID", "")
-        if not a.reply_terminal:
-            return fail(f"✗ {a.id} NER 밖 카드는 답 받을 터미널이 있어야 한다(--reply-terminal 또는 SUPERSET_TERMINAL_ID)")
+    a.reply_terminal = a.reply_terminal or os.environ.get("SUPERSET_TERMINAL_ID", "")
+    if not a.reply_terminal and a.project != "NER":
+        return fail(f"✗ {a.id} NER 밖 카드는 답 받을 터미널이 있어야 한다(--reply-terminal 또는 SUPERSET_TERMINAL_ID)")
+    if a.reply_terminal == (data.get("reply_terminal") or ""):
+        a.reply_terminal = ""  # 결정목록 자신이 올림 — 결정목록은 세션이 바뀌므로 파일 기본값을 따라가게 비워 둔다
     item = {"id": a.id, "category": a.category, "bet": a.bet, "ask": a.ask,
             "problem": "\n".join(a.problem), "examples": examples,
             "names": a.name, "options": options, "recommend": a.recommend,
@@ -254,6 +255,7 @@ def cmd_add(a):
     data["items"].append(item)
     save(a.file, data)
     print(f"추가: {a.id} ({a.category})")
+    print(f"답 받는 곳: 이 세션({a.reply_terminal[:8]})" if a.reply_terminal else "답 받는 곳: 결정목록(파일 기본값)")
     print("\n".join(warn_long(item)), end="\n" if warn_long(item) else "")
     return 0
 
@@ -465,7 +467,7 @@ def build():
     s.add_argument("--recommend", default="")
     s.add_argument("--review", default="")
     s.add_argument("--project", default="NER", help="부서(프로젝트) 이름 — NER 이 아니면 카테고리는 자유이고 답은 올린 세션 터미널로 간다")
-    s.add_argument("--reply-terminal", default="", help="이 카드의 답을 받을 터미널 id(NER 밖 카드는 기본 = 지금 세션 SUPERSET_TERMINAL_ID)")
+    s.add_argument("--reply-terminal", default="", help="이 카드의 답을 받을 터미널 id(기본 = 지금 세션 SUPERSET_TERMINAL_ID · 파일 기본값과 같으면 카드에는 비움)")
     s.add_argument("--detail", default="", help="더 볼 배경 · 긴 목록(없어도 됨 — 화면에서 「더 보기」로 접힌다)")
     s.add_argument("--detail-file", help="--detail 을 파일에서 읽는다")
     s.add_argument("--urgent", action="store_true")
