@@ -63,11 +63,25 @@ export function backToDecision() {
 // ---- files into an answer (paste · drop · 📎): the same upload as a session's composer (uploadFiles), the path goes into the answer.
 // The answer box is re-drawn whenever a card changes, so the upload does not hold on to elements: it writes to whichever box shows
 // this card at that moment and always to the card's draft; its progress · error line is kept in S.decUp for the same reason.
+// answer box height: grows with the text (min = its two rows, max = half the screen), and a height the user dragged is remembered
+const DANS_KEY = 'ao.dansH';
+const dansSaved = () => { try { return Number(localStorage.getItem(DANS_KEY)) || 0; } catch { return 0; } };
+export function growDans(t) {
+  if (!t || !t.clientHeight) return;
+  t.style.height = 'auto'; t.style.overflowY = 'hidden';
+  const cap = Math.round(innerHeight * 0.5); const need = t.scrollHeight + (t.offsetHeight - t.clientHeight);
+  const h = Math.min(Math.max(need, dansSaved()), cap);
+  t.style.height = h + 'px'; t.style.overflowY = need > cap ? 'auto' : 'hidden'; t._auto = t.offsetHeight;
+}
+function dansDragged(t) {
+  if (!t._auto || Math.abs(t.offsetHeight - t._auto) < 3) return;
+  t._auto = t.offsetHeight; try { localStorage.setItem(DANS_KEY, String(t.offsetHeight)); } catch { /* ignore */ }
+}
 export function decUploader(id) {
   const live = () => $(`#viewDecisions [data-dans="${CSS.escape(id)}"]`);
   const draft = () => S.drafts.get('dec:' + id) || '';
   const text = {
-    get value() { return live()?.value ?? draft(); }, set value(v) { const t = live(); if (t) t.value = v; setDecDraft(id, v); },
+    get value() { return live()?.value ?? draft(); }, set value(v) { const t = live(); if (t) { t.value = v; growDans(t); } setDecDraft(id, v); },
     get selectionStart() { return live()?.selectionStart ?? draft().length; }, set selectionStart(n) { const t = live(); if (t) t.selectionStart = n; },
     get selectionEnd() { return live()?.selectionEnd ?? draft().length; }, set selectionEnd(n) { const t = live(); if (t) t.selectionEnd = n; },
     dispatchEvent() {}, focus() { live()?.focus(); },
@@ -273,7 +287,7 @@ export function renderDecisions(force) {
   box.dataset.dh = html; box.innerHTML = html;
   const nl = box.querySelector('.dlist'); if (nl) nl.scrollTop = ls;
   const nd2 = box.querySelector('.ddscroll'); if (nd2) nd2.scrollTop = dTop;
-  for (const t of box.querySelectorAll('[data-dans]')) t.value = S.drafts.get('dec:' + t.dataset.dans) || '';
+  for (const t of box.querySelectorAll('[data-dans]')) { t.value = S.drafts.get('dec:' + t.dataset.dans) || ''; growDans(t); }
   for (const t of box.querySelectorAll('[data-dhold]')) t.value = S.drafts.get('hold:' + t.dataset.dhold) || '';
   const pq = box.querySelector('[data-dpq]'); if (pq) pq.value = S.decPast.q;
   if (foc) { const t = box.querySelector(foc.sel); if (t) { t.focus({ preventScroll: true }); if (foc.s != null) t.setSelectionRange(foc.s, foc.e); } }
@@ -333,7 +347,7 @@ export function pickDecOption(id, k) {
   const v = S.drafts.get('dec:' + id) || ''; const cur = (card?.options || []).map((o) => o.key).find((x) => v.startsWith(x));
   const nv = cur ? k + v.slice(cur.length) : k + (v ? ' ' + v : ' ');
   setDecDraft(id, nv); S.decPane = 'detail'; rerenderDec();
-  const t = box.querySelector(`[data-dans="${CSS.escape(id)}"]`); if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(nv.length, nv.length); }
+  const t = box.querySelector(`[data-dans="${CSS.escape(id)}"]`); if (t) { growDans(t); t.focus({ preventScroll: true }); t.setSelectionRange(nv.length, nv.length); }
 }
 // keys outside any input: a b c… = that option, j/k · ↑↓ = previous/next card, Enter = the answer box.
 // Letters are read from the physical key (ev.code) so they also work while the Korean keyboard is on.
@@ -383,7 +397,7 @@ export function wireDecisions() {
   const box = $('#viewDecisions');
   box.addEventListener('input', (e) => {
     const t = e.target.closest('[data-dans]');
-    if (t) { setDecDraft(t.dataset.dans, t.value); if (!t.value.trim() && box.querySelector('.ddrift')) rerenderDec(); return; }
+    if (t) { setDecDraft(t.dataset.dans, t.value); growDans(t); if (!t.value.trim() && box.querySelector('.ddrift')) rerenderDec(); return; }
     const h = e.target.closest('[data-dhold]'); if (h) { S.drafts.set('hold:' + h.dataset.dhold, h.value); return; }
     if (e.target.matches('[data-dpq]')) { S.decPast.q = e.target.value; rerenderDec(); }
   });
@@ -392,6 +406,7 @@ export function wireDecisions() {
     S.decPast[f.dataset.dpf] = f.value; if (f.dataset.dpf === 'proj') S.decPast.cat = '';
     rerenderDec();
   });
+  document.addEventListener('mouseup', () => { for (const t of box.querySelectorAll('[data-dans]')) dansDragged(t); });
   box.addEventListener('compositionstart', (e) => { if (e.target.closest('[data-dans],[data-dhold],[data-dpq]')) S.decComposing = true; });
   box.addEventListener('compositionend', () => { S.decComposing = false; if (S.decHeld) { S.decHeld = false; setTimeout(rerenderDec, 0); } });
   box.addEventListener('keydown', (e) => {

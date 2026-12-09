@@ -743,7 +743,7 @@ html,body{overscroll-behavior:none}
 .dmovebar{flex:none;border-top:2px solid var(--line);padding:10px 14px;background:var(--card)}.dmovebar .dmoves{margin-top:0}.dmovebar .errtxt{margin:0 0 6px}.dchgline.dheld{color:#e0b84a;font-weight:700}
 .dansrow{display:flex;gap:8px;align-items:flex-end}.dansbtns{display:grid;gap:6px;flex:none}
 .dans.dropping{outline:2px dashed var(--amber);outline-offset:-4px}.dans .dupl{margin:6px 0 0}.dans .dupl:empty{display:none}
-.dansrow textarea{flex:1;min-width:0;max-height:30vh;font:inherit;resize:vertical;border-radius:8px;border:2px solid var(--line);background:#12162a;color:inherit;padding:8px 10px}
+.dansrow textarea{flex:1;min-width:0;max-height:50vh;font:inherit;resize:vertical;border-radius:8px;border:2px solid var(--line);background:#12162a;color:inherit;padding:8px 10px}
 /* data-narrow (set by fitDecBox): the view is 728px or less — a small window, or the session panel open beside it */
 #viewDecisions[data-narrow] .declay{grid-template-columns:minmax(0,1fr)}
 #viewDecisions[data-narrow] .declay[data-pane=list] .ddet,#viewDecisions[data-narrow] .declay[data-pane=detail] .dlist{display:none}
