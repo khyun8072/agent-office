@@ -759,3 +759,6 @@ html,body{overscroll-behavior:none}
 .dtag.new{background:#1f6fd1;color:#fff}
 .dfilt{margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.85rem;color:var(--mut);overflow-wrap:anywhere}
 .decempbtn{background:#b26a00}.decempbtn:hover:not(:disabled){background:#9a5a00}
+/* 화면: 도트 / 스케치 switch (sidebar, under the menu) */
+.themebtn{display:block;width:100%;margin:-8px 0 16px;border:2px dashed var(--line);background:transparent;border-radius:8px;padding:6px 10px;font-size:.85rem;font-weight:700;color:var(--mut);text-align:left}
+.themebtn b{color:var(--ink)}.themebtn:hover{background:#1b2136;color:var(--ink)}

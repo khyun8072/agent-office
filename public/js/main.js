@@ -1,5 +1,7 @@
 import { esc, renderMarkdown } from './md.js';
 import { createOffice } from './office.js';
+import { createSketchOffice } from './sketch-office.js';
+import { applyTheme, initialTheme, saveTheme, theme } from './theme.js';
 import { closeDetail, closeSession, ctxOf, decSideOn, destroyPanel, fetchScreen, layout, openDetail, openInSuperset, renderChat, renderDetail, runLabel, showCtx, syncScreen, trunc } from './chat.js';
 import { $, $$, MODEL_LABEL, S, allEmployees, api, askConfirm, baseFiltered, changed, effective, floorName, floorsMap, fmtTime, isAcked, loadPrefs, lsSet, post, rel, reportsList, sigCache, toast, unackedCount, visibleEmployees } from './common.js';
 import { interruptSession, renderComposers } from './composer.js';
@@ -443,15 +445,31 @@ function setDemo(on) {
   connect();
 }
 
+// ================= theme: 도트 (pixel office) / 스케치 (pencil cards) — only the office drawing and the CSS differ =================
+function makeOffice(cb) {
+  const el = $('#map');
+  el.className = theme() === 'sketch' ? 'skoffice' : 'office';
+  return theme() === 'sketch' ? createSketchOffice(el, cb) : createOffice(el, cb);
+}
+function switchTheme(t, cb) {
+  saveTheme(t); applyTheme(t); office.hideBubble();
+  // a fresh box: the old drawing's listeners and observers stay on the detached one
+  const n = document.createElement('div'); n.id = 'map'; n.setAttribute('role', 'region'); n.setAttribute('aria-label', '오피스 지도');
+  $('#map').replaceWith(n); office = makeOffice(cb);
+  layout(); renderAll(true);
+}
+
 // ================= wiring =================
 export function init() {
   loadPrefs(); loadNotifyPrefs(); initGuide(); initNew(); renderNotify();
   const onPick = (id, o) => { if (S.selectedId === id) { if (o?.badge && S.panel) { S.panel.tab = 'chat'; S.panel.readKey = null; } renderDetail(true); } else openDetail(id); };
   wireShell(); wireDept(); wireDecisions();
-  office = createOffice($('#map'), { onSelect: onPick, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => (agent === 'shell' ? createShell(ws) : agent === 'delete' ? deleteDept(ws) : openNew({ ws, agent })),
+  const officeCb = { onSelect: onPick, onGuide: openGuide, onNew: () => openNew(), onNewIn: (ws, agent) => (agent === 'shell' ? createShell(ws) : agent === 'delete' ? deleteDept(ws) : openNew({ ws, agent })),
       onBoard: (k) => {
       if (k === 'decision') openDecisions(); else if (k === 'approval') openDecisions({ id: apprCards()[0]?.id || null }); // 결재 cards sit on top of 「결정」
-    }, onDecision: (id) => openDecisions({ emp: id }), onCtx: (id, x, y) => showCtx(id, x, y) });
+    }, onDecision: (id) => openDecisions({ emp: id }), onCtx: (id, x, y) => showCtx(id, x, y) };
+  applyTheme(initialTheme()); office = makeOffice(officeCb);
+  $('#themeBtn').addEventListener('click', () => switchTheme(theme() === 'sketch' ? 'dot' : 'sketch', officeCb));
   const pickEmp = (id) => { if (!visibleEmployees().some((x) => x.id === id)) { toast('지금 필터에서 보이지 않는 직원이에요'); return; } openDetail(id); };
   $('#detail').addEventListener('click', (e) => { const b = e.target.closest('[data-select]'); if (b) pickEmp(b.dataset.select); });
   $('#deptCards').addEventListener('click', (e) => {
