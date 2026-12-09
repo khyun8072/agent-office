@@ -2,7 +2,7 @@
 
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
-## 맡은 일 — 「스케치」 테마 (1단계 끝 · main · 2단계 진행)
+## 맡은 일 — 「스케치」 테마 (1 · 2단계 끝 · main)
 
 맡긴 글(2026-12-09) 요약: 연필 스케치 화면을 **켤 수 있는 두 번째 테마**로 만든다. 도트는 그대로, 기본값도 도트. 전환은 단추 하나(localStorage 기억) + 주소 `?theme=sketch`. 서버·API 는 안 바꿈. 도트 동작·모양은 한 픽셀도 달라지면 안 됨. 시안 = `data/mockups/2026-12-09_스케치_여유.html` 1번 탭(찍은 그림 `data/mockups/shots/y1.png`, 색은 `.t2`), 기능 점검표 = `data/mockups/2026-12-09_기능_점검표.md`(영역 11 + 빠뜨리기 쉬운 것 12). 「지금 쓰는 기능은 다 유지」.
 - 1단계: 공통 틀(왼쪽 메뉴 · 위쪽 줄 · 직원 상세/대화창) + 오피스를 스케치로. 손대지 않은 화면(결정 · 완료 보고 · 부서·층 · 창)도 스케치에서 읽을 수 있게.
@@ -18,8 +18,12 @@
 - 검증에서 고친 것(8fe9167): 900px 이하에서 스케치 규칙이 좁은 화면 규칙을 덮어 지도 106px · 상세 옆 → 900px 이하 규칙을 스케치 안에도 둠 / 12.5px 미만 글자 5곳 / ⊕ 메뉴가 열린 채 다시 그리면 `aria-expanded` 빠짐.
 - 확인: 스케치 흐름 `data/test-kit/t_sketch.mjs` 55/55(화면 `data/test-kit/shots-sk/step1/`) · 도트 전후 `FREEZE=1 node t_dot.mjs 4798 4799 <폴더>` 5화면 DOM 같음 · 메뉴 밖 픽셀 차이 0(`shots-dot/frozen/`, 비교 `pxdiff.py <폴더>`) — 예전에 본 오피스 픽셀 차이는 스프라이트 애니메이션 프레임 탓(전 대 전에서도 남, 멈추면 0) · t_step1 47 · t_goto 33 · t_upload 17 · t_hold 27 · t_appr 13 · npm test 30 · pytest 68. 점검표 대조 `data/mockups/2026-12-09_스케치_1단계_대조표.md`(92 중 92 · 빠뜨리기 쉬운 것 12 중 12 · 못 한 것: 실제 마우스 끌기, 창 · 토스트 · 확인창은 2단계).
 
-### 다음 — 2단계
-결정 · 완료 보고 · 부서·층 · 새 일/새 부서/터미널/사용법 창 · 결재 상자 · 토스트 · 확인창을 시안 느낌으로(지금은 색만). 같은 방법: 고치고 → `t_sketch.mjs` · `t_dot.mjs FREEZE=1` · 도트 화면 시험 → 대조표에 2단계 줄 → main · push · kickstart · 보고.
+### 2단계 끝 (2026-12-09 · 3d113b1)
+- `sketch.css` 끝 「step 2」 묶음만: 화면 · 창 제목과 결정 소제목에 형광펜(굵은 밑줄 — 줄마다 칠해짐), 결정 목록 점선 · 추천 안 노랑, 안 본 보고 메모지, 토스트 메모지, 새 부서 창 체크박스 폭(도트에도 있는 원래 문제 — `app.css` `#deptDlg input[id]` 가 체크박스에 width:100%, 도트는 그대로 둠).
+- 확인: `t_sketch.mjs` 55/55 · `sk_shots2.mjs <port> <폴더> [tag] [theme]`(창 포함 9장 · 12.5px 미만 0건) · 도트 전후 DOM 5/5 · 메뉴 밖 픽셀 0. 대조표에 2단계 절. 못 한 것: 터미널 창은 실제 터미널을 만들어야 열려 찍지 않음.
+
+### 다음
+맡은 일(1 · 2단계)은 끝. 사용자가 보고 고칠 점을 말하면 이어 간다. 도트의 새 부서 창 체크박스 폭은 사용자에게 알리기만 했다.
 
 ### 시험 차리기 (이번에 쓴 방법)
 - 전 서버: `git archive <전 커밋> | tar -x -C <scratch>/before` → `PORT=4798 AO_DATA_DIR=<data 사본 B> node server.js`. 후 서버: 저장소에서 `PORT=4799 AO_DATA_DIR=<data 사본 A> [DECISIONS_FILE=… _SENT … _SEEN …] node server.js`. data 사본은 `projects.json reports-seen.json shells.json decisions*.json` 만 복사. **t_upload 만은 `AO_DATA_DIR` 없이**(올린 파일을 저장소 `data/uploads/` 에서 찾음).
