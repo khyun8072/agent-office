@@ -10,6 +10,8 @@
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23d97757'/%3E%3Crect x='4' y='6' width='2' height='2' fill='%23111'/%3E%3Crect x='10' y='6' width='2' height='2' fill='%23111'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="sketch.css">
+<script>(function(){try{var q=new URLSearchParams(location.search).get('theme');var t=(q==='sketch'||q==='dot')?q:localStorage.getItem('ao.theme.v1');if(t==='sketch')document.documentElement.dataset.theme='sketch'}catch(e){}})()</script>
 </head>
 <body>
 <a class="skip" href="#map">지도로 건너뛰기</a>
@@ -28,6 +30,7 @@
         <button type="button" class="navbtn" data-nav="reports"><span class="ic">📋</span>완료 보고 <span class="pill" id="unackBadge" hidden>0</span></button>
         
       </nav>
+      <button type="button" class="themebtn" id="themeBtn">화면: <b>도트</b> / 스케치</button>
       <section class="grp" aria-labelledby="gModel">
         <h3 id="gModel">모델</h3>
         <label class="chk"><input type="checkbox" id="fClaude" checked><i class="dot claude"></i>Claude <span class="n" id="nClaude">0</span></label>
