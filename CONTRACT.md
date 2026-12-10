@@ -10,7 +10,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
   예외는 사용자가 누른 동작뿐: 세션에 입력 보내기, 새 세션·워크스페이스·터미널 만들기, 닫기, 중단(Esc), 결정 카드의 검수 파일 열기(macOS `open`), 결정 카드 보류 · 다시 꺼내기 · 닫기 · 다시 열기(카드 파일에서 그 카드만 고침).
   `install.sh --with-statusline`만 Claude `settings.json`에 상태줄 한 항목을 넣는다(백업 후, 기존 상태줄이 있으면 그대로 둠).
 - 앱이 쓰는 파일은 `data/`(git 제외)에만: `projects.json`, `departments.json`, `reports-seen.json`, `shells.json`,
-  `sent.log`(시각·대상·글자 수·성공 여부만, **본문 없음**), `uploads/`(7일 뒤 자동 삭제), `server.log`,
+  `sent.log`(시각·대상·글자 수·성공 여부만, **본문 없음**), `uploads/`(7일 뒤 자동 삭제), `server.log`, `stop-after.json`(「이번 일 끝나고 멈춤」 — 터미널 id → 켠 시각 · 그때의 마지막 이벤트 시각 · 멈춘 시각, 시작 때 한 번 읽고 바뀔 때 씀 · 사라진 세션은 7일 뒤 지움),
   `decisions-seen.json`(결정 카드 id → 이 앱에서 마지막으로 연 시각, 「바뀜」 딱지용 · 없어진 카드는 지운다), `decisions-sent.json`(결정 카드에 보낸 답 — 카드 id · **답 본문** · 시각. json 의 그 카드 `updated` 가 보낸 시각을 넘으면 지운다. 본문을 두는 유일한 파일).
 - 확인한 사실(이벤트)과 추정을 구분한다. 모르면 「상태 확인 필요」. 조용하다고 「완료」로 바꾸지 않는다.
 - 1초 주기 경로(pollDb · 스냅샷)의 파일 읽기와 프로세스 실행은 비동기이고 각자 진행 중 표시를 둔다. 하나가 막혀도(macOS 접근 창 · 느린 디스크) 그 조각만 옛 값으로 남고 스냅샷은 계속 나간다. 요청 처리는 그 틱의 스냅샷을 다시 쓴다(새로 만들지 않음). 결정 카드의 sent · seen 파일은 시작할 때 한 번 읽어 메모리에 둔다.
@@ -34,6 +34,11 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 | 인턴 | 결과가 아직 없는 `Agent`/`Task` 도구 호출 |
 | 결정 대기 카드 | `data/decisions.json`(어느 프로젝트 세션이든 `tools/decision_cards.py` 로 씀. 앱은 읽고, 사용자가 누른 보류 · 다시 꺼내기 · 닫기 · 다시 열기 때만 그 카드의 `status` · `held` · `closed` · `thread` · `updated` 를 고쳐 도구와 같은 꼴로 파일을 바꿔 놓는다 · 시험은 `DECISIONS_FILE`·`DECISIONS_SENT`·`DECISIONS_SEEN` 환경변수로 바꿈). 꼴: `{updated, reply_terminal, items:[{id, category, bet, ask, problem(뭐가 문제인지 · 줄바꿈으로 여러 줄), examples[{name,now,want,why}], names[], options[{key,text,effect(고르면 생기는 일)}], recommend, review, urgent, must(false = 「가정하고 진행」 — 세션이 추천 안으로 일을 이어 감 · 없으면 true · false 면 recommend 가 있어야 하고 urgent 가 아님), status(답 필요·검수뷰 확인·보류·전달됨·끝, 그 밖은 답 필요로 봄), held{at, from(보류 전 상태), reason} (보류일 때만), closed{at, from(닫기 전 상태)} (사용자가 화면에서 닫았을 때만 · 세션이 `status` 를 정하면 지워짐), thread[{who,at,text}], updated, detail(더 볼 배경, 마크다운 · 없어도 됨), changed{at, what[]}, project(없으면 NER), reply_terminal(카드별, 없으면 맨 위 값 · 도구 add 는 올린 세션의 터미널을 적고 그 값이 맨 위 값과 같으면 비움)}]}`. 없거나 깨지면 0 |
 | 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
+
+## 이번 일 끝나고 멈춤
+- 직원 상세 머리의 스위치(결정 카드 K3 ⓐ). 켜면 `POST /api/stop-after {employeeId, on}` 가 앱 표시만 바꾼다(세션에는 아무것도 보내지 않음 · `sent.log` 에 `action=stop-after-on|off`). 그 직원이 작업 중 · 결재 대기면 `armed`, 아니면 바로 `stopped`. 틱마다 `armed` 직원의 마지막 이벤트가 켠 뒤의 `Stop` · `Failed` 면 `stopped`(Esc 중단은 Stop 이 없어 `armed` 그대로). 스냅샷 직원에 `stopAfter`(armed · stopped · null).
+- `stopped` 인 세션으로는 이 앱이 보내지 않는다: `/api/send`(지우고 보내기 포함) · `/api/key` · `/api/type` · `/api/decisions/send`(409 · 「멈춘 세션이라 보내지 않았어요」, 답 글은 남음) · 보류 알림(카드는 보류되고 `notified:false`). 중단(Esc) · 닫기 · 화면 읽기는 그대로. 다른 세션이 CLI 로 보내는 글과 세션 안 대기열은 막지 못한다(앱 밖).
+- 화면: 꺼짐 「끝나면 멈춤」, armed 「끝나면 멈춤 ✓」(누르면 끔) + 노란 안내 줄 + 책상 딱지 「끝나면 멈춤」(도트 좁은 칸은 「⏸」) · 스케치 카드 딱지, stopped 「멈춤 풀기」 + 빨간 안내 줄 + 딱지 「멈춤」. 체험 모드 · 퇴근에는 없음.
 
 ## 완료 보고 두 줄
 - 보고 본문 맨 위와 직원 상세 머리 아래(그 직원의 최신 보고 `${id}:${lastEventAt}` 가 안 봄이 될 수 있는 보고일 때 · 체험 모드 아님)에 「무엇이 달라졌나 / 직접 확인하는 법」. 서버가 `/api/report` 에서 마지막 답의 정해진 꼴만 읽는다(결정 카드 K2 ⓐ): JSON 한 줄 `{"changed","how_to_see"}` > 라벨 줄(`달라진 것 · 무엇이 달라졌나 · 바뀐 것` / `확인하는 법 · 직접 확인하는 법 · 확인 방법`, 굵게 · 목록 표시 · 전각 콜론 허용, 여러 번이면 마지막) > `요청 N개 중 N개 완료 — 근거` 줄(달라진 것). 꼴이 없으면 두 줄을 그리지 않는다(앱이 요약을 짐작하지 않음). 한 칸만 있으면 그 줄만.
@@ -67,7 +72,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 
 ## HTTP API (`PORT`, 기본 4777)
 - 읽기: `GET /api/state`, `/api/events`(SSE), `/api/report?id=`(→ {ok, markdown, lines, at} · `lines` = `lib/report-lines.js` 가 정해진 꼴에서 뽑은 {changed, how} 또는 null), `/api/employee?id=`, `/api/chat?id=`, `/api/screen?id=`, `/api/usage`, `/api/shells`, `/api/shells/screen?id=`, `GET·PUT /api/projects/info`, `/api/departments/info`(409 충돌 감지)
-- 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`, `/api/decisions/send`({id, text}), `/api/decisions/move`({id, action: hold·unhold·close·reopen, reason} → {ok, status, notified}), `/api/decisions/open`({id}), `/api/decisions/seen`({id})
+- 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/stop-after`({employeeId, on} → {ok, stopAfter}), `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`, `/api/decisions/send`({id, text}), `/api/decisions/move`({id, action: hold·unhold·close·reopen, reason} → {ok, status, notified}), `/api/decisions/open`({id}), `/api/decisions/seen`({id})
 - `?demo=1`: 가상 데이터, 모든 동작 거부.
 
 ## 캐릭터

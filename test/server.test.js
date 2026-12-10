@@ -75,3 +75,26 @@ test('완료 보고: 정해진 꼴이 있으면 두 줄(lines)을 함께 돌려�
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(r.lines, { changed: '버튼이 파랑', how: '오피스를 연다' });
 });
+
+test('끝나면 멈춤: 쉬는 세션에 켜면 바로 멈춤 → 지시 · 키 · 결정 답 · 보류 알림을 보내지 않음, 끄면 풀림', async () => {
+  const on = await post('/api/stop-after', { employeeId: live, on: true });
+  assert.deepEqual(on, { ok: true, stopAfter: 'stopped' });
+  const st = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(st.employees[0].stopAfter, 'stopped');
+  const s = await post('/api/send', { employeeId: live, text: '다음 일' });
+  assert.equal(s.ok, false); assert.match(s.error, /멈춤/);
+  const k = await post('/api/key', { employeeId: live, key: 'enter' });
+  assert.equal(k.ok, false); assert.match(k.error, /멈춤/);
+  const cards = JSON.parse(fs.readFileSync(path.join(W, 'cards.json'), 'utf8'));
+  cards.items.push({ ...cards.items[0], id: 'G5', status: '답 필요', reply_terminal: live, thread: [] }); fs.writeFileSync(path.join(W, 'cards.json'), JSON.stringify(cards));
+  await sleep(1500);
+  const d = await post('/api/decisions/send', { id: 'G5', text: 'ⓐ' });
+  assert.equal(d.ok, false); assert.match(d.error, /멈춤/);
+  const h = await post('/api/decisions/move', { id: 'G5', action: 'hold' });
+  assert.equal(h.ok, true); assert.equal(h.notified, false);
+  assert.equal((await post('/api/stop-after?demo=1', { employeeId: live, on: false })).ok, false, '체험 모드');
+  const off = await post('/api/stop-after', { employeeId: live, on: false });
+  assert.deepEqual(off, { ok: true, stopAfter: null });
+  const s2 = await post('/api/send', { employeeId: live, text: '다음 일' });
+  assert.doesNotMatch(String(s2.error || ''), /멈춤/);
+});

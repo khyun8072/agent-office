@@ -158,6 +158,8 @@ python3 $T mine
 
 ## 중단 · 문맥 사용량
 
+- **끝나면 멈춤** (직원 상세 머리) — 그 세션의 지금 일이 끝나면(Stop · Failed) 「멈춤」이 되어, 이 앱은 그 세션에 지시 · 키 · 결정 답 · 보류 알림을 보내지 않는다(보내기를 누르면 「멈춘 세션이라 보내지 않았어요」). 세션은 닫거나 건드리지 않는다. 쉬는 세션에 켜면 바로 멈춤, 일하는 중이면 상세에 노란 줄 「이번 일이 끝나면 멈춰요」와 책상 딱지 「끝나면 멈춤」(좁으면 ⏸), 멈추면 빨간 줄과 딱지 「멈춤」. 「멈춤 풀기」로 푼다. 다른 세션이 CLI 로 보내는 글이나 작업 중에 미리 넣어 둔 글(대기열)은 막지 못한다. 표시는 `data/stop-after.json`.
+
 - **■ 중단** (작업 중인 직원의 입력창 옆 + 상세 헤더) — `POST /api/interrupt {employeeId}` → Superset 호스트 서비스의 `terminal.writeInput`(raw pty 쓰기, CLI 가 쓰는 같은 서비스. `~/.superset/host/*/manifest.json` 의 127.0.0.1 endpoint·토큰을 읽기만 함)으로 ESC 한 글자. throwaway 터미널 실측: Claude Code 「Interrupted · What should Claude do instead?」, Codex 「■ Conversation interrupted」. 대상은 스냅샷에서만 찾고 체험·퇴근·작업 중 아님은 거부, `sent.log` 에 `action=interrupt`. 진행 중인 도구가 있을 때만 확인창. 입력창에서 Esc 만 눌러도 같은 중단(작업 중일 때만, 확인창 없음 · ↑ 이력 보는 중이면 첫 Esc 는 글 복원). 같은 경로로 화면 탭의 Esc/↑/↓ 키 버튼도 동작(`action=key-esc` 등).
 - **문맥 게이지** — `employee.context = {usedTokens, windowTokens, pct, source, estimated, at}`. Codex: rollout `token_count` 의 `last_token_usage.total_tokens - reasoning_output_tokens` 와 `model_context_window`, Codex 와 같은 공식(12k 기준선)으로 %. Claude: 마지막 assistant `message.usage` 의 input+cache_read+cache_creation+output, 창 크기는 추정(기본 200k, 사용량이 200k 를 넘은 적이 있거나 모델/설정에 `[1m]` 이면 1M, `estimated:true`), `/clear`·compact 경계에서 초기화. 화면(`/api/screen` 응답 `context`)에서 `ctx … NN%` / `Context NN% used` 를 읽으면 그 값을 우선. 상세 헤더에 `ctx ▮▮▯▯▯ 31%`(60% 미만 초록·60~80 호박·80↑ 빨강, 툴팁에 토큰), 책상 이름표 밑 3칸 막대(60%↑만), 80%↑ 이면 입력창에 「문맥이 거의 찼어요」.
 

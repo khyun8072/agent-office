@@ -14,6 +14,7 @@ import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone, approvalVerdict } from './lib/screen.js';
 import { reportLines } from './lib/report-lines.js';
+import { advance as advanceStops, isStopped, setStopAfter, stopState, STOPPED_ERROR } from './lib/stop-after.js';
 import { decisionsView, findCard, markSent, markSeen, reviewPath, answerLine, moveCard, holdLine, oneLine, CARD_ID_RE } from './lib/decisions.js';
 
 const PORT = Number(process.env.PORT) || 4777;
@@ -54,7 +55,11 @@ const APP_VERSION = `${GIT_HEAD}-${PUBLIC_HASH}`;
 const snapCache = new Map(); // recent -> snapshot
 function liveSnapshot(recent = false) {
   let s = snapCache.get(!!recent);
-  if (!s) { s = buildSnapshot({ recent: !!recent }); snapCache.set(!!recent, s); }
+  if (!s) {
+    s = buildSnapshot({ recent: !!recent });
+    advanceStops(s.employees); for (const e of s.employees) e.stopAfter = stopState(e.id); // 「이번 일 끝나고 멈춤」: armed | stopped | null
+    snapCache.set(!!recent, s);
+  }
   return s;
 }
 function snapshot(demo, recent) {
@@ -298,13 +303,15 @@ function run(args, timeout) {
   });
 }
 // -> { emp } | { status, error }
-function resolveTarget(id, demoFlag) {
+// sending: an instruction · key · decision answer · notice — refused once the session is 「멈춤」 (이번 일 끝나고 멈춤)
+function resolveTarget(id, demoFlag, sending = false) {
   if (demoFlag || String(id).startsWith('demo-')) return { status: 403, error: '체험 모드에서는 보낼 수 없어요' };
   if (!EMPLOYEE_ID_RE.test(String(id))) return { status: 400, error: 'id 형식 오류' };
   const emp = liveSnapshot(false).employees.find((e) => e.id === id);
   if (!emp) return { status: 404, error: '직원을 찾을 수 없음' };
   if (emp.state === 'offline') return { status: 409, error: '퇴근한 직원에게는 보낼 수 없어요' };
   if (!emp.workspaceId || !/^[A-Za-z0-9_-]{1,64}$/.test(emp.workspaceId)) return { status: 404, error: '워크스페이스를 찾을 수 없음' };
+  if (sending && isStopped(emp.id)) return { status: 409, error: STOPPED_ERROR, stopped: true };
   return { emp };
 }
 function logSent(emp, len, ok, action = 'send') {
@@ -333,7 +340,7 @@ async function deliver(res, emp, text, submit) {
 }
 async function handleSend(req, res, q) {
   const body = await readBody(req, 64 * 1024);
-  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true, true);
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
   if (typeof body.text !== 'string' || !body.text.length) return sendJson(res, 400, { ok: false, error: '보낼 내용이 비어 있어요' });
   if (body.text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `내용이 너무 길어요 (최대 ${MAX_TEXT}자)` });
@@ -350,8 +357,8 @@ async function handleDecisionSend(req, res) {
   if (!al) return sendJson(res, 400, { ok: false, error: '보낼 답이 비어 있어요' });
   const { answer, line: text } = al;
   if (text.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `답이 너무 길어요 (최대 ${MAX_TEXT}자)` });
-  const t = resolveTarget(replyTerminal, false);
-  if (!t.emp) return sendJson(res, 200, { ok: false, error: card.ownTerm
+  const t = resolveTarget(replyTerminal, false, true);
+  if (!t.emp) return sendJson(res, 200, { ok: false, error: t.stopped ? STOPPED_ERROR : card.ownTerm
     ? '이 카드를 올린 세션을 찾지 못해 보내지 않았어요 (세션이 닫혔으면 「대화에서 정함(닫기)」로 치우거나, 새 세션이 카드를 다시 올려야 해요)'
     : '결정목록 세션을 찾지 못해 보내지 않았어요 (세션이 바뀌었으면 결정목록이 카드 파일을 고칠 때까지 기다려 주세요)' });
   const cleared = await clearInputLine(t.emp);
@@ -370,7 +377,7 @@ async function handleDecisionMove(req, res) {
   const r = await moveCard(id, action, reason); if (r.error) return sendJson(res, 200, { ok: false, error: r.error });
   let notified = null;
   if (action === 'hold') {
-    const t = resolveTarget(r.card.term, false); const text = holdLine(r.card, reason);
+    const t = resolveTarget(r.card.term, false, true); const text = holdLine(r.card, reason);
     if (t.emp) { await clearInputLine(t.emp); const s = await sendTerm(t.emp.workspaceId, t.emp.id, text, true); logSent(t.emp, text.length, s.ok, 'decision-hold'); notified = s.ok; } else notified = false;
   }
   sendJson(res, 200, { ok: true, status: r.card.status, notified });
@@ -452,7 +459,7 @@ async function handleKey(req, res, q) {
   const key = String(body.key ?? '');
   const ctrl = /^ctrl-([a-z])$/.exec(key); // menus advertise Ctrl+A, Ctrl+B, Ctrl+R ... in their footer
   if (!Object.hasOwn(KEY_MAP, key) && !ctrl) return sendJson(res, 400, { ok: false, error: '지원하지 않는 키' });
-  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true, true);
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
   if (ctrl) { const r = await rawWrite(t.emp.workspaceId, t.emp.id, String.fromCharCode(ctrl[1].charCodeAt(0) - 96)); logSent(t.emp, 0, r.ok, 'key-' + key); return sendJson(res, 200, r); }
   if (RAW_KEYS.has(key)) { const r = await rawWrite(t.emp.workspaceId, t.emp.id, KEY_MAP[key]); logSent(t.emp, 0, r.ok, 'key-' + key); return sendJson(res, 200, r); }
@@ -463,9 +470,18 @@ async function handleType(req, res, q) {
   const body = await readBody(req, 4 * 1024);
   const text = String(body.text ?? '');
   if (!text || text.length > 200 || /[\x00-\x1f\x7f]/.test(text)) return sendJson(res, 400, { ok: false, error: '글자만 200자까지 보낼 수 있어요' });
-  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true, true);
   if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
   const r = await rawWrite(t.emp.workspaceId, t.emp.id, text); logSent(t.emp, text.length, r.ok, 'type'); sendJson(res, 200, r);
+}
+// 「이번 일 끝나고 멈춤」 switch ({employeeId, on}): only the app's own mark changes — nothing is sent to the session
+async function handleStopAfter(req, res, q) {
+  const body = await readBody(req, 4 * 1024);
+  const t = resolveTarget(String(body.employeeId || ''), q.get('demo') === '1' || body.demo === true);
+  if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error });
+  const v = setStopAfter(t.emp, body.on === true); snapCache.clear();
+  logSent(t.emp, 0, true, body.on === true ? 'stop-after-on' : 'stop-after-off');
+  sendJson(res, 200, { ok: true, stopAfter: v });
 }
 // Interrupt = a single ESC on the pty (Claude Code and Codex both treat it as "stop the current turn"). Target comes from the snapshot only.
 async function handleInterrupt(req, res, q) {
@@ -845,6 +861,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/close') return await handleClose(req, res, q);
       if (req.method === 'POST' && p === '/api/create') return await handleCreate(req, res, q);
       if (req.method === 'POST' && p === '/api/interrupt') return await handleInterrupt(req, res, q);
+      if (req.method === 'POST' && p === '/api/stop-after') return await handleStopAfter(req, res, q);
       if (req.method === 'POST' && p === '/api/key') return await handleKey(req, res, q);
       if (req.method === 'POST' && p === '/api/type') return await handleType(req, res, q);
       if (req.method === 'POST' && p === '/api/open') return handleOpen(res, await readBody(req));
