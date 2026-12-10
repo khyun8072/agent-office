@@ -13,6 +13,7 @@ import { openCodeFooter } from './lib/opencode.js';
 import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone, approvalVerdict } from './lib/screen.js';
+import { reportLines } from './lib/report-lines.js';
 import { decisionsView, findCard, markSent, markSeen, reviewPath, answerLine, moveCard, holdLine, oneLine, CARD_ID_RE } from './lib/decisions.js';
 
 const PORT = Number(process.env.PORT) || 4777;
@@ -168,7 +169,7 @@ async function handleReport(res, q) {
     const entry = findReportEntry(id);
     if (!entry) throw new Error('관측된 완료 이벤트가 아님 (24시간 경과 또는 알 수 없는 id)');
     const r = await readReport(entry);
-    sendJson(res, 200, { ok: true, markdown: r.markdown, source: entry.agentId === 'opencode' ? 'opencode' : 'transcript', at: r.at });
+    sendJson(res, 200, { ok: true, markdown: r.markdown, lines: reportLines(r.markdown), source: entry.agentId === 'opencode' ? 'opencode' : 'transcript', at: r.at });
   } catch (e) {
     sendJson(res, 200, { ok: false, error: String(e.message || e), hint: HINT });
   }

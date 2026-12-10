@@ -1,9 +1,10 @@
 import { answerKey, boxKey, menuOpen, moveCursor, renderApproval, stepKeys } from './approval.js';
-import { $, MODEL_LABEL, S, allEmployees, api, askConfirm, changed, effective, floorsMap, fmtTime, pad, post, rel, safeHref, saveAcks, toast } from './common.js';
+import { $, MODEL_LABEL, S, allEmployees, api, askConfirm, changed, effective, floorsMap, fmtTime, isLatestReport, pad, post, rel, reportsList, safeHref, saveAcks, toast } from './common.js';
 import { compHtml, renderComposers, wireComposer } from './composer.js';
 import { fitDecBox } from './decisions.js';
 import { decOpenFor, deptIndex, fitDetail, hasUnread, leadIdsOf, office, renderAll, renderOffice } from './main.js';
 import { esc, renderMarkdown } from './md.js';
+import { fetchReport, reportLinesHtml } from './reports.js';
 
 // ================= detail =================
 export function openDetail(id, fromKeyboard) {
@@ -335,7 +336,11 @@ export function renderDetail(force) {
   const reading = S.screenCtx.get(e.id);
   const screenModel = e.model === 'opencode' && reading && Date.now() - reading.at < 20000 ? reading.model : null;
   const back = S.view === 'office' && S.decReturn?.emp === e.id ? S.decReturn.id : null; // came here from a decision card on a narrow screen
-  const key = JSON.stringify([e, ef.pose, S.demo, ctxOf(e)?.pct, screenModel, back]);
+  // the latest report's two lines (「무엇이 달라졌나 / 직접 확인하는 법」) on top, while that report is this session's latest
+  const rid = `${e.id}:${e.lastEventAt}`; const rc = !S.demo && isLatestReport(rid) && reportsList().some((r) => r.id === rid) ? S.reportCache.get(rid) : null;
+  if (!S.demo && isLatestReport(rid) && !rc && reportsList().some((r) => r.id === rid)) fetchReport(rid);
+  const sum = rc?.status === 'ok' ? reportLinesHtml(rc.lines, 'dsum') : '';
+  const key = JSON.stringify([e, ef.pose, S.demo, ctxOf(e)?.pct, screenModel, back, sum]);
   if (!force && !changed('detail', key)) return;
   changed('detail', key);
   const fl = floorsMap().get(e.floorKey);
@@ -351,7 +356,7 @@ export function renderDetail(force) {
   box.innerHTML = `<div class="dresize" id="dresize" title="드래그해서 너비 조절" role="separator" aria-orientation="vertical"></div>
   <header class="dh"><div>${back ? `<button type="button" class="decret" id="decBackBtn">← 결정 ${esc(back)}</button>` : ''}<h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}" title="${esc(modelTip)}">${esc(MODEL_LABEL[e.model] || e.model)}${modelName ? ` · ${esc(modelName)}` : ''}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
   <div class="dhbtns">${decOpenFor(e.id) ? `<button type="button" class="btn small decempbtn" id="decEmpBtn" title="이 세션이 올린 결정 카드 보기">결정 ${decOpenFor(e.id)}</button>` : ''}${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc, 입력창 밖에서)">✕</button></div></header>
-  <section class="sendbox" id="sendHost"></section>
+  ${sum}<section class="sendbox" id="sendHost"></section>
 `;
   mountPanel(e, hadFocus, info);
 }
