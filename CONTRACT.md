@@ -40,7 +40,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 층 = Superset 프로젝트(세션 폴더 워크스페이스는 「개인 작업」), 부서 = 워크스페이스, 직원 = 에이전트가 붙은 터미널.
 
 ## 보내기·키
-- 글: host-service `terminal.send`(붙여넣기, 약 0.5초 — 실패하면 `superset terminals send`). Claude에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함).
+- 글: host-service `terminal.send`(붙여넣기, 약 0.5초 — 실패하면 `superset terminals send`). Claude · Antigravity에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함 · Antigravity 는 모르는 / 명령을 「Unknown command: /x」로 입력줄에 남겨 다음 글이 붙어 모델에게 갔다 — 모드 안내 「… mode: … (shift+tab to cycle)」는 빈 줄로 봄). / 명령도 같은 붙여넣기 + Enter 로 보낸다(Claude · Codex · Antigravity 버릴 세션에서 메뉴가 바로 열림을 확인, 2026-12-10). 입력창 / 목록은 에이전트별(`composer.js` `SLASH` — Antigravity 는 자기 메뉴에서 모은 명령만, Claude 스킬은 붙이지 않음).
 - 키(Esc·방향키·Tab·숫자·Enter·Ctrl+C): Superset host-service의 `terminal.writeInput`(토큰은 `~/.superset/host/*/manifest.json`에서 읽기만). 비공식 경로라 Superset 업데이트로 깨질 수 있다.
 
 ## 결정 대기 판

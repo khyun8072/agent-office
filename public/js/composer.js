@@ -62,8 +62,12 @@ export const SLASH = {
     ['/usage', '사용 한도 보기'], ['/cost', '이 세션 비용 보기'], ['/status', '상태 보기'], ['/resume', '이전 대화 이어가기 (메뉴)'], ['/rewind', '이전 시점으로 되돌리기 (메뉴)'],
     ['/fast', 'Fast 모드 켜기/끄기'], ['/memory', '메모리 파일 편집'], ['/mcp', 'MCP 서버 보기'], ['/permissions', '권한 규칙 보기'], ['/config', '설정 (메뉴)'], ['/init', 'CLAUDE.md 만들기'],
     ['/review', '변경 리뷰'], ['/help', '도움말']],
-  codex: [['/model', '모델·effort 바꾸기 (메뉴)'], ['/approvals', '승인 방식 바꾸기 (메뉴)'], ['/status', '상태·사용량 보기'], ['/compact', '대화 요약해서 문맥 줄이기'],
+  codex: [['/model', '모델·effort 바꾸기 (메뉴)'], ['/permissions', '승인 방식 바꾸기 (메뉴)'], ['/status', '상태·사용량 보기'], ['/compact', '대화 요약해서 문맥 줄이기'],
     ['/new', '새 대화 시작'], ['/diff', '변경 내용 보기'], ['/review', '변경 리뷰'], ['/init', 'AGENTS.md 만들기'], ['/mcp', 'MCP 서버 보기'], ['/mention', '파일 언급'], ['/quit', '종료']],
+  // Antigravity's own menu (measured 2026-12-10): it answers "Unknown command" to Claude's skills and commands it does not have
+  agy: [['/model', '모델 바꾸기 (메뉴)'], ['/effort', 'effort 바꾸기 (메뉴)'], ['/clear', '대화 문맥 비우기'], ['/compact', '대화 요약해서 문맥 줄이기'], ['/context', '문맥 사용량 보기'],
+    ['/usage', '사용 한도 보기'], ['/credits', '남은 크레딧 보기'], ['/diff', '변경 내용 보기'], ['/tasks', '백그라운드 작업 보기'], ['/permissions', '권한 규칙 보기'], ['/mcp', 'MCP 서버 보기'],
+    ['/skills', '스킬 목록 보기'], ['/plan', '계획부터 세우고 실행'], ['/rename', '대화 이름 바꾸기'], ['/help', '도움말']],
 };
 export const compHtml = () => `<div class="comp"><div class="compmenu slashmenu" data-c="slash" role="listbox" hidden></div><textarea data-c="text" rows="1" maxlength="8000" aria-label="이 세션에 보내기" placeholder="이 세션에 보내기 — Enter 보내기 · Shift+Enter 줄바꿈 · ↑ 이전 지시"></textarea>
   <div class="comprow"><label class="nosub"><input type="checkbox" data-c="nosub"> Enter 없이 입력만</label><span class="errtxt" data-c="err" role="alert"></span><span class="sp"></span><span class="ctxhint" data-c="hint" hidden>문맥이 거의 찼어요</span>
