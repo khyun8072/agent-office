@@ -95,6 +95,12 @@ python3 $T add --project help-ai-bot --id B1 --category 배포 \
   --option 'ⓐ=오늘 배포' --effect 'ⓐ=2건은 틀린 채 나갑니다.' \
   --option 'ⓑ=용어집 보강 뒤 배포' --effect 'ⓑ=배포가 하루 밀립니다.' \
   --recommend 'ⓑ — 틀린 2건이 자주 묻는 질문입니다.'
+# 가정하고 올리기 — 막히지 않는 물음은 추천 안으로 일을 계속하고 카드만 남긴다(답이 다른 안이면 그때 고친다)
+python3 $T add --project help-ai-bot --id B2 --category 배포 --assume \
+  --ask "로그를 7일 둘까요?" --problem "디스크가 넉넉합니다." \
+  --option 'ⓐ=7일' --effect 'ⓐ=지금처럼 둡니다.' --option 'ⓑ=30일' --effect 'ⓑ=디스크를 3GB 더 씁니다.' \
+  --recommend 'ⓐ — 지금 그대로가 안전합니다.'
+python3 $T edit --id B2 --must   # 꼭 정할 것으로 바꾸기(반대는 --assume)
 # 고치기 — 안 · 추천 · 물음이 바뀌면 화면에 「바뀜」이 뜬다
 python3 $T edit --id B1 --option 'ⓒ=두 건만 막고 배포' --effect 'ⓒ=그 두 질문에는 답하지 않습니다.' --recommend 'ⓒ — 오늘 내보내되 틀린 답은 막습니다.'
 # 상품명 원문 비우기 — --clear-names (같이 준 --name 은 비운 뒤에 더한다 · 화면에 「바뀜 — 상품명 비움」)
@@ -109,6 +115,8 @@ python3 $T list --open; python3 $T check
 python3 $T mine
 ```
 
+가정 카드(`--assume`)는 「답할 것」 맨 아래 「가정하고 진행 중」 묶음에 「가정 ⓐ」 딱지로 뜨고, 카드 머리에 「가정: ⓐ … 로 진행 중」이 보인다. 메뉴 배지 · 탭 제목 · 책상 「결정 N」 수와 급함 · 알림에서는 빠진다. 답은 여느 카드처럼 오니, 가정과 다른 안이면 그 안으로 고친다. 그 답 없이는 일을 이어 갈 수 없는 물음만 꼭 정할 카드로 올린다.
+
 사용자가 화면에서 카드를 보류하면 답 대신 `[<카테고리> <id>] 보류 — <사유>` 한 줄(사유가 없으면 `[<카테고리> <id>] 보류`)이 온다. 그 카드의 답을 기다리지 말고 그 결정이 필요 없는 일을 이어 간다. 사용자가 다시 꺼내 답하면 여느 답처럼 온다.
 
 사용자가 카드 화면이 아니라 대화로 답을 정했으면 그 카드는 올린 세션이 닫는다(`status --id <id> --status 끝` · 물음이나 안이 바뀌었으면 `edit` · 미루자고 하면 `--status 보류`). 잊지 않게 `tools/hooks/decision_remind.py` 를 Claude Code 설정의 `hooks.UserPromptSubmit` 에 `{"hooks": [{"type": "command", "command": "python3 ~/agent-office/tools/hooks/decision_remind.py"}]}` 로 등록해 두면, 사용자가 글을 보낼 때마다 이 터미널의 열린 카드를 한 줄로 일러 준다(카드 답 꼴 글이거나 카드가 없거나 터미널을 모르면 아무것도 찍지 않는다).
@@ -122,6 +130,7 @@ python3 $T mine
 | `--example` | 예시 한 줄 `예시 전체 \|\| 지금 \|\| 맞는 값 \|\| 왜`. 뒤의 두 칸은 없어도 된다. 상품명 같은 원문은 자르지 않고 전체를 쓴다. 많으면 대표 몇 줄만 싣고 나머지는 `--review` 파일로 보낸다. |
 | `--option` · `--effect` | 안의 이름(`ⓐ=…`)과 그 안을 고르면 실제로 생기는 일(`ⓐ=…`). |
 | `--recommend` | `ⓐ — 이유` 꼴. 안 기호로 시작한다. |
+| `--must` · `--assume` | 꼭 정할 것(기본 — 답이 올 때까지 그 일을 멈춘다) 또는 가정하고 진행(추천 안으로 일을 계속한다). `--assume` 은 `--recommend` 가 있어야 하고 `--urgent` 와 같이 쓸 수 없다. |
 | `--detail` | 더 볼 배경이나 긴 목록. 없어도 되고, 화면에서는 「더 보기」로 접혀 있다. |
 | `--review` | 검수 파일(.html · .tsv · .csv · .md). 「열기」 버튼이 생긴다. 앱이 아는 부서 폴더나 `~/Desktop/connect_wave/.agent_workspace/` 안의 파일만 열린다. |
 

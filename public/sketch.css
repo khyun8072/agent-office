@@ -400,3 +400,9 @@ html[data-theme=sketch]{
   /* toast = a small sticky note */
   & .toast{background:var(--hu)}
 }
+
+/* 결정 카드 「가정하고 진행」 */
+html[data-theme=sketch] {
+  & .dasm{border-color:var(--sub);color:var(--sub);font-size:12.5px}
+  & .dchgline.dasmline{color:var(--sub)}
+}

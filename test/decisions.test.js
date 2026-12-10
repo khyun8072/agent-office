@@ -113,3 +113,13 @@ test('깨진 카드 파일은 0장(옛 카드를 남기지 않음)', async () =>
   fs.writeFileSync(CARDS, JSON.stringify({ items: 'not a list' })); await dec.refresh(); await dec.refresh();
   assert.equal(dec.decisionsView().count, 0);
 });
+
+test('가정 카드(must:false): 열린 수에서 빠지고 급함이 아님, must 없는 옛 카드는 꼭 정할 것', async () => {
+  fs.writeFileSync(CARDS, JSON.stringify({ reply_terminal: 'term-top', items: [card('M1'), card('M2', { must: false, urgent: true, recommend: 'ⓐ — 이유' }), card('M3', { must: true })] }));
+  await dec.refresh(); await dec.refresh();
+  const v = dec.decisionsView(); const by = (id) => v.items.find((i) => i.id === id);
+  assert.equal(v.count, 2);
+  assert.equal(by('M1').must, true); assert.equal(by('M3').must, true);
+  assert.equal(by('M2').must, false); assert.equal(by('M2').urgent, false);
+  assert.equal(by('M2').status, '답 필요'); // still answerable
+});

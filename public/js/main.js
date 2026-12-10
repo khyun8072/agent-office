@@ -46,7 +46,7 @@ export let office;
 export const hasUnread = (e) => e.state !== 'offline' && e.lastEventType === 'Stop' && reportsList().some((r) => r.id === `${e.id}:${e.lastEventAt}`) && !isAcked(`${e.id}:${e.lastEventAt}`);
 const REST_MS = 30 * 60 * 1000;
 // open decision cards whose answer goes to this session
-export const decOpenFor = (id) => (S.data?.decisions?.items || []).filter((i) => i.term === id && ['답 필요', '검수뷰 확인'].includes(i.status)).length;
+export const decOpenFor = (id) => (S.data?.decisions?.items || []).filter((i) => i.term === id && i.must !== false && ['답 필요', '검수뷰 확인'].includes(i.status)).length; // 가정 cards are not counted
 function buildModel() {
   const idx = deptIndex(); const leads = new Set(depts().flatMap(leadIdsOf));
   const items = visibleEmployees().map((e) => {

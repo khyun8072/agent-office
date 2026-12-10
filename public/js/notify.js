@@ -1,6 +1,6 @@
 import { empById, openDetail, trunc } from './chat.js';
 import { $, S, changed, toast, unackedCount } from './common.js';
-import { decIsOpen, openDecisions } from './decisions.js';
+import { decCounts, openDecisions } from './decisions.js';
 import { office, setView } from './main.js';
 
 // ================= notifications (알림) =================
@@ -88,8 +88,8 @@ export function notifyDiff(prev, next) {
   // decision cards: a card that is newly open, an open card that turned urgent, an open card whose `changed` moved
   const oldCards = new Map((prev.decisions?.items || []).map((i) => [i.id, i]));
   for (const i of next.decisions?.items || []) {
-    if (!decIsOpen(i)) continue;
-    const o = oldCards.get(i.id); const wasOpen = !!o && decIsOpen(o);
+    if (!decCounts(i)) continue; // a 가정 card does not call for the user: no notice (one turned 꼭 정할 것 counts as new)
+    const o = oldCards.get(i.id); const wasOpen = !!o && decCounts(o);
     let why = null;
     if (!wasOpen) why = [`open:${i.updated}`, i.urgent ? '급한 결정' : '새 결정', i.ask];
     else if (i.urgent && !o.urgent) why = [`urgent:${i.updated}`, '급한 결정', i.ask];

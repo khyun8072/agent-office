@@ -559,3 +559,104 @@ def test_reply_mine_follows_posting_session(env):
     mine_list = run_as(env, None, "mine", "--terminal", LIST_TERM).stdout
     assert "R7" in mine_other and "R8" not in mine_other
     assert "R7" not in mine_list and "R8" in mine_list
+
+
+# ---- 꼭 정할 것 / 가정하고 진행(must) ----
+REC = ["--recommend", "ⓐ — 이유"]
+
+
+def card(env, iid):
+    return next(i for i in json.load(open(env["file"], encoding="utf-8"))["items"] if i["id"] == iid)
+
+
+def test_must_is_default(env):
+    assert add(env, "A1").returncode == 0
+    assert card(env, "A1")["must"] is True
+
+
+def test_assume_stores_must_false(env):
+    r = add(env, "A1", "메인보드", "--assume", *REC)
+    assert r.returncode == 0, r.stderr
+    assert card(env, "A1")["must"] is False
+    assert "가정: ⓐ 로 진행" in r.stdout
+
+
+def test_assume_needs_recommend(env):
+    r = add(env, "A1", "메인보드", "--assume")
+    assert r.returncode == 1 and "가정" in r.stderr and "--recommend" in r.stderr
+    assert not os.path.exists(env["file"]) or not json.load(open(env["file"]))["items"]
+
+
+def test_assume_not_urgent(env):
+    r = add(env, "A1", "메인보드", "--assume", "--urgent", *REC)
+    assert r.returncode == 1 and "급함" in r.stderr
+
+
+def test_must_and_assume_exclusive(env):
+    r = add(env, "A1", "메인보드", "--assume", "--must", *REC)
+    assert r.returncode == 2
+
+
+def test_edit_to_assume_and_back(env):
+    add(env, "A1", "메인보드", *REC)
+    r = run(env, "edit", "--id", "A1", "--assume")
+    assert r.returncode == 0, r.stderr
+    c = card(env, "A1")
+    assert c["must"] is False and "가정으로 바뀜" in c["changed"]["what"]
+    r = run(env, "edit", "--id", "A1", "--must")
+    assert r.returncode == 0, r.stderr
+    c = card(env, "A1")
+    assert c["must"] is True and "꼭 정할 것으로 바뀜" in c["changed"]["what"]
+
+
+def test_edit_assume_without_recommend_rejected(env):
+    add(env, "A1")
+    r = run(env, "edit", "--id", "A1", "--assume")
+    assert r.returncode == 1 and "--recommend" in r.stderr
+    assert card(env, "A1")["must"] is True
+
+
+def test_edit_assume_on_urgent_rejected_unless_unurgent(env):
+    add(env, "A1", "메인보드", "--urgent", *REC)
+    assert run(env, "edit", "--id", "A1", "--assume").returncode == 1
+    r = run(env, "edit", "--id", "A1", "--assume", "--no-urgent")
+    assert r.returncode == 0, r.stderr
+    assert card(env, "A1")["must"] is False and card(env, "A1")["urgent"] is False
+
+
+def test_edit_urgent_on_assumed_rejected(env):
+    add(env, "A1", "메인보드", "--assume", *REC)
+    r = run(env, "edit", "--id", "A1", "--urgent")
+    assert r.returncode == 1 and "급함" in r.stderr
+
+
+def test_list_counts_must_only(env):
+    add(env, "A1")
+    add(env, "A2", "메인보드", "--assume", *REC)
+    out = run(env, "list").stdout
+    assert "답할 것 1건 — 메인보드 · 가정하고 진행 1건" in out
+    assert "가정 ⓐ" in out.split("A2", 1)[1].splitlines()[0]
+
+
+def test_check_flags_assumed_without_recommend(env):
+    add(env, "A1", "메인보드", "--assume", *REC)
+    d = json.load(open(env["file"], encoding="utf-8"))
+    d["items"][0]["recommend"] = ""
+    json.dump(d, open(env["file"], "w", encoding="utf-8"), ensure_ascii=False)
+    r = run(env, "check")
+    assert r.returncode == 1 and "가정" in r.stdout
+
+
+def test_old_card_without_must_is_must(env):
+    add(env, "A1")
+    d = json.load(open(env["file"], encoding="utf-8"))
+    del d["items"][0]["must"]
+    json.dump(d, open(env["file"], "w", encoding="utf-8"), ensure_ascii=False)
+    assert run(env, "check").returncode == 0
+    assert "답할 것 1건" in run(env, "list").stdout
+
+
+def test_mine_marks_assumed(env):
+    add(env, "A1", "메인보드", "--assume", "--reply-terminal", "T9", *REC)
+    out = run(env, "mine", "--terminal", "T9").stdout
+    assert out.strip() == f"A1 · 메인보드 · {OK_ASK} (가정 ⓐ)"

@@ -2,6 +2,12 @@
 
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
+## 맡은 일 — 기능 차용 5개 (2026-12-10 · 브랜치 `feat-borrow` · worktree `~/agent-office-feat`)
+
+맡긴 글 요약: handassi-native 의 생각만 빌려 기능 5개(결정 카드 꼭 정할 것/가정 · 완료 보고 두 줄 · 이번 일 끝나고 멈춤 · 맡은 일/최근 한 일 · 「다시」 이유 → 규칙 후보)를 넣는다. 다른 세션이 main 에서 결재 상자를, agy 가 README · docs/images 를 고치는 중이라 worktree 에서만 일하고 끝에 main 으로 rebase → 시험 → push → 실서버 kickstart → worktree 정리. 갈리는 동작은 결정 카드(기능차용 K1 · K2 · K3 · K5 — 모두 ⓐ 로 답이 와 닫음). 보고는 `~/.paradev/bin/paradev terminals send --local --workspace 731a2280-fd84-42d6-8649-d680ecb8c075 --terminal 10af2291-8226-495b-8878-87c6f197a6d1 --text "[agent-office 기능 차용] <N>번 DONE|BLOCKED — …"`.
+- 시험 서버 포트: 맡긴 글은 4798 이었지만 다른 세션이 4798(「전」 서버) · 4799 를 쓰고 있어 **후 4796 · 전 4795** 로 띄움. 시험 도구는 worktree `data/test-kit/`(git 제외) — worktree 를 지우기 전에 새 스크립트(`mkcards_feat.sh` · `t_assume.mjs` …)를 `~/agent-office/data/test-kit/` 로 옮긴다.
+- 1번 끝(K1 ⓐ): 카드 `must`(도구 `add/edit --must · --assume`, 가정 카드는 recommend 필수 · 급함 불가). 가정 카드는 모든 수 · 급함 · 알림에서 빠지고 「답할 것」 맨 아래 「가정하고 진행 중」 묶음 + 「가정 ⓐ」 딱지 + 상세 「가정: ⓐ … 로 진행 중」. 확인: pytest 81(새 13) · npm 31(새 1) · `t_assume.mjs <port> <폴더>`(카드 `mkcards_feat.sh <폴더>`) 두 테마 26/26(전 코드 10/26) · 도트 전후 `FREEZE=1 t_dot` DOM 5/5 같음, 픽셀은 위쪽 막대 12px(전 대 전에서도 21px — 잡음).
+
 ## 맡은 일 — 「스케치」 테마 (1 · 2단계 끝 · main)
 
 맡긴 글(2026-12-09) 요약: 연필 스케치 화면을 **켤 수 있는 두 번째 테마**로 만든다. 도트는 그대로, 기본값도 도트. 전환은 단추 하나(localStorage 기억) + 주소 `?theme=sketch`. 서버·API 는 안 바꿈. 도트 동작·모양은 한 픽셀도 달라지면 안 됨. 시안 = `data/mockups/2026-12-09_스케치_여유.html` 1번 탭(찍은 그림 `data/mockups/shots/y1.png`, 색은 `.t2`), 기능 점검표 = `data/mockups/2026-12-09_기능_점검표.md`(영역 11 + 빠뜨리기 쉬운 것 12). 「지금 쓰는 기능은 다 유지」.

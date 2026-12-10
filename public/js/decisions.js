@@ -10,6 +10,10 @@ import { showInOffice } from './newtask.js';
 // data: S.data.decisions from the server; an answer goes to the terminal of the session that posted the card
 export const DEC_OPEN = new Set(['답 필요', '검수뷰 확인']);
 export const decIsOpen = (i) => DEC_OPEN.has(i.status);
+// 「가정하고 진행」 (must:false): the session goes on with the recommended option. Still answerable, but out of every count and urgency,
+// and shown in its own group at the bottom of 「답할 것」
+export const decIsAssumed = (i) => decIsOpen(i) && i.must === false;
+export const decCounts = (i) => decIsOpen(i) && i.must !== false;
 export const decIsHeld = (i) => i.status === '보류'; // set aside by the user (or the session): its own tab, not counted as 「답할 것」
 export const decRank = (i) => (decIsOpen(i) ? (i.urgent ? 0 : 1) : 2);
 export const decCards = () => S.data?.decisions?.items || [];
@@ -124,7 +128,10 @@ export const decMine = () => (S.decEmp ? decCards().filter((i) => i.term === S.d
 // 「답할 것」 = open cards; 「보류」 = set aside; 「지난 결정」 = 전달됨 · 끝, narrowed by project · category · text (question, detail, thread)
 export function decShown() {
   if (S.decMode === 'held') return decGroups(decMine().filter(decIsHeld));
-  if (S.decMode !== 'past') { const a = apprCards(); return [...(a.length ? [{ c: '결재', l: a, appr: true }] : []), ...decGroups(decMine().filter(decIsOpen))]; }
+  if (S.decMode !== 'past') {
+    const a = apprCards(); const asm = decMine().filter(decIsAssumed).sort((x, y) => y.updated - x.updated);
+    return [...(a.length ? [{ c: '결재', l: a, appr: true }] : []), ...decGroups(decMine().filter(decCounts)), ...(asm.length ? [{ c: '가정하고 진행 중', l: asm, asm: true }] : [])];
+  }
   const { proj, cat, q } = S.decPast; const needle = q.trim().toLowerCase();
   return decGroups(decMine().filter((i) => !decIsOpen(i) && !decIsHeld(i) && (!proj || i.project === proj) && (!cat || i.category === cat)
     && (!needle || [i.ask, i.detail, ...i.thread.map((t) => t.text)].join('\n').toLowerCase().includes(needle))));
@@ -133,7 +140,9 @@ export const decOrder = () => decShown().flatMap(({ l }) => l);
 const decOrderAll = () => [...apprCards(), ...decCards()];
 // after an answer: another 결재 first, then an urgent card, else the next card down the list (wrapping to the top)
 export function decNext(id) {
-  const open = decOrder().filter((i) => i.appr || decIsOpen(i)); const at = open.findIndex((i) => i.id === id); const rest = open.filter((i) => i.id !== id);
+  // a 가정 card is next only while answering 가정 cards: the last 꼭 정할 card answered = done
+  const cur = decCards().find((i) => i.id === id); const asm = !!cur && decIsAssumed(cur);
+  const open = decOrder().filter((i) => i.appr || decCounts(i) || (asm && decIsAssumed(i)) || i.id === id); const at = open.findIndex((i) => i.id === id); const rest = open.filter((i) => i.id !== id);
   return rest.find((i) => i.appr) || rest.find((i) => i.urgent) || (at >= 0 ? open.slice(at + 1).concat(open.slice(0, at))[0] : rest[0]) || null;
 }
 
@@ -145,7 +154,8 @@ export function decItem(i) {
       + `<span class="dit"><span class="ditop"><b class="did">결재</b><span class="durg">급함</span><small class="muted">${esc(rel(i.since))}</small></span><span class="dask">${esc(i.title || '(제목 없음)')}${what ? ` — ${esc(what)}` : ''}</span></span></button>`;
   }
   const open = decIsOpen(i);
-  const tags = `${i.urgent && open ? '<span class="durg">급함</span>' : ''}${decUnseen(i) ? '<span class="dchg">바뀜</span>' : ''}${open ? '' : `<span class="dstx">${esc(i.status)}</span>`}`;
+  const asm = decIsAssumed(i) ? `<span class="dasm" title="세션이 이 안으로 가정하고 일을 계속하고 있어요 — 다른 안이면 답해 주세요">가정 ${esc(decRec(i).key || '')}</span>` : '';
+  const tags = `${asm}${i.urgent && open ? '<span class="durg">급함</span>' : ''}${decUnseen(i) ? '<span class="dchg">바뀜</span>' : ''}${open ? '' : `<span class="dstx">${esc(i.status)}</span>`}`;
   return `<button type="button" class="ditem" data-dsel="${esc(i.id)}" data-st="${esc(i.status)}" aria-current="${i.id === S.decSel}"><span class="ddot" title="${esc(i.status)}"></span>`
     + `<span class="dit"><span class="ditop"><b class="did">${esc(i.id)}</b>${tags}</span><span class="dask">${esc(i.ask || '(정할 것 없음)')}</span></span></button>`;
 }
@@ -181,6 +191,11 @@ export function decMovesHtml(i, ro) {
     + `<button type="button" class="btn small" data-dmove="hold" data-id="${id}" ${dis}>보류하기</button><button type="button" class="btn ghost small" data-dholdno>취소</button></div>`;
   return `<div class="dmoves"><button type="button" class="btn ghost small" data-dholdask="${id}" ${dis} title="지금은 답하지 않고 「보류」 탭으로 치워요 — 올린 세션에 한 줄 알려요">보류</button>${close}</div>`;
 }
+// 가정 카드: which option the session went on with (its name too), and that an answer will change it
+export function decAssumedLine(i) {
+  const k = decRec(i).key; const o = i.options.find((x) => x.key === k);
+  return `<p class="dchgline dasmline"><b>가정:</b> ${esc(k || '추천 안')}${o ? ' ' + esc(o.text) : ''} 로 진행 중 — 다른 안이면 답해 주세요. 꼭 정할 카드가 아니라 수에 들지 않아요.</p>`;
+}
 export function decDetail(i, ro) {
   const err = S.decErr.get(i.id); const sending = S.decSending.has(i.id); const rec = decRec(i); const lab = i.review ? decOpenLabel(i.review) : ''; const nk = decNewKeys(i);
   const drift = ro ? null : decDrift(i);
@@ -213,7 +228,7 @@ export function decDetail(i, ro) {
     <button type="button" class="dback" data-dback>← 목록</button>
     <p class="dmeta">${meta}</p>
     ${i.badStatus ? '<p class="dwarn">상태 값 이상 — 「답 필요」로 봤어요</p>' : ''}
-    ${i.held ? `<p class="dchgline dheld">보류${i.held.at ? ' ' + hhmm(i.held.at) : ''}${i.held.reason ? ' — ' + esc(i.held.reason) : ''}</p>` : ''}
+    ${decIsAssumed(i) ? decAssumedLine(i) : ''}${i.held ? `<p class="dchgline dheld">보류${i.held.at ? ' ' + hhmm(i.held.at) : ''}${i.held.reason ? ' — ' + esc(i.held.reason) : ''}</p>` : ''}
     ${i.changed ? `<p class="dchgline"><span class="dchg">바뀜</span> ${hhmm(i.changed.at)}${i.changed.what.length ? ' — ' + esc(i.changed.what.join(' · ')) : ''}</p>` : ''}
     <h3 class="dq" tabindex="-1">${esc(i.ask || '(정할 것 없음)')}</h3>
     ${body.filter(Boolean).join('\n    ')}
@@ -264,7 +279,7 @@ export function renderDecisions(force) {
   fitDecBox();
   if (S.decComposing) { S.decHeld = true; return; } // re-rendering mid-syllable would break the Korean IME
   const mine = decMine(); const mode = ['held', 'past'].includes(S.decMode) ? S.decMode : 'open'; const past = mode === 'past';
-  const nDec = mine.filter(decIsOpen).length; const nOpen = nDec + apprCards().length; const nHeld = mine.filter(decIsHeld).length; const nPast = mine.length - nDec - nHeld;
+  const nDec = mine.filter(decCounts).length; const nOpen = nDec + apprCards().length; const nHeld = mine.filter(decIsHeld).length; const nPast = mine.length - mine.filter(decIsOpen).length - nHeld;
   if (nOpen) S.decAllDone = false;
   const tools = past ? decPastTools() : ''; // also drops a picked project · category that no longer exists
   const gl = decShown(); const order = gl.flatMap(({ l }) => l);
@@ -275,7 +290,7 @@ export function renderDecisions(force) {
   const keys = mode !== 'open' ? 'j/k·↑↓ 카드 이동' : sel?.appr ? 'j/k·↑↓ 카드 이동 · Enter 선택지로 (버튼을 눌러야 답이 가요)' : 'a b c… 안 고르기 · j/k·↑↓ 카드 이동 · Enter 답 쓰기';
   const filt = S.decEmp ? `<p class="dfilt">${esc(allEmployees().find((e) => e.id === S.decEmp)?.title || '이 세션')} 카드만 <button type="button" class="btn ghost small" data-dall>전체 보기</button></p>` : '';
   const none = past ? (nPast ? '찾는 카드가 없어요.' : '지난 결정이 아직 없어요.') : mode === 'held' ? '보류한 카드가 없어요.' : (S.decAllDone ? '모두 답했어요.' : '답할 카드가 없어요.');
-  const list = gl.map(({ c, l, appr }) => `<section class="dgrp${appr ? ' dapprg' : ''}"><h3 class="dcat">${esc(c)}${past ? '' : ` <i>${l.length}</i>`}</h3>${l.map(decItem).join('')}</section>`).join('');
+  const list = gl.map(({ c, l, appr, asm }) => `<section class="dgrp${appr ? ' dapprg' : ''}${asm ? ' dasmg' : ''}"><h3 class="dcat">${esc(c)}${past ? '' : ` <i>${l.length}</i>`}</h3>${l.map(decItem).join('')}</section>`).join('');
   const html = `<div class="dhead"><h1>결정</h1><div class="seg" role="group" aria-label="카드 종류">${seg}</div><small class="muted dkeys">${keys}</small></div>
     <div class="declay" data-pane="${S.decPane}"><nav class="dlist" aria-label="결정 카드 목록">${filt}${tools}${list || `<p class="muted pad dnonel">${none}</p>`}</nav>${sel ? (sel.appr ? apprDetail(sel) : decDetail(sel, mode !== 'open')) : `<div class="ddet dnone"><p>${none}</p></div>`}</div>`;
   if (!force && box.dataset.dh === html) return;
