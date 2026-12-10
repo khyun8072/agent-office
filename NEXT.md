@@ -2,7 +2,7 @@
 
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
-## 맡은 일 — 결재 · 선택 상자 (2026-12-10 · 1~4 끝 · 결정 B1 · B2 답 받음, 구현은 다음 세션)
+## 맡은 일 — 결재 · 선택 상자 (2026-12-10 · 1~4 끝 · 결정 B1 · B2 구현 끝 · 카드 둘 다 끝)
 
 맡긴 글 요약: Antigravity 가 일하는데 선택창처럼 보임 · 선택이 안 될 때 · / 명령이 잘 안 됨 · 선택 상자 UI 가 별로. 순서 1 → 3 · 2 → 4, 단계마다 재현 → 고침 → 통과 확인 → 커밋 · push · kickstart · 버전 확인. README.md · docs/images/ 는 다른 세션(agy) 몫이라 건드리지 않음. 보고 터미널 10af2291-… 은 이 세션 도중 이미 끝나 있어 보내지 못함(대화로 보고함).
 - 1(b0ca8e4): 원인 = Antigravity 기본 모드(꼬리말에 모드 이름 없음)에서 브라우저 예외 정규식(auto|accept-edits|plan)이 안 먹음. 규칙을 「입력칸 가로줄 바로 아래의 esc to cancel 줄」로 서버 · 브라우저 같게(`agyBusyAt`), 서버는 점자 스피너 줄도 일하는 중. 실제 화면 시험 상자 뜬 횟수 전 47/83 → 후 0/83, 진짜 결재 창 20/20. Antigravity 는 결재 창에서도 PermissionRequest 를 안 냄(host.db 에 Start 뿐).
@@ -10,12 +10,19 @@
 - 2(50abe0d): 숫자를 바로 받는 메뉴는 이미 숫자 키(Codex /model · Antigravity 결재 창 `t_digit.mjs` 2/2 · 2/2). Claude /model 은 숫자가 기본값 저장까지 가서 커서 옮기기가 맞음 — 빨리 두 번 누르면 옛 화면으로 세서 맨 위를 넘어감(재현: ↑×5 → More models). 한 번에 하나씩 · 새 화면으로 세고 · 자리 확인 · 확정 키는 기다림. `t_pick.mjs` 전 7/8 → 후 8/8. 「보낸 뒤 닫혔는지 알리기」는 실패를 재현 못 해 넣지 않음.
 - 4(bcbe9ee): 상자 배치 — 딱지 + 질문 한 줄 · 무엇을 허락 · 큰 번호 단추 · 작은 키 줄 + 오른쪽 「취소 Esc」 · 맨 아래 접힌 원문(번호 없는 메뉴 · 설정 창은 원문 펼침). Antigravity 결재 창 한국어 읽기, 메뉴 제목 「모델 고르기」. 두 테마 찍음(scratchpad 라 사라질 수 있음 — `shot_box.mjs` · `shot_dappr.mjs` 로 다시 찍음). npm test 38/38. 못 한 것: 결정 화면 결재 카드에서 「거절」 누르기 — 그 사이 실서버에서 누가 버릴 세션 허락 창을 눌러 카드가 사라짐.
 
-### 다음 (사용자 답 받음 — 이 순서로)
-1. **결정 B1 ⓐ**: 서버가 일하는 Antigravity(`agentId agy`, Start) 화면도 틱마다 읽어 번호 결재 창(`approvalVerdict` 가 'approval' — 표본 `test/fixtures/screen-agy-dialog.txt`)이면 결재 대기(waiting approval · 알림 · 결정 화면 카드)로. `lib/observer.js` `approvalTargets` 에 agy Start 줄을 더하고 `buildSnapshot` 의 Start 분기에서 같은 판정을 씀. 일하는 화면 · 쉬는 화면은 결재 아님(떠 둔 표본으로 시험). 끝나면 `decision_cards.py status --id B1 --status 끝`.
-2. **결정 B2 ⓐ**: 「s 이 세션에만」 키가 있는 메뉴(rich)에서 번호 단추 = 커서 옮기기(`walkTo`) 뒤 바로 `s`. 「Enter 저장」은 따로 남김. 안내 줄(`apprtip`)도 바꿈. `t_pick.mjs` 를 「번호 한 번 → 메뉴 닫히고 그 모델(이 세션)」로 고침. 끝나면 B2 `끝`.
+### 결정 B1 · B2 구현 (2026-12-10 · 끝)
+- B1 ⓐ(60a8b91 · 표본 고침 ceaf953): `lib/observer.js` `approvalTargets` 에 일하는(Start) agy 를 더하고 `buildSnapshot` Start 분기에서 같은 이벤트 · 15초 안의 판정이 'approval' 이면 결재 대기(stateSource `screen`). 재현: 고치기 전 결재 창이 떠도 시험 서버 `working` · waiting 0. 후: 버릴 agy 3회 — 창이 뜬 판독 35 중 33 결재(나머지 2는 1초 틱 지연), 창 없는 판독 23 중 0, 「4 거절」 뒤 바로 빠짐. 결정 화면 결재 카드 두 테마 부품 5/5(`shot_dappr.mjs`). 쉬는 화면 표본 `test/fixtures/screen-agy-idle.txt`(계정 · 경로는 가짜 값) · npm test 40.
+- B2 ⓐ(81b2e0f): `approval.js` — 꼬리말에 s 가 있으면 번호 단추 · 숫자 키는 `pickForSession`(walkTo → 새 화면에서 자리 · s 확인 → `s` → 메뉴가 닫힐 때까지 최대 2초 기다림), /effort 단계 단추는 `pickLevel`(`slideTo` 뒤 같음). 「Enter 저장」 단추와 안내 줄(`apprtip`)은 「↑/↓ · ←/→ 로 옮긴 뒤 Enter」. 같이 고친 것: 단계 줄 끝 「tab to toggle」 이 단계 셋(tab · to · toggle)으로 읽히던 것. 재현: 새 `t_pick.mjs` 고치기 전 6/18 → 후 18/18(모두 「for this session only」 · 설정 파일 해시 그대로). 중간에 찾은 경합: 빨리 두 번 누르면 두 번째가 s 직후 아직 열린 메뉴를 읽고 ↑ 를 보내 입력줄이 지난 명령(/model)을 불러옴 → 메뉴가 닫힐 때까지 기다리게 함. `t_digit.mjs` Antigravity 결재 창 2/2. npm test 41. 상자 그림 `shot_box.mjs`(두 테마).
+- **사고와 되돌림**: 처음 쓴 `t_pick.mjs` 가 메뉴가 열린 채 `/model` + Enter 를 보내 사용자 Claude 설정(`~/.claude-…/settings.json`)의 `modelSettings.claude-opus-5-5.effortLevel` 이 high → medium 으로 저장됐다(`model` 은 시험 전 값 opus 로 끝남). 12-08 백업과 시험 중 화면 머리 「Opus 5.5 with high effort」로 원래 값을 확인하고 그 한 값만 high 로 되돌림(백업 대비 effort 차이 0). 이제 `t_pick.mjs` 는 `CLAUDE_SETTINGS` 가 필수이고, 글을 보내기 전 메뉴 · 확인 창이 없음을 확인(있으면 Esc, 그래도 있으면 멈춤)하며 끝에 설정 파일 해시를 비교한다.
+
+### 남은 것 · 알린 것
+- 앱 자체의 같은 위험(이번에 고치지 않음): 메뉴가 열린 세션에 입력창으로 글을 보내면 붙여넣기 + Enter 의 Enter 가 메뉴 확정(기본값 저장)이 된다. 보내기 전에 메뉴가 열려 있으면 막거나 Esc 를 먼저 보낼지는 정하지 않았다.
+- Antigravity 는 결재 창에서 「거절」하면 Stop 없이 Start 로 남아 입력을 기다리는데도 「작업 중」으로 보인다(이번 일 밖 · 고치지 않음).
+- Claude 가 대화 중 모델을 바꾸면 「Switch model?」 확인 창을 띄울 수 있다(처음 시험에서 한 번 봄 · 고친 뒤 시험 3회에서는 0번). 뜨면 상자가 번호 결재 창처럼 보이고 번호로 답한다.
+- 표본(`test/fixtures/`)은 넣기 전에 `rg 'khyun|gmail|paradev|maize'` 0건을 확인한다(저장소 공개). 60a8b91 히스토리에는 옛 계정 · 경로가 남아 있다 — 히스토리 다시 쓰기는 사용자가 정한다.
 
 ### 시험 도구 (이번에 만든 것 · `data/test-kit/`)
-`t_agybox.mjs <port> <emp> <초>`(상자 뜬 횟수) · `t_slash.mjs <port> <agy emp>` · `t_pick.mjs <port> <claude emp>`(/model 번호) · `t_digit.mjs <port> <emp> <cmd|-> <n>` · `shot_box.mjs <port> <emp> <dot|sketch> <png>` · `shot_dappr.mjs`(결정 화면 결재 카드). 화면 뜨기 · 판정 돌리기 스크립트(cap · judge)는 scratchpad 에만 있었음 — 필요하면 다시 씀(terminal.snapshot 을 250ms 마다 읽어 다른 화면만 저장).
+`t_agybox.mjs <port> <emp> <초>`(상자 뜬 횟수) · `t_slash.mjs <port> <agy emp>` · `CLAUDE_SETTINGS=<settings.json> t_pick.mjs <port> <claude emp>`(/model · /effort 번호 = 이 세션에만 · 설정 파일 해시 비교) · `t_digit.mjs <port> <emp> <cmd|-> <n>` · `shot_box.mjs <port> <emp> <dot|sketch> <png>` · `shot_dappr.mjs`(결정 화면 결재 카드). 화면 뜨기 · 판정 돌리기 스크립트(cap · judge)는 scratchpad 에만 있었음 — 필요하면 다시 씀(terminal.snapshot 을 250ms 마다 읽어 다른 화면만 저장).
 - 버릴 Antigravity: `agents create --agent agy` → 모드는 shift+tab 으로 accept-edits → auto → plan → 기본(모드 이름 없음). 명령 결재 창은 `python3 -c '…'` 를 시키면 뜸(echo 는 자동 허락). 숫자 키로 바로 답함.
 
 ## 맡은 일 — 「스케치」 테마 (1 · 2단계 끝 · main)
