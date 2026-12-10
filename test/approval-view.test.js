@@ -95,3 +95,17 @@ test('Antigravity 결재 창: 종류 · 명령 · 질문 · 선택지를 한국�
 test('선택 상자 머리: 메뉴 제목 줄을 질문 자리에', () => {
   assert.equal(A.approvalView(raw('screen-agy-menu-model.txt')).title, 'Switch Model');
 });
+
+// Claude /model · /effort (measured 2026-12-10): their footer has "s to use this session only" — a number or a level button moves
+// there and then sends s (decided: one press = this session only); saving as the default stays the separate Enter button.
+test('「s 이 세션에만」 메뉴: 번호 · 단계 단추에 data-asess, 안내 줄이 이 세션 · Enter 저장을 말함, Enter 단추는 따로', () => {
+  const m = A.approvalHtml('x', lines('screen-claude-menu-model.txt'), '');
+  assert.equal((m.match(/data-amove="\d" data-asess/g) || []).length, 5);
+  assert.match(m, /class="apprtip">번호를 누르면 그 항목이 이 세션에만 적용되고/); assert.match(m, /data-akey="enter"/);
+  const e = A.approvalHtml('x', lines('screen-claude-menu-effort.txt'), '');
+  assert.deepEqual([...e.matchAll(/data-alevel="(\d)" data-asess/g)].map((x) => x[1]), ['0', '1', '2', '3', '4']);
+  assert.match(e, /class="apprtip">단계를 누르면 이 세션에만 적용되고/); assert.match(e, /data-akey="enter"/);
+  // a menu without s (Antigravity /model: ←/→ effort) keeps moving the cursor only
+  const g = A.approvalHtml('x', lines('screen-agy-menu-model.txt'), '');
+  assert.doesNotMatch(g, /data-asess/);
+});

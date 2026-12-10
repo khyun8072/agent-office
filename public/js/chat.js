@@ -1,4 +1,4 @@
-import { answerKey, boxKey, menuOpen, moveCursor, renderApproval, stepKeys } from './approval.js';
+import { answerKey, boxKey, menuOpen, moveCursor, pickForSession, pickLevel, renderApproval, stepKeys } from './approval.js';
 import { $, MODEL_LABEL, S, allEmployees, api, askConfirm, changed, effective, floorsMap, fmtTime, pad, post, rel, safeHref, saveAcks, toast } from './common.js';
 import { compHtml, renderComposers, wireComposer } from './composer.js';
 import { fitDecBox } from './decisions.js';
@@ -95,8 +95,8 @@ export function buildPanel(e) {
     if (chatAction(ev)) return;
     if (ev.target.closest('[data-p=refresh]')) { fetchScreen(); return; }
     const a = ev.target.closest('[data-akey]'); if (a) { answerKey(P.empId, a.dataset.akey); return; }
-    const mv = ev.target.closest('[data-amove]'); if (mv) { moveCursor(P.empId, Number(mv.dataset.amove)); return; }
-    const sv = ev.target.closest('[data-aslide]'); if (sv) { stepKeys(P.empId, Number(sv.dataset.aslide), 'right', 'left'); return; }
+    const mv = ev.target.closest('[data-amove]'); if (mv) { (mv.hasAttribute('data-asess') ? pickForSession : moveCursor)(P.empId, Number(mv.dataset.amove)); return; }
+    const sv = ev.target.closest('[data-aslide]'); if (sv) { if (sv.hasAttribute('data-asess')) pickLevel(P.empId, Number(sv.dataset.alevel)); else stepKeys(P.empId, Number(sv.dataset.aslide), 'right', 'left'); return; }
     const b = ev.target.closest('[data-key]'); if (!b || b.disabled) return;
     if (b.dataset.key === 'ctrl-c' && !confirm('이 세션에 Ctrl+C 를 보낼까요? 실행 중인 작업이 중단될 수 있어요.')) return;
     answerKey(P.empId, b.dataset.key);

@@ -78,7 +78,7 @@ export function optionKo(label) {
 // a ←/→ slider (Claude /effort): a line with the ▲ marker and the level names right under it
 export function parseSlider(lines) {
   const L = lines || []; const i = L.findLastIndex((l) => l.includes('▲')); if (i < 0 || i + 1 >= L.length) return null;
-  const caret = [...L[i]].indexOf('▲'); const row = [...L[i + 1]];
+  const caret = [...L[i]].indexOf('▲'); const row = [...L[i + 1].replace(/\s{2,}\w+ to \w+.*$/, '')]; // a trailing hint ("tab to toggle") is not a level
   const levels = []; let w = '';
   row.forEach((ch, k) => { if (/[a-z]/i.test(ch)) { if (!w) levels.push({ start: k }); w += ch; } else if (w) { levels[levels.length - 1].name = w; levels[levels.length - 1].end = k; w = ''; } });
   if (w) { levels[levels.length - 1].name = w; levels[levels.length - 1].end = row.length; }
@@ -96,6 +96,7 @@ export function approvalHtml(id, lines, attrs) {
   const ch = parseChoices(lines); const v = approvalView(lines); const hints = parseHints(lines); const sl = ch.length ? null : parseSlider(lines);
   const dlg = ch.length ? parseDialog(lines) : null; const panel = !ch.length && !sl && panelOpen(lines || []);
   const rich = hints.some((h) => ['s', 'left', 'right', 'space'].includes(h.key));
+  const sess = hints.some((h) => h.key === 's'); // "s to use this session only": a number (or a level) = move there, then s
   const typeable = /type to (filter|search)|to search\b|search ·|^\s*search\b/im.test((lines || []).slice(-6).join('\n'));
   // always offer ↑ ↓ Enter Esc; the footer adds the menu's own keys with their meaning
   const keys = [...hints]; for (const k of panel ? ['left', 'right', 'up', 'down', 'esc'] : ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: panel ? 'Esc 닫기' : 'Esc 취소', left: '← 탭', right: '탭 →' }[k] });
@@ -104,7 +105,7 @@ export function approvalHtml(id, lines, attrs) {
   const tag = dlg ? '결재' : panel ? '설정 창' : '선택지';
   const titleEn = dlg ? dlg.question : v.question || v.title; const titleKo = dlg ? dlg.questionKo : TITLE_KO.find(([re]) => re.test(titleEn))?.[1] || '';
   const head = titleKo || titleEn || (panel ? '← → 로 탭을 바꾸고 ↑↓ 로 내려 봐요' : ch.length ? '하나를 고르세요' : '↑↓ 로 고르고 Enter');
-  const btn = (c) => { const ko = dlg ? optionKo(c.label) : ''; return `<button type="button" class="btn ghost apprchoice${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}><span class="apprn">${esc(c.n)}</span><span class="apprl">${ko ? `${esc(ko)}<small>${esc(c.label)}</small>` : esc(c.label)}</span></button>`; };
+  const btn = (c) => { const ko = dlg ? optionKo(c.label) : ''; return `<button type="button" class="btn ghost apprchoice${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"${sess ? ' data-asess' : ''}` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}><span class="apprn">${esc(c.n)}</span><span class="apprl">${ko ? `${esc(ko)}<small>${esc(c.label)}</small>` : esc(c.label)}</span></button>`; };
   const rawOpen = !ch.length && !sl && !dlg;
   return `<div class="appr${panel ? ' panel' : ''}">
     <div class="apprhd"><b class="apprtag">${tag}</b><p class="apprq"${titleEn && titleEn !== head ? ` title="${esc(titleEn)}"` : ''}>${esc(head)}${titleKo && titleEn ? ` <small>${esc(titleEn)}</small>` : ''}</p></div>
@@ -112,11 +113,13 @@ export function approvalHtml(id, lines, attrs) {
       ${dlg.files.length > 1 ? `<p class="dlgdesc"><small>파일</small> <code>${esc(dlg.files.join(' '))}</code></p>` : ''}
       ${dlg.desc.length ? `<p class="dlgdesc"><small>설명</small> ${esc(dlg.desc.join(' '))}</p>` : ''}
       ${dlg.body && dlg.body !== dlg.target ? `<pre class="dlgbody">${esc(dlg.body)}</pre>` : ''}</div>` : ''}
-    ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
+    ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" data-alevel="${i}"${sess ? ' data-asess' : ''} aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
     ${ch.length ? `<div class="apprbtns apprchoices${dlg ? ' dlgopts' : ''}">${ch.map(btn).join('')}</div>` : ''}
     ${rawOpen ? `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>` : ''}
     ${typeable ? `<form class="apprtype" ${attrs}><input data-atype autocomplete="off" spellcheck="false" placeholder="검색어 — 메뉴에 바로 입력돼요 (Enter 는 보내지 않음)" aria-label="메뉴 검색어"><button type="submit" class="btn ghost small">입력</button><button type="button" class="btn ghost small" data-akey="backspace" title="한 글자 지우기">⌫</button></form>` : ''}
-    ${rich && ch.length ? `<p class="apprtip">번호를 누르면 커서만 옮겨요 — 「s 이 세션에만 적용」 또는 「Enter」(새 세션 기본값도 바뀜)로 정해요.</p>` : ''}
+    ${sess && ch.length ? `<p class="apprtip">번호를 누르면 그 항목이 이 세션에만 적용되고 메뉴가 닫혀요(s). 새 세션 기본값으로 저장하려면 ↑/↓ 로 옮긴 뒤 「Enter」.</p>`
+      : sess && sl ? `<p class="apprtip">단계를 누르면 이 세션에만 적용되고 메뉴가 닫혀요(s). 새 세션 기본값으로 저장하려면 ←/→ 로 옮긴 뒤 「Enter」.</p>`
+      : rich && ch.length ? `<p class="apprtip">번호를 누르면 커서만 옮겨요 — 「s 이 세션에만 적용」 또는 「Enter」(새 세션 기본값도 바뀜)로 정해요.</p>` : ''}
     <div class="apprfoot"><div class="apprbtns keysrow">${others.map((h) => `<button type="button" class="btn ghost small${h.key === 'enter' || h.key === 's' ? ' keymain' : ''}" data-akey="${h.key}" ${attrs}>${esc(h.label)}</button>`).join('')}</div>
       <button type="button" class="btn apprcancel" data-akey="esc" title="Esc" ${attrs}>${cancelWord}<small>Esc</small></button></div>
     ${rawOpen ? '' : `<details class="apprmore"><summary>터미널 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>`}</div>`;
@@ -188,7 +191,7 @@ export function boxKey(ev, P) {
   if (!k) return;
   if (ev.key === 'Enter' && ev.target.closest('button')) return; // Enter on a focused button = click it
   ev.preventDefault(); ev.stopPropagation();
-  if (/^[1-9]$/.test(k) && P.q('approval').querySelector('[data-amove]')) { moveCursor(P.empId, Number(k)); return; }
+  if (/^[1-9]$/.test(k) && P.q('approval').querySelector('[data-amove]')) { (P.q('approval').querySelector('[data-asess]') ? pickForSession : moveCursor)(P.empId, Number(k)); return; }
   walking.then(() => post('/api/key', { employeeId: P.empId, key: k })).then(() => setTimeout(fetchScreen, 60)).catch((err) => showErr(`키를 보내지 못했어요: ${err.message}`));
 }
 export async function stepKeys(id, d, plus, minus) {
@@ -204,20 +207,52 @@ export async function stepKeys(id, d, plus, minus) {
 // key (Enter, a digit, Esc …) waits for the walks before it so it lands on the option the person picked.
 let walking = Promise.resolve();
 export function moveCursor(id, n) { walking = walking.then(() => walkTo(id, n)); return walking; }
+// Menus with "s to use this session only" (Claude /model · /effort): a number (or a level) = this option for this session only. The
+// cursor walk ends on a fresh screen read that shows it there, and only then (the menu still offering s) goes the s: a second quick
+// click finds the menu closed and sends nothing (an s or an arrow would land in the input line). Saving as the default stays Enter.
+// The next queued walk waits until a read shows the menu gone (up to 2s): reading it the moment after s, it still saw the menu, walked ↑
+// and the arrows landed in the input line once the menu closed (measured: the input recalled "/model" from history).
+const sessionKey = async (id, L) => {
+  if (!L || !parseHints(L).some((h) => h.key === 's')) return;
+  await post('/api/key', { employeeId: id, key: 's' });
+  for (let t = Date.now(); Date.now() - t < 2000;) { await new Promise((r) => setTimeout(r, 150)); if (!parseHints(await screenNow(id)).some((h) => h.key === 's')) break; }
+  if (S.panel?.empId === id) setTimeout(fetchScreen, 80);
+};
+export function pickForSession(id, n) { walking = walking.then(async () => { try { await sessionKey(id, await walkTo(id, n, true)); } catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); } }); return walking; }
+export function pickLevel(id, i) { walking = walking.then(async () => { try { await sessionKey(id, await slideTo(id, i, true)); } catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); } }); return walking; }
 const screenNow = async (id) => { const r = await fetch(api('/api/screen', { id })); const b = await r.json(); if (!r.ok || b.ok === false) throw new Error(b.error || `화면 ${r.status}`); return b.lines || []; };
-async function walkTo(id, n) {
-  const P = S.panel; if (!P || P.empId !== id || S.demo) return;
+// -> the screen lines read with the cursor on n, else null. sess: only in a menu that still offers s (a quick second click must not walk
+// the cursor of what came next, e.g. Claude's "Switch model?" question)
+const sessGone = (L) => { if (parseHints(L).some((h) => h.key === 's')) return false; toast('메뉴가 이미 닫혔어요'); return true; };
+async function walkTo(id, n, sess = false) {
+  const P = S.panel; if (!P || P.empId !== id || S.demo) return null;
+  let at = null;
   try {
     for (let round = 0; ; round++) {
-      const cur = parseChoices(await screenNow(id)).find((c) => c.selected);
+      const L = await screenNow(id); if (sess && !round && sessGone(L)) break;
+      const cur = parseChoices(L).find((c) => c.selected);
       if (!cur) { toast('지금 선택된 항목을 찾지 못했어요. ↑/↓ 를 쓰세요'); break; }
-      const d = n - Number(cur.n); if (!d) break;
+      const d = n - Number(cur.n); if (!d) { at = L; break; }
       if (round === 3) { toast(`커서를 ${n}번에 두지 못했어요 — 화면을 보고 ↑/↓ 를 쓰세요`); break; }
       for (let i = 0; i < Math.abs(d); i++) await post('/api/key', { employeeId: id, key: d > 0 ? 'down' : 'up' });
       await new Promise((r) => setTimeout(r, 120));
     }
   } catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); }
   if (S.panel === P) setTimeout(fetchScreen, 60);
+  return at;
+}
+// the same for a level slider (/effort): ←/→ from the level a fresh read shows to level i -> the lines read with it there, else null
+async function slideTo(id, i, sess = false) {
+  const P = S.panel; if (!P || P.empId !== id || S.demo) return null;
+  for (let round = 0; round < 4; round++) {
+    const L = await screenNow(id); if (sess && !round && sessGone(L)) return null;
+    const sl = parseSlider(L);
+    if (!sl) { toast('단계 막대를 찾지 못했어요. ←/→ 를 쓰세요'); return null; }
+    const d = i - sl.cur; if (!d) return L;
+    for (let k = 0; k < Math.abs(d); k++) await post('/api/key', { employeeId: id, key: d > 0 ? 'right' : 'left' });
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  toast('단계를 옮기지 못했어요 — 화면을 보고 ←/→ 를 쓰세요'); return null;
 }
 export async function answerKey(id, key) {
   if (S.demo) return;
