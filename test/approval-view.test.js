@@ -43,10 +43,15 @@ test('꼬리말: 「ctrl+x r」 같은 두 키 조합은 버튼으로 만들지 
   assert.ok(keys.includes('esc')); assert.ok(!keys.includes('ctrl-x'));
 });
 
-test('결재 상자 HTML: 맨 위 한 줄 요약, 화면 원문은 접힌 「더 보기」 안에', () => {
+test('결재 상자 HTML: 위에 질문 한 줄 · 무엇을 허락하는지 · 가운데 선택지 · 아래 취소 · 원문은 맨 아래 접힘', () => {
   const h = A.approvalHtml('x', lines('screen-real-dialog.txt'), '');
+  assert.match(h, /<p class="apprq"[^>]*>진행할까요\?/);
   assert.match(h, /<p class="dlgwhat"[^>]*><b>명령 실행<\/b> <code>echo hi > ao-approval-test.txt<\/code>/);
-  assert.ok(h.indexOf('dlgwhat') < h.indexOf('apprbtns')); assert.match(h, /<details class="apprmore"><summary>터미널 화면 그대로 보기/);
+  const at = (x) => h.indexOf(x);
+  assert.ok(at('apprq') < at('dlgwhat') && at('dlgwhat') < at('apprchoices') && at('apprchoices') < at('apprcancel') && at('apprcancel') < at('<details class="apprmore">'));
+  assert.match(h, /<details class="apprmore"><summary>터미널 원문 보기/); assert.equal((h.match(/data-akey="esc"/g) || []).length, 1);
+  // a menu without numbered choices: its screen text is the content, so it stays open
+  assert.match(A.approvalHtml('x', raw('screen-agy-menu-model.txt'), ''), /<p class="apprq"[^>]*>모델 고르기 <small>Switch Model<\/small>[\s\S]*<pre class="apprraw">/);
   assert.ok(!h.includes('class="dlgbody"')); // a one-line command is not shown twice
   assert.match(A.approvalHtml('x', lines('screen-dialog-create.txt'), ''), /<pre class="dlgbody"> 1 시험 메모<\/pre>/); // a new file's text is
 });
@@ -74,4 +79,19 @@ test('Antigravity /model · /effort · /usage 와 Codex @ 메뉴는 선택창, �
   assert.deepEqual(keys('screen-agy-menu-model.txt'), ['up', 'down', 'left', 'right', 'enter', 'esc']);
   assert.ok(keys('screen-codex-mention.txt').includes('esc'));
   assert.equal(A.parseHints(raw('screen-agy-menu-model.txt')).find((h) => h.key === 'esc').label, 'Esc 뒤로');
+});
+
+// Antigravity's dialog: "Command" title above the rule, "Requesting permission for:" + the indented command, "Run this command?"
+test('Antigravity 결재 창: 종류 · 명령 · 질문 · 선택지를 한국어로', () => {
+  const L = raw('screen-agy-dialog.txt'); const d = A.parseDialog(L);
+  assert.equal(d.kind, '명령 실행'); assert.equal(d.target, "python3 -c 'print(1+1)'"); assert.deepEqual(d.desc, []);
+  assert.equal(d.questionKo, '이 명령을 실행할까요?');
+  const ko = A.parseChoices(L).map((c) => A.optionKo(c.label));
+  assert.equal(ko[0], '허락 — 이번 한 번만');
+  assert.match(ko[1], /^허락 \+ 이 대화 동안 묻지 않기: python3 -c 'print\(1\+1\)'로 시작하는 명령/);
+  assert.match(ko[2], /^허락 \+ 앞으로 늘 묻지 않기\(설정 파일에 저장\): python3/);
+  assert.equal(ko[3], '거절');
+});
+test('선택 상자 머리: 메뉴 제목 줄을 질문 자리에', () => {
+  assert.equal(A.approvalView(raw('screen-agy-menu-model.txt')).title, 'Switch Model');
 });

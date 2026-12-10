@@ -22,25 +22,35 @@ export function approvalView(lines) {
     const rule = L.slice(0, o1).findLastIndex((l) => /^\s*─{8,}\s*$/.test(l)); if (rule >= 0 && o1 - rule <= 40) start = rule + 1;
     const qi = L.slice(start, o1).findLastIndex((l) => /\?\s*$/.test(l)); if (qi >= 0) question = L[start + qi].trim();
   } else { const top = L.findLastIndex((l) => /^\s*▔{8,}\s*$/.test(l)); if (top >= 0 && panelOpen(L)) start = top + 1; } // the whole settings panel
-  return { raw: L.slice(start).join('\n'), question };
+  return { raw: L.slice(start).join('\n'), question, title: menuTitle(L, o1) };
+}
+// the menu's own heading ("Select model", "Switch Model", "Set Effort", "Select Model and Effort"): the first words-only line after
+// the last long rule above the options (or above the bottom), within 14 lines
+function menuTitle(L, o1) {
+  const end = o1 >= 0 ? o1 : L.length; let from = Math.max(0, end - 14);
+  const r = L.slice(from, end).findLastIndex((l) => /^\s*[─━▔]{40,}\s*$/.test(l)); if (r >= 0) from += r + 1;
+  return L.slice(from, end).find((l) => /^\s{0,4}[A-Z][a-z]+(?: [A-Za-z]+){0,5}\s*$/.test(l))?.trim() || '';
 }
 // a Claude permission dialog, in plain words: what kind of request, Claude's own note, the command/file (between ╌ rules), the question
 // measured layout: "─── / Bash command / [Tip: …] / <description> / ╌╌╌ / <command> / ╌╌╌ / Do you want to proceed? / ❯ 1. Yes …"
-export const DLG_KIND = [[/^bash command/i, '명령 실행'], [/^create file/i, '새 파일 만들기'], [/^edit file|^edit notebook/i, '파일 고치기'], [/^(read file|read)$/i, '파일 읽기'], [/^fetch/i, '웹 페이지 가져오기'], [/^web ?search/i, '웹 검색'], [/^(tool use|mcp)/i, '외부 도구 사용'], [/^(delete|remove) file/i, '파일 지우기']];
+export const DLG_KIND = [[/^(bash )?command$/i, '명령 실행'], [/^create file/i, '새 파일 만들기'], [/^edit file|^edit notebook/i, '파일 고치기'], [/^(read file|read)$/i, '파일 읽기'], [/^fetch/i, '웹 페이지 가져오기'], [/^web ?search/i, '웹 검색'], [/^(tool use|mcp)/i, '외부 도구 사용'], [/^(delete|remove) file/i, '파일 지우기']];
 export function parseDialog(lines) {
   const L = lines || []; const o1 = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*]?\s*1[.)]\s/.test(l)); if (o1 < 0) return null;
   const rule = L.slice(0, o1).findLastIndex((l) => /^\s*─{8,}\s*$/.test(l)); if (rule < 0 || o1 - rule > 60) return null;
   const D = L.slice(rule + 1, o1); const qi = D.findLastIndex((l) => /\?\s*$/.test(l)); if (qi < 0) return null;
   const titleI = D.findIndex((l) => l.trim()); if (titleI < 0 || titleI >= qi) return null;
   // several requests in a row put their count on the title line: "Read file          1 of 4"
-  const tm = /^(.*?)\s{2,}(\d+) of (\d+)$/.exec(D[titleI].trim()); const titleEn = tm ? tm[1] : D[titleI].trim(); const step = tm ? `${tm[3]}개 중 ${tm[2]}번째` : '';
+  // Antigravity: the title ("Command") sits above the rule, then "Requesting permission for:" and the indented command
+  const agyReq = /^requesting permission for:?$/i.test(D[titleI].trim());
+  const tm = /^(.*?)\s{2,}(\d+) of (\d+)$/.exec(D[titleI].trim()); const titleEn = agyReq ? (L[rule - 1] || '').trim() || 'Command' : tm ? tm[1] : D[titleI].trim(); const step = tm ? `${tm[3]}개 중 ${tm[2]}번째` : '';
   const kind = DLG_KIND.find(([re]) => re.test(titleEn))?.[1] || '';
   const dash = (l) => /^\s*╌{8,}\s*$/.test(l); const d1 = D.findIndex(dash); const d2 = D.findLastIndex(dash);
   const note = (a, b) => D.slice(a, b).map((l) => l.trim()).filter((l) => l && !/^Tip:/i.test(l));
-  const body = d1 >= 0 && d2 > d1 ? D.slice(d1 + 1, d2).map((l) => l.replace(/^ (│ ?)?/, '')).join('\n').replace(/^\n+|\s+$/g, '') : '';
-  const desc = d1 >= 0 && d1 < qi ? [...note(titleI + 1, d1), ...note(d2 + 1, qi)] : note(titleI + 1, qi);
+  const body = agyReq ? D.slice(titleI + 1, qi).map((l) => l.replace(/^ {1,3}/, '')).join('\n').replace(/^\n+|\s+$/g, '')
+    : d1 >= 0 && d2 > d1 ? D.slice(d1 + 1, d2).map((l) => l.replace(/^ (│ ?)?/, '')).join('\n').replace(/^\n+|\s+$/g, '') : '';
+  const desc = agyReq ? [] : d1 >= 0 && d1 < qi ? [...note(titleI + 1, d1), ...note(d2 + 1, qi)] : note(titleI + 1, qi);
   const q = D[qi].trim(); let m;
-  const qKo = /^do you want to proceed\?$/i.test(q) ? '진행할까요?' : (m = /^do you want to create (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 만들까요?` : (m = /^do you want to make this edit to (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 이렇게 고칠까요?` : (m = /^do you want to (?:allow|let) .*?(fetch|read|use|run)/i.exec(q)) ? '허락할까요?' : '';
+  const qKo = /^do you want to proceed\?$/i.test(q) ? '진행할까요?' : /^run this command\?$/i.test(q) ? '이 명령을 실행할까요?' : (m = /^do you want to create (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 만들까요?` : (m = /^do you want to make this edit to (.+)\?$/i.exec(q)) ? `${m[1]} 파일을 이렇게 고칠까요?` : (m = /^do you want to (?:allow|let) .*?(fetch|read|use|run)/i.exec(q)) ? '허락할까요?' : '';
   // the file a Create/Edit/Read dialog is about: a path, or (file dialogs) the bare name on the line under the title ("notes.md")
   const fileDlg = /^(create|edit|read|delete|remove|write)\b.*\b(file|notebook)|^read$/i.test(titleEn);
   const isPath = (l, i) => /^[~.\w-]*\/\S*$/.test(l) || (fileDlg && i === 0 && /^[^\s/]+\.\w{1,8}$/.test(l));
@@ -48,13 +58,15 @@ export function parseDialog(lines) {
   // 「무엇을 하려는지」 in one line: the file, else the command's first line, else Claude's first line
   // (a tool call shown as the body, "Read(/path/a.png)", stands for its argument)
   const call = /^[A-Z]\w*\((.+)\)$/.exec(body.trim());
-  const target = files[0] || (/^bash/i.test(titleEn) && body ? body.split('\n').find((l) => l.trim())?.trim() || '' : '') || (call ? call[1] : '') || rest[0] || '';
-  return { kind, titleEn, step, files, desc: rest, body: call && !/^bash/i.test(titleEn) ? '' : body, target, question: q, questionKo: qKo };
+  const target = files[0] || (/^(bash|command)/i.test(titleEn) && body ? body.split('\n').find((l) => l.trim())?.trim() || '' : '') || (call ? call[1] : '') || rest[0] || '';
+  return { kind, titleEn, step, files, desc: rest, body: call && !/^(bash|command)/i.test(titleEn) ? '' : body, target, question: q, questionKo: qKo };
 }
 // a permission option -> what pressing it means, in Korean (the English original stays under it)
 export function optionKo(label) {
   const t = label.replace(/\s+/g, ' ').replace(/[‘’]/g, "'").trim(); let m; // the screen writes "don’t
-  if (/^yes$/i.test(t)) return '허락 — 이번 한 번만';
+  if (/^yes(, run command)?$/i.test(t)) return '허락 — 이번 한 번만';
+  // Antigravity: "Yes, and always allow in this conversation for commands that start with 'x'" / "… (Persist to settings.json)"
+  if ((m = /^yes, and always allow (in this conversation )?for commands that start with '?(.+?)'?( \(persist to settings\.json\))?$/i.exec(t))) return `허락 + ${m[1] ? '이 대화 동안 묻지 않기' : '앞으로 늘 묻지 않기(설정 파일에 저장)'}: ${m[2]}로 시작하는 명령`;
   if (/^no\b/i.test(t)) return /tell claude/i.test(t) ? '거절 — Claude에게 다르게 하라고 말하기' : '거절';
   if ((m = /^yes, allow (reading|writing|editing) (?:from|to|in) (.+?) during this session$/i.exec(t))) return `허락 + 이 세션 동안 묻지 않기: ${m[2]} ${{ reading: '읽기', writing: '쓰기', editing: '고치기' }[m[1].toLowerCase()]}`;
   if (/switch to auto mode/i.test(t)) return '허락 + 자동 모드로 바꾸기 (이후 결재는 Claude가 스스로 판단)';
@@ -76,6 +88,10 @@ export function parseSlider(lines) {
   const extra = L[i].replace(/[─━▲\s]+/, ' ').trim().replace(/\s{2,}/g, ' '); const note = (L[i + 2] || '').trim();
   return { levels: lv.map((x) => x.name), cur, extra: extra.replace(/^[─━▲\s]+/, ''), note: /to |·/.test(note) ? '' : note };
 }
+// menu headings in Korean (the English stays as the tooltip)
+const TITLE_KO = [[/^(select|switch) model( and effort)?$/i, '모델 고르기'], [/^(set )?effort$/i, 'effort 고르기']];
+// The box, top to bottom: one line saying what is asked · the choices as big buttons · the menu's own keys small, 취소 (Esc) on the
+// right · the terminal text folded (open only when it is the content itself: a settings panel, or a menu without numbered choices)
 export function approvalHtml(id, lines, attrs) {
   const ch = parseChoices(lines); const v = approvalView(lines); const hints = parseHints(lines); const sl = ch.length ? null : parseSlider(lines);
   const dlg = ch.length ? parseDialog(lines) : null; const panel = !ch.length && !sl && panelOpen(lines || []);
@@ -83,20 +99,27 @@ export function approvalHtml(id, lines, attrs) {
   const typeable = /type to (filter|search)|to search\b|search ·|^\s*search\b/im.test((lines || []).slice(-6).join('\n'));
   // always offer ↑ ↓ Enter Esc; the footer adds the menu's own keys with their meaning
   const keys = [...hints]; for (const k of panel ? ['left', 'right', 'up', 'down', 'esc'] : ['up', 'down', 'enter', 'esc']) if (!keys.some((h) => h.key === k)) keys.push({ key: k, label: { up: '↑', down: '↓', enter: 'Enter', esc: panel ? 'Esc 닫기' : 'Esc 취소', left: '← 탭', right: '탭 →' }[k] });
-  return `<div class="appr${panel ? ' panel' : ''}"><b>${dlg ? '결재' : panel ? '설정 창' : '선택지'}</b> <small>— ${dlg ? '무엇을 허락할지 읽고 버튼을 누르세요.' : panel ? '← → 로 탭(Status·Config·Usage·Stats)을 바꾸고, ↑↓ 로 내려 보고, Esc 로 닫아요.' : '↑↓ 로 고르고 Enter, 또는 버튼을 누르세요.'}</small>
-    ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
-    ${dlg ? '' : ch.length || sl ? `<details class="apprmore"><summary>화면 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>`}
+  const esck = keys.find((h) => h.key === 'esc'); const others = keys.filter((h) => h.key !== 'esc');
+  const cancelWord = /뒤로|닫기/.exec(esck.label)?.[0] || '취소';
+  const tag = dlg ? '결재' : panel ? '설정 창' : '선택지';
+  const titleEn = dlg ? dlg.question : v.question || v.title; const titleKo = dlg ? dlg.questionKo : TITLE_KO.find(([re]) => re.test(titleEn))?.[1] || '';
+  const head = titleKo || titleEn || (panel ? '← → 로 탭을 바꾸고 ↑↓ 로 내려 봐요' : ch.length ? '하나를 고르세요' : '↑↓ 로 고르고 Enter');
+  const btn = (c) => { const ko = dlg ? optionKo(c.label) : ''; return `<button type="button" class="btn ghost apprchoice${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}><span class="apprn">${esc(c.n)}</span><span class="apprl">${ko ? `${esc(ko)}<small>${esc(c.label)}</small>` : esc(c.label)}</span></button>`; };
+  const rawOpen = !ch.length && !sl && !dlg;
+  return `<div class="appr${panel ? ' panel' : ''}">
+    <div class="apprhd"><b class="apprtag">${tag}</b><p class="apprq"${titleEn && titleEn !== head ? ` title="${esc(titleEn)}"` : ''}>${esc(head)}${titleKo && titleEn ? ` <small>${esc(titleEn)}</small>` : ''}</p></div>
     ${dlg ? `<div class="dlg"><p class="dlgwhat" title="${esc(dlg.titleEn)}"><b>${esc(dlg.kind || dlg.titleEn)}</b>${dlg.step ? ` <small>${esc(dlg.step)}</small>` : ''}${dlg.target ? ` <code>${esc(dlg.target.length > 160 ? dlg.target.slice(0, 160) + '…' : dlg.target)}</code>` : ' 허락 요청'}</p>
       ${dlg.files.length > 1 ? `<p class="dlgdesc"><small>파일</small> <code>${esc(dlg.files.join(' '))}</code></p>` : ''}
-      ${dlg.desc.length ? `<p class="dlgdesc"><small>Claude 설명</small> ${esc(dlg.desc.join(' '))}</p>` : ''}
-      ${dlg.body && dlg.body !== dlg.target ? `<pre class="dlgbody">${esc(dlg.body)}</pre>` : ''}
-      <p class="apprq">${esc(dlg.questionKo || dlg.question)}${dlg.questionKo ? ` <small>${esc(dlg.question)}</small>` : ''}</p></div>`
-    : v.question ? `<p class="apprq">${esc(v.question)}</p>` : ''}
-    ${ch.length ? `<div class="apprbtns${dlg ? ' dlgopts' : ''}">${ch.map((c) => { const ko = dlg ? optionKo(c.label) : ''; return `<button type="button" class="btn ghost${c.selected ? ' cur' : ''}" ${rich ? `data-amove="${esc(c.n)}"` : `data-akey="${esc(c.n)}"`} title="${esc(c.label)}" ${attrs}>${c.selected ? '› ' : ''}${esc(c.n)}. ${ko ? `${esc(ko)}<small>${esc(c.label)}</small>` : esc(c.label)}</button>`; }).join('')}</div>` : ''}
+      ${dlg.desc.length ? `<p class="dlgdesc"><small>설명</small> ${esc(dlg.desc.join(' '))}</p>` : ''}
+      ${dlg.body && dlg.body !== dlg.target ? `<pre class="dlgbody">${esc(dlg.body)}</pre>` : ''}</div>` : ''}
+    ${sl ? `<div class="slider" role="radiogroup" aria-label="단계">${sl.levels.map((n, i) => `<button type="button" class="btn ${i === sl.cur ? 'cur' : 'ghost'}" data-aslide="${i - sl.cur}" aria-checked="${i === sl.cur}" role="radio" ${attrs}>${esc(n)}</button>`).join('')}</div>${sl.note || sl.extra ? `<p class="slnote">${esc([sl.note, sl.extra].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
+    ${ch.length ? `<div class="apprbtns apprchoices${dlg ? ' dlgopts' : ''}">${ch.map(btn).join('')}</div>` : ''}
+    ${rawOpen ? `<pre class="apprraw">${v.raw ? esc(v.raw) : '화면을 불러오는 중…'}</pre>` : ''}
     ${typeable ? `<form class="apprtype" ${attrs}><input data-atype autocomplete="off" spellcheck="false" placeholder="검색어 — 메뉴에 바로 입력돼요 (Enter 는 보내지 않음)" aria-label="메뉴 검색어"><button type="submit" class="btn ghost small">입력</button><button type="button" class="btn ghost small" data-akey="backspace" title="한 글자 지우기">⌫</button></form>` : ''}
-    <div class="apprbtns keysrow">${keys.map((h) => `<button type="button" class="btn${h.key === 'enter' ? '' : ' ghost'}" data-akey="${h.key}" ${attrs}>${esc(h.label)}</button>`).join('')}</div>
-    ${dlg ? `<details class="apprmore"><summary>터미널 화면 그대로 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>` : ''}
-    <small class="muted">${panel ? '' : rich ? '항목을 누르거나 ↑↓ 로 커서를 옮긴 뒤, 「s 이 세션에만 적용」(지금 이 세션만 바뀜) 또는 「Enter」(앞으로 새로 여는 세션도 이 값으로 시작)로 확정하세요.' : ch.length ? '번호를 누르면 그 항목이 바로 선택돼요.' : '↑/↓ 로 고르고 Enter 로 확정해요.'}</small></div>`;
+    ${rich && ch.length ? `<p class="apprtip">번호를 누르면 커서만 옮겨요 — 「s 이 세션에만 적용」 또는 「Enter」(새 세션 기본값도 바뀜)로 정해요.</p>` : ''}
+    <div class="apprfoot"><div class="apprbtns keysrow">${others.map((h) => `<button type="button" class="btn ghost small${h.key === 'enter' || h.key === 's' ? ' keymain' : ''}" data-akey="${h.key}" ${attrs}>${esc(h.label)}</button>`).join('')}</div>
+      <button type="button" class="btn apprcancel" data-akey="esc" title="Esc" ${attrs}>${cancelWord}<small>Esc</small></button></div>
+    ${rawOpen ? '' : `<details class="apprmore"><summary>터미널 원문 보기</summary><pre class="apprraw">${esc(v.raw)}</pre></details>`}</div>`;
 }
 // a numbered picker is on screen: its footer says how to leave it, and option lines are there
 // a picker is open: its footer says how to leave it, or numbered options sit at the very bottom with no input prompt after them
@@ -122,7 +145,7 @@ export const menuOpen = (lines) => {
 export const HINT_KO = { cancel: '취소', confirm: '확인', adjust: '조절', 'set as default': '확정 + 새 세션 기본값으로 저장', 'use this session only': '이 세션에만 적용',
   'this session only': '이 세션에만 적용', select: '선택', continue: '계속', toggle: '켜기/끄기', switch: '탭 바꾸기', preview: '미리보기', 'go back': '뒤로', back: '뒤로',
   default: '확정 + 새 세션 기본값으로 저장', session: '이 세션에만 적용', 'show all projects': '모든 프로젝트 보기', 'only show current branch': '현재 브랜치만', rename: '이름 바꾸기',
-  close: '닫기', 'only show current repo': '현재 저장소만', search: '검색', filter: '검색', tabs: '탭으로', 'clear': '지우기', clear: '지우기', amend: '고쳐 쓰기' };
+  save: '저장 (새 세션 기본값도)', close: '닫기', 'only show current repo': '현재 저장소만', search: '검색', filter: '검색', tabs: '탭으로', 'clear': '지우기', clear: '지우기', amend: '고쳐 쓰기' };
 export const HINT_KEYS = { enter: ['enter'], 'enter/↓': ['enter'], esc: ['esc'], tab: ['tab'], space: ['space'], s: ['s'], '←/→': ['left', 'right'], '↑/↓': ['up', 'down'], '↑': ['up'], '↓': ['down'] };
 export const KEY_GLYPH = { enter: 'Enter', esc: 'Esc', tab: 'Tab', space: 'Space', s: 's', left: '←', right: '→', up: '↑', down: '↓' };
 export function parseHints(lines) {

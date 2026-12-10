@@ -181,6 +181,16 @@ html[data-theme=sketch]{
   & .apprtype input{background:var(--face);color:var(--ink);border:1.8px solid var(--pen)}
   & .slider .btn.cur{background:var(--hg);color:var(--ink)}
   & [data-p=approval]:focus{outline-color:#2f9e44}
+  & .apprtag{background:var(--ho);color:var(--ink);border-radius:6px 9px 7px 10px;font-size:12.5px}
+  & .apprhd .apprq{font-size:17px}
+  & .apprhd .apprq small,.apprchoice .apprl small,.apprcancel small,.apprtip{color:var(--sub);font-size:12.5px}
+  & .apprbtns .btn.apprchoice{background:var(--face);color:var(--ink);font-size:15px}
+  & .apprchoice .apprn{background:transparent;color:var(--ink);border:1.6px solid var(--pen);font-size:13px}
+  & .apprbtns .btn.apprchoice.cur{background:var(--hy);box-shadow:none}
+  & .apprchoice.cur .apprn{background:var(--pen);color:var(--face)}
+  & .apprfoot .keysrow .btn.keymain{background:var(--hg);color:var(--ink)}
+  & .btn.apprcancel{background:var(--hr);color:var(--ink)}
+  & .btn.apprcancel:hover:not(:disabled){background:var(--hp)}
 
   /* ---------- screens not redrawn yet (결정 · 완료 보고 · 부서·층 · 창): readable on paper ---------- */
   & .fcard,.ritem,.card{background:var(--face);color:var(--ink)}

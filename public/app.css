@@ -762,3 +762,21 @@ html,body{overscroll-behavior:none}
 /* 화면: 도트 / 스케치 switch (sidebar, under the menu) */
 .themebtn{display:block;width:100%;margin:-8px 0 16px;border:2px dashed var(--line);background:transparent;border-radius:8px;padding:6px 10px;font-size:.85rem;font-weight:700;color:var(--mut);text-align:left}
 .themebtn b{color:var(--ink)}.themebtn:hover{background:#1b2136;color:var(--ink)}
+/* choice box layout (2026-12-10): one line asking · big choices · small keys + 취소 · terminal text folded */
+.apprhd{display:flex;align-items:baseline;gap:8px;margin:0 0 6px}
+.apprtag{flex:none;font-size:.75rem;padding:2px 8px;border-radius:999px;background:#7a5a14;color:#fff3cf}
+.apprhd .apprq{margin:0;font-size:1.05rem;line-height:1.4;min-width:0;overflow-wrap:anywhere}
+.apprbtns.apprchoices{flex-direction:column;align-items:stretch;gap:8px;margin:10px 0}
+.apprbtns .btn.apprchoice{display:flex;align-items:flex-start;gap:10px;width:100%;padding:11px 14px;font-size:1rem;line-height:1.35;min-height:46px}
+.apprchoice .apprn{flex:none;width:1.7em;height:1.7em;border-radius:50%;display:inline-grid;place-items:center;background:#07080d;color:#f3e6b0;font-size:.9rem}
+.apprchoice .apprl{flex:1;min-width:0;overflow-wrap:anywhere}
+.apprchoice .apprl small{display:block;color:var(--mut);font-size:.78rem;font-weight:400;margin-top:3px}
+.apprbtns .btn.apprchoice.cur{border-color:#5fb882;box-shadow:inset 0 0 0 1px #5fb882}
+.apprchoice.cur .apprn{background:#5fb882;color:#0b1a12}
+.apprfoot{display:flex;align-items:flex-end;gap:8px;margin-top:8px}
+.apprfoot .apprbtns.keysrow{flex:1;margin:0;gap:5px}
+.apprfoot .keysrow .btn.keymain{border-color:#5fb882;color:#d6f7e2}
+.btn.apprcancel{flex:none;background:#3d1c1f;border-color:#c85a5a;color:#ffe6e0;padding:8px 18px}
+.btn.apprcancel:hover:not(:disabled){background:#5a2328}
+.apprcancel small{margin-left:6px;font-weight:400;opacity:.75;font-size:.75rem}
+.apprtip{margin:2px 0 0;font-size:.8rem;color:var(--mut)}
