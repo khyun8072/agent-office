@@ -45,6 +45,11 @@ test('Antigravity 결재 창(번호 선택지 + ↑/↓ Navigate + esc to cancel
   assert.equal(approvalVerdict(fx('screen-agy-dialog.txt')), 'approval');
 });
 
+// a working agy's screen is read each tick too (it never sends PermissionRequest): its idle screen and its own menus are not 결재
+test('Antigravity 쉬는 화면 · 메뉴는 결재가 아님(null)', () => {
+  for (const n of ['screen-agy-idle.txt', 'screen-agy-menu-model.txt', 'screen-agy-menu-effort.txt', 'screen-agy-panel-usage.txt']) assert.equal(approvalVerdict(fx(n)), null, n);
+});
+
 // Antigravity leaves an unknown command on its input line ("> Unknown command: /x"); the next paste was glued to it ("/x/help").
 // The server reads the input line before sending (as for Claude) and clears it; the mode hint is a placeholder, not text.
 test('Antigravity 입력줄: 모드 안내는 빈 줄, 남은 명령은 남은 글', () => {

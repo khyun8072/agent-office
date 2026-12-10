@@ -24,6 +24,7 @@ before(async () => {
     { id: id(5), lastAt: now - 50 * 3600e3, lastType: 'Stop', endedAt: now - 48 * 3600e3, endReason: 'exited', status: 'exited' }, // left 2 days ago
     { id: id(6), lastAt: now - 10e3, lastType: 'PermissionRequest' },
     { id: id(7), lastAt: now - 20e3, lastType: 'Stop', transcript: tStop },
+    { id: id(8), lastAt: now - 15e3, lastType: 'Start', agent: 'agy' }, // Antigravity: only ever Start, also in its permission dialog
   ]);
   obs = await import('../lib/observer.js');
   const store = await import('../lib/store.js');
@@ -65,7 +66,7 @@ test('결재 대기와 완료 보고: PermissionRequest 는 waiting 에, Stop �
 
 test('거짓 결재: 같은 이벤트에 화면이 working 이면 작업 중(stateSource screen) · waiting 에서 빠짐, 다른 이벤트 · null 이면 결재 그대로', () => {
   const at = now - 10e3;
-  assert.deepEqual(obs.approvalTargets().map((t) => t.id), [id(6)]);
+  assert.deepEqual(obs.approvalTargets().map((t) => t.id), [id(6), id(8)]);
   obs.noteApprovalScreen(id(6), at, 'working');
   let s = obs.buildSnapshot();
   assert.equal(emp(s, 6).state, 'working'); assert.equal(emp(s, 6).stateSource, 'screen'); assert.deepEqual(s.waiting, []);
@@ -75,4 +76,20 @@ test('거짓 결재: 같은 이벤트에 화면이 working 이면 작업 중(sta
   s = obs.buildSnapshot(); assert.equal(emp(s, 6).state, 'approval'); assert.deepEqual(s.waiting.map((w) => w.employeeId), [id(6)]);
   obs.noteApprovalScreen(id(6), at, 'approval');
   assert.equal(emp(obs.buildSnapshot(), 6).state, 'approval');
+});
+
+test('Antigravity 결재: 일하는(Start) agy 화면도 읽어 번호 결재 창이면 결재 대기(waiting) · 일하는 화면 · 못 읽음 · 옛 이벤트면 작업 중', () => {
+  const at = now - 15e3;
+  assert.ok(obs.approvalTargets().some((t) => t.id === id(8) && t.at === at));
+  assert.equal(emp(obs.buildSnapshot(), 8).state, 'working');
+  obs.noteApprovalScreen(id(8), at, 'approval');
+  let s = obs.buildSnapshot();
+  assert.equal(emp(s, 8).state, 'approval'); assert.equal(emp(s, 8).stateSource, 'screen');
+  assert.ok(s.waiting.some((w) => w.employeeId === id(8)));
+  obs.noteApprovalScreen(id(8), at, 'working');
+  s = obs.buildSnapshot(); assert.equal(emp(s, 8).state, 'working'); assert.equal(s.waiting.some((w) => w.employeeId === id(8)), false);
+  obs.noteApprovalScreen(id(8), at, null);
+  assert.equal(emp(obs.buildSnapshot(), 8).state, 'working');
+  obs.noteApprovalScreen(id(8), at - 1, 'approval'); // the verdict of an older Start
+  assert.equal(emp(obs.buildSnapshot(), 8).state, 'working');
 });
