@@ -7,6 +7,7 @@
 맡긴 글 요약: handassi-native 의 생각만 빌려 기능 5개(결정 카드 꼭 정할 것/가정 · 완료 보고 두 줄 · 이번 일 끝나고 멈춤 · 맡은 일/최근 한 일 · 「다시」 이유 → 규칙 후보)를 넣는다. 다른 세션이 main 에서 결재 상자를, agy 가 README · docs/images 를 고치는 중이라 worktree 에서만 일하고 끝에 main 으로 rebase → 시험 → push → 실서버 kickstart → worktree 정리. 갈리는 동작은 결정 카드(기능차용 K1 · K2 · K3 · K5 — 모두 ⓐ 로 답이 와 닫음). 보고는 `~/.paradev/bin/paradev terminals send --local --workspace 731a2280-fd84-42d6-8649-d680ecb8c075 --terminal 10af2291-8226-495b-8878-87c6f197a6d1 --text "[agent-office 기능 차용] <N>번 DONE|BLOCKED — …"`.
 - 시험 서버 포트: 맡긴 글은 4798 이었지만 다른 세션이 4798(「전」 서버) · 4799 를 쓰고 있어 **후 4796 · 전 4795** 로 띄움. 시험 도구는 worktree `data/test-kit/`(git 제외) — worktree 를 지우기 전에 새 스크립트(`mkcards_feat.sh` · `t_assume.mjs` …)를 `~/agent-office/data/test-kit/` 로 옮긴다.
 - 1번 끝(K1 ⓐ): 카드 `must`(도구 `add/edit --must · --assume`, 가정 카드는 recommend 필수 · 급함 불가). 가정 카드는 모든 수 · 급함 · 알림에서 빠지고 「답할 것」 맨 아래 「가정하고 진행 중」 묶음 + 「가정 ⓐ」 딱지 + 상세 「가정: ⓐ … 로 진행 중」. 확인: pytest 81(새 13) · npm 31(새 1) · `t_assume.mjs <port> <폴더>`(카드 `mkcards_feat.sh <폴더>`) 두 테마 26/26(전 코드 10/26) · 도트 전후 `FREEZE=1 t_dot` DOM 5/5 같음, 픽셀은 위쪽 막대 12px(전 대 전에서도 21px — 잡음).
+- 2번 끝(K2 ⓐ · ed8738c): `lib/report-lines.js`(`reportLines` · `reportHeadline`) → `/api/report` 의 `lines`, 보고 본문 맨 위 · 직원 상세 머리 아래 `.rlines`. 확인: npm 38(새 7) · `t_lines.mjs <port> <폴더>`(보고 본문을 페이지 안 가짜 fetch 로) 두 테마 12/12(전 코드 8/12). 실제 보고 40개 중 꼴을 쓴 것 0 — 세션들이 꼴을 쓰게 하려면 전역 CLAUDE.md 에 한 줄이 필요(앱은 쓰지 않음 · 사용자에게 제안만). 1번 보고는 보고 터미널(10af2291…)이 닫혀 있어 보내지 못함.
 
 ## 맡은 일 — 「스케치」 테마 (1 · 2단계 끝 · main)
 
