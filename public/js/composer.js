@@ -199,12 +199,20 @@ export async function composerSend(c, clearFirst) {
   const id = c.getId(); const e = empById(id); const text = c.text.value;
   if (!e || S.sending.has(id) || S.demo || e.state === 'offline') return;
   if (!text.trim()) { c.err.textContent = '보낼 내용을 입력하세요'; return; }
+  // Claude Code and Codex run a prompt that begins with "!" in the shell instead of sending it to the model (measured 2026-12-10;
+  // Antigravity sends it as text). One space in front makes it plain text in both (measured), so 「글로 보내기」 sends that.
+  let out = text;
+  if (text[0] === '!' && (e.model === 'claude' || e.model === 'codex')) {
+    const how = await askConfirm({ title: '셸 명령으로 실행될 글', lines: [`<b>${esc(e.title || e.workspaceName)}</b>`, `맨 앞이 <code>!</code> 라서 ${e.model === 'codex' ? 'Codex' : 'Claude Code'} 는 이 글을 모델에게 보내지 않고 <b>셸 명령으로 실행</b>해요.`, '글로 보내려면 「글로 보내기」 — 앞에 공백 한 칸을 붙여 모델에게 보내요.'], ok: '셸 명령으로 실행', alt: '글로 보내기', danger: true });
+    if (!how) return;
+    if (how === 'alt') out = ' ' + text;
+  }
   if (clearFirst && !(await askConfirm({ title: '/clear 후 보내기', lines: [`<b>${esc(e.title || e.workspaceName)}</b>`, '/clear 하면 이 세션의 대화 문맥이 비워져요. 계속할까요?'], ok: '/clear 후 보내기', danger: true }))) return;
   const submit = clearFirst || !c.nosub.checked; c.err.textContent = ''; S.sending.add(id); renderComposers();
   if (clearFirst) c.err.textContent = '/clear 보내는 중… 비워질 때까지 기다려요 (최대 10초)';
   const sentAt = Date.now();
   try {
-    const r = await post('/api/send', clearFirst ? { employeeId: id, text, clearFirst: true } : { employeeId: id, text, submit });
+    const r = await post('/api/send', clearFirst ? { employeeId: id, text: out, clearFirst: true } : { employeeId: id, text: out, submit });
     if (r.clearedLine) toast(`터미널 입력줄에 있던 「${trunc(r.clearedLine, 40)}」(남은 글 또는 추천 문구)를 비우고 보냈어요`);
     c.err.textContent = ''; if (S.drafts.get('bar:' + id) === text) S.drafts.delete('bar:' + id); histAdd(id, text); c.hist.idx = -1;
     for (const o of Object.values(S.panel?.comps || {})) if (o.getId() === id && o.text.value === text) { o.text.value = ''; o.grow(); o.slashRender?.(); } // keep anything typed while the send was in flight

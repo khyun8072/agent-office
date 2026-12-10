@@ -127,15 +127,16 @@ export async function post(path, body) {
 }
 
 // ---- confirm dialog (default focus = cancel)
-export function askConfirm({ title, lines = [], warn = '', ok = '확인', cancel = '취소', danger = false }) {
+// alt: a third button between cancel and ok; picking it resolves 'alt' (Esc and a click outside still resolve false)
+export function askConfirm({ title, lines = [], warn = '', ok = '확인', cancel = '취소', danger = false, alt = '' }) {
   return new Promise((resolve) => {
     const m = document.createElement('div'); m.className = 'modal'; m.id = 'confirmDlg';
     m.innerHTML = `<div class="modalbox confirmbox" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle"><h2 id="cfTitle">${esc(title)}</h2>
       ${lines.map((l) => `<p class="cfline">${l}</p>`).join('')}${warn ? `<p class="cfwarn" role="alert">${esc(warn)}</p>` : ''}
-      <div class="cfbtns"><button type="button" class="btn ghost" data-cf="no">${esc(cancel)}</button><button type="button" class="btn${danger ? ' danger' : ''}" data-cf="yes">${esc(ok)}</button></div></div>`;
+      <div class="cfbtns"><button type="button" class="btn ghost" data-cf="no">${esc(cancel)}</button>${alt ? `<button type="button" class="btn ghost" data-cf="alt">${esc(alt)}</button>` : ''}<button type="button" class="btn${danger ? ' danger' : ''}" data-cf="yes">${esc(ok)}</button></div></div>`;
     const from = document.activeElement; const done = (v) => { m.remove(); document.removeEventListener('keydown', onKey, true); from?.focus?.(); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Tab') { const b = [...m.querySelectorAll('button')]; const i = b.indexOf(document.activeElement); e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus(); } };
-    m.addEventListener('click', (e) => { if (e.target === m) done(false); const b = e.target.closest('[data-cf]'); if (b) done(b.dataset.cf === 'yes'); });
+    m.addEventListener('click', (e) => { if (e.target === m) done(false); const b = e.target.closest('[data-cf]'); if (b) done(b.dataset.cf === 'alt' ? 'alt' : b.dataset.cf === 'yes'); });
     document.addEventListener('keydown', onKey, true); document.body.appendChild(m); m.querySelector('[data-cf=no]').focus();
   });
 }
