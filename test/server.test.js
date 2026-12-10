@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { tempDir, makeHostDb, sleep } from './helpers.js';
+import { tempDir, makeHostDb, sleep, writeTranscript, iso } from './helpers.js';
 
 const home = tempDir('srv'); const W = path.join(home, 'w'); fs.mkdirSync(W);
 const PORT = 4700 + Math.floor(Math.random() * 50); const base = `http://127.0.0.1:${PORT}`;
@@ -13,7 +13,10 @@ const live = '00000001-0000-4000-8000-000000000000';
 let proc;
 const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 before(async () => {
-  makeHostDb(home, [{ id: live, lastAt: Date.now() - 5e3, lastType: 'Stop' }]);
+  const T0 = Date.now() - 5e3;
+  const tr = writeTranscript(home, 'live', [{ type: 'user', timestamp: iso(T0 - 9e3), message: { role: 'user', content: '버튼 색을 바꿔 줘' } },
+    { type: 'assistant', timestamp: iso(T0 - 1e3), message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '바꿨습니다.\n\n달라진 것: 버튼이 파랑\n확인하는 법: 오피스를 연다' }] } }]);
+  makeHostDb(home, [{ id: live, lastAt: T0, lastType: 'Stop', transcript: tr }]);
   const card = (id, term) => ({ id, category: '배포', ask: '할까요?', problem: 'p', status: '답 필요', updated: new Date().toISOString(), reply_terminal: term, options: [{ key: 'ⓐ', text: 'a', effect: 'x' }, { key: 'ⓑ', text: 'b', effect: 'y' }] });
   fs.writeFileSync(path.join(W, 'cards.json'), JSON.stringify({ items: [card('G1', '99999999-0000-4000-8000-000000000000'), { ...card('G2'), reply_terminal: undefined, status: '끝' }] }));
   proc = spawn(process.execPath, ['server.js'], { cwd: path.dirname(import.meta.dirname), stdio: 'ignore',
@@ -64,4 +67,11 @@ test('닫기: 「끝」이 되어 열린 수에서 빠지고 세션에는 알리
 test('결정 답: 빈 답 · 없는 카드는 거절', async () => {
   assert.equal((await post('/api/decisions/send', { id: 'G1', text: ' \n ' })).error, '보낼 답이 비어 있어요');
   assert.equal((await post('/api/decisions/send', { id: 'NOPE', text: 'a' })).ok, false);
+});
+
+test('완료 보고: 정해진 꼴이 있으면 두 줄(lines)을 함께 돌려줌', async () => {
+  const s = await (await fetch(`${base}/api/state`)).json();
+  const r = await (await fetch(`${base}/api/report?id=${encodeURIComponent(s.reports[0].id)}`)).json();
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.lines, { changed: '버튼이 파랑', how: '오피스를 연다' });
 });

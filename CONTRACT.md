@@ -35,6 +35,9 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 | 결정 대기 카드 | `data/decisions.json`(어느 프로젝트 세션이든 `tools/decision_cards.py` 로 씀. 앱은 읽고, 사용자가 누른 보류 · 다시 꺼내기 · 닫기 · 다시 열기 때만 그 카드의 `status` · `held` · `closed` · `thread` · `updated` 를 고쳐 도구와 같은 꼴로 파일을 바꿔 놓는다 · 시험은 `DECISIONS_FILE`·`DECISIONS_SENT`·`DECISIONS_SEEN` 환경변수로 바꿈). 꼴: `{updated, reply_terminal, items:[{id, category, bet, ask, problem(뭐가 문제인지 · 줄바꿈으로 여러 줄), examples[{name,now,want,why}], names[], options[{key,text,effect(고르면 생기는 일)}], recommend, review, urgent, must(false = 「가정하고 진행」 — 세션이 추천 안으로 일을 이어 감 · 없으면 true · false 면 recommend 가 있어야 하고 urgent 가 아님), status(답 필요·검수뷰 확인·보류·전달됨·끝, 그 밖은 답 필요로 봄), held{at, from(보류 전 상태), reason} (보류일 때만), closed{at, from(닫기 전 상태)} (사용자가 화면에서 닫았을 때만 · 세션이 `status` 를 정하면 지워짐), thread[{who,at,text}], updated, detail(더 볼 배경, 마크다운 · 없어도 됨), changed{at, what[]}, project(없으면 NER), reply_terminal(카드별, 없으면 맨 위 값 · 도구 add 는 올린 세션의 터미널을 적고 그 값이 맨 위 값과 같으면 비움)}]}`. 없거나 깨지면 0 |
 | 사용 한도 | Claude: 터미널 하단 상태줄(`5h`/`wk`) + `<설정 폴더>/hooks/state/daily-budget.json`. Codex: 최신 rollout의 `rate_limits` |
 
+## 완료 보고 두 줄
+- 보고 본문 맨 위와 직원 상세 머리 아래(그 직원의 최신 보고 `${id}:${lastEventAt}` 가 안 봄이 될 수 있는 보고일 때 · 체험 모드 아님)에 「무엇이 달라졌나 / 직접 확인하는 법」. 서버가 `/api/report` 에서 마지막 답의 정해진 꼴만 읽는다(결정 카드 K2 ⓐ): JSON 한 줄 `{"changed","how_to_see"}` > 라벨 줄(`달라진 것 · 무엇이 달라졌나 · 바뀐 것` / `확인하는 법 · 직접 확인하는 법 · 확인 방법`, 굵게 · 목록 표시 · 전각 콜론 허용, 여러 번이면 마지막) > `요청 N개 중 N개 완료 — 근거` 줄(달라진 것). 꼴이 없으면 두 줄을 그리지 않는다(앱이 요약을 짐작하지 않음). 한 칸만 있으면 그 줄만.
+
 ## 상태 → 화면
 - `Start` → 작업 중(30분 넘게 이벤트 없으면 「작업 중?」) · `PermissionRequest` → 결재 대기(「Needs you!」). 단 서버가 그 직원 화면을 틱마다 읽어(`lib/screen.js` `approvalVerdict`) 번호 선택지 · 메뉴 꼬리말 없이 `esc to interrupt` 만 있으면 작업 중(stateSource `screen`, 결재 목록에서 빠짐) — 허락을 이미 했거나 bypass 세션에서 사람 없이 거절되고 계속 일하는 경우다. 화면을 못 읽었거나 15초 넘게 새 판정이 없으면 결재 대기 그대로 · `Stop` → 완료 보고 후 대기 · `Attached` → 대기 · `Failed`·그 밖 → 상태 확인 필요.
 - 층 = Superset 프로젝트(세션 폴더 워크스페이스는 「개인 작업」), 부서 = 워크스페이스, 직원 = 에이전트가 붙은 터미널.
@@ -63,7 +66,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 검수 파일 열기: realpath 가 앱이 아는 부서 폴더(층 경로 · 직원 worktree, HOME 아래 두 단계 이상) 또는 `~/Desktop/connect_wave/.agent_workspace/` 아래일 때만. `.html` 은 `open -a "ego lite"`, `.tsv`·`.csv`·`.md` 는 기본 앱, 그 밖은 경로 글자만.
 
 ## HTTP API (`PORT`, 기본 4777)
-- 읽기: `GET /api/state`, `/api/events`(SSE), `/api/report?id=`, `/api/employee?id=`, `/api/chat?id=`, `/api/screen?id=`, `/api/usage`, `/api/shells`, `/api/shells/screen?id=`, `GET·PUT /api/projects/info`, `/api/departments/info`(409 충돌 감지)
+- 읽기: `GET /api/state`, `/api/events`(SSE), `/api/report?id=`(→ {ok, markdown, lines, at} · `lines` = `lib/report-lines.js` 가 정해진 꼴에서 뽑은 {changed, how} 또는 null), `/api/employee?id=`, `/api/chat?id=`, `/api/screen?id=`, `/api/usage`, `/api/shells`, `/api/shells/screen?id=`, `GET·PUT /api/projects/info`, `/api/departments/info`(409 충돌 감지)
 - 동작(POST): `/api/send`(clearFirst 지원), `/api/key`, `/api/interrupt`, `/api/close`, `/api/create`(새 세션, 지시문 필수), `/api/workspaces/create`(새 부서), `/api/shells/create·send·key·close`, `/api/upload?name=`(≤50MB), `/api/open`, `/api/open-pane`, `/api/decisions/send`({id, text}), `/api/decisions/move`({id, action: hold·unhold·close·reopen, reason} → {ok, status, notified}), `/api/decisions/open`({id}), `/api/decisions/seen`({id})
 - `?demo=1`: 가상 데이터, 모든 동작 거부.
 

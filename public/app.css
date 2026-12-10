@@ -766,3 +766,8 @@ html,body{overscroll-behavior:none}
 /* 결정 카드 「가정하고 진행」(must:false): tag on the list line, the 가정 line on the card, its own group at the bottom */
 .dasm{flex:none;border:1px solid #8a7bd8;color:#b9adf5;font-weight:800;font-size:.72rem;border-radius:999px;padding:0 7px}
 .dchgline.dasmline{color:#b9adf5}.dasmline b{font-weight:800}
+/* 완료 보고 두 줄: 「무엇이 달라졌나 / 직접 확인하는 법」 on top of a report (inbox body) and of the employee detail */
+.rlines{margin:0 0 12px;padding:10px 12px;border:2px solid var(--line);border-left:5px solid #39b36b;border-radius:8px;background:#141a2b;display:grid;gap:4px}
+.rlines p{margin:0;display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:.92rem;line-height:1.45;overflow-wrap:anywhere}
+.rlines b{color:#7fd8a1;white-space:nowrap}
+.rlines.dsum{margin:0 16px 10px}

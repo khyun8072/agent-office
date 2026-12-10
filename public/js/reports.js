@@ -1,4 +1,4 @@
-import { linkHtml } from './chat.js';
+import { linkHtml, renderDetail } from './chat.js';
 import { $, MODEL_LABEL, S, allEmployees, api, changed, floorName, fmtTime, isAcked, isLatestReport, pad, rel, reportsList, saveAcks, toast } from './common.js';
 import { renderAll } from './main.js';
 import { esc, renderMarkdown } from './md.js';
@@ -12,9 +12,14 @@ export async function fetchReport(id) {
     const res = await fetch(api('/api/report', { id }));
     const body = await res.json();
     if (gen !== S.gen) return;
-    S.reportCache.set(id, body.ok === false || !res.ok ? { status: 'err', error: body.error || String(res.status), hint: body.hint || 'Superset에서 원래 터미널을 열어 확인하세요' } : { status: 'ok', md: String(body.markdown ?? ''), at: body.at });
+    S.reportCache.set(id, body.ok === false || !res.ok ? { status: 'err', error: body.error || String(res.status), hint: body.hint || 'Superset에서 원래 터미널을 열어 확인하세요' } : { status: 'ok', md: String(body.markdown ?? ''), at: body.at, lines: body.lines || null });
   } catch (err) { if (gen !== S.gen) return; S.reportCache.set(id, { status: 'err', error: err.message, hint: 'Superset에서 원래 터미널을 열어 확인하세요' }); }
-  renderReports(true);
+  renderReports(true); renderDetail();
+}
+// 「무엇이 달라졌나 / 직접 확인하는 법」: the two lines the server took from a set form in the report (none = nothing shown)
+export function reportLinesHtml(l, cls = '') {
+  if (!l || !(l.changed || l.how)) return '';
+  return `<div class="rlines${cls ? ' ' + cls : ''}">${l.changed ? `<p><b>무엇이 달라졌나</b><span>${esc(l.changed)}</span></p>` : ''}${l.how ? `<p><b>직접 확인하는 법</b><span>${esc(l.how)}</span></p>` : ''}</div>`;
 }
 // 봤음/안 봄: S.acks[id] = time marked seen (absent = 안 봄). Every bulk action keeps the previous set for 「되돌리기」.
 export function toastUndo(msg, undo) {
@@ -83,7 +88,7 @@ export function reportItemHtml(r, e) {
     else if (c.status === 'err') body = `<p class="errtxt">보고 본문을 읽지 못했어요: ${esc(c.error)}<br><small>${esc(c.hint)}</small></p>`;
     else {
       const mode = ui.mode || 'md';
-      body = `<div class="seg small" role="group" aria-label="보기 방식"><button type="button" data-rm="md" data-id="${esc(r.id)}" aria-pressed="${mode === 'md'}">마크다운</button><button type="button" data-rm="raw" data-id="${esc(r.id)}" aria-pressed="${mode === 'raw'}">원문</button></div>` +
+      body = reportLinesHtml(c.lines) + `<div class="seg small" role="group" aria-label="보기 방식"><button type="button" data-rm="md" data-id="${esc(r.id)}" aria-pressed="${mode === 'md'}">마크다운</button><button type="button" data-rm="raw" data-id="${esc(r.id)}" aria-pressed="${mode === 'raw'}">원문</button></div>` +
         (mode === 'md' ? renderMarkdown(c.md) : `<pre class="md-raw">${esc(c.md)}</pre>`);
     }
   }
