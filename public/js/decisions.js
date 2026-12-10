@@ -68,10 +68,11 @@ const DANS_KEY = 'ao.dansH';
 const dansSaved = () => { try { return Number(localStorage.getItem(DANS_KEY)) || 0; } catch { return 0; } };
 export function growDans(t) {
   if (!t || !t.clientHeight) return;
+  const top = t.scrollTop; // height:auto below drops the box's own scroll — keep it, or a long answer jumps to its first line
   t.style.height = 'auto'; t.style.overflowY = 'hidden';
   const cap = Math.round(innerHeight * 0.5); const need = t.scrollHeight + (t.offsetHeight - t.clientHeight);
   const h = Math.min(Math.max(need, dansSaved()), cap);
-  t.style.height = h + 'px'; t.style.overflowY = need > cap ? 'auto' : 'hidden'; t._auto = t.offsetHeight;
+  t.style.height = h + 'px'; t.style.overflowY = need > cap ? 'auto' : 'hidden'; t._auto = t.offsetHeight; t.scrollTop = top;
 }
 function dansDragged(t) {
   if (!t._auto || Math.abs(t.offsetHeight - t._auto) < 3) return;
@@ -283,6 +284,7 @@ export function renderDecisions(force) {
     : inBox && ae.dataset.dhold ? { sel: `[data-dhold="${CSS.escape(ae.dataset.dhold)}"]`, s: ae.selectionStart, e: ae.selectionEnd }
     : inBox && ae.matches('[data-dpq]') ? { sel: '[data-dpq]', s: ae.selectionStart, e: ae.selectionEnd }
     : inBox && ae.dataset.akey && ae.dataset.emp ? { sel: `[data-emp="${CSS.escape(ae.dataset.emp)}"][data-akey="${CSS.escape(ae.dataset.akey)}"]` } : null;
+  const aTop = new Map([...box.querySelectorAll('[data-dans]')].map((t) => [t.dataset.dans, t.scrollTop])); // each answer box's own scroll
   const ls = box.querySelector('.dlist')?.scrollTop || 0; const ds = box.querySelector('.ddscroll'); const dTop = ds && ds.closest('.ddet').dataset.did === S.decSel ? ds.scrollTop : 0;
   box.dataset.dh = html; box.innerHTML = html;
   const nl = box.querySelector('.dlist'); if (nl) nl.scrollTop = ls;
@@ -291,6 +293,7 @@ export function renderDecisions(force) {
   for (const t of box.querySelectorAll('[data-dhold]')) t.value = S.drafts.get('hold:' + t.dataset.dhold) || '';
   const pq = box.querySelector('[data-dpq]'); if (pq) pq.value = S.decPast.q;
   if (foc) { const t = box.querySelector(foc.sel); if (t) { t.focus({ preventScroll: true }); if (foc.s != null) t.setSelectionRange(foc.s, foc.e); } }
+  for (const t of box.querySelectorAll('[data-dans]')) if (aTop.has(t.dataset.dans)) t.scrollTop = aTop.get(t.dataset.dans);
   if (sel?.appr && !S.screens.has(sel.empId)) refreshApprovalScreens([sel.empId]).then(() => renderDecisions());
   // the card on screen counts as opened (narrow: only once its detail pane shows)
   if (sel && decUnseen(sel) && (S.decPane === 'detail' || !box.hasAttribute('data-narrow'))) {
