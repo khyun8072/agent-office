@@ -112,7 +112,8 @@ export const menuOpen = (lines) => {
   // Antigravity (agy) shows "esc to cancel" under its input box the whole time it works: that footer alone is not a menu
   // (the mode, when it has one, follows on the line or wraps under it; the default mode has none — so the rule above it decides)
   const ai = agyBusyAt(L);
-  if (/\besc to (cancel|go back|exit|close|clear)\b/i.test((ai >= 0 ? L.slice(-8, ai) : L.slice(-8)).join('\n'))) return true;
+  // Antigravity and Codex menus write the key without "to": "Keyboard: … enter Select  esc Go Back", "esc close"
+  if (/\besc (to )?(cancel|go back|exit|close|clear|back)\b/i.test((ai >= 0 ? L.slice(-8, ai) : L.slice(-8)).join('\n'))) return true;
   if (panelOpen(L)) return true;
   const o = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*↑↓]?\s*\d{1,2}[.)]\s+\S/.test(l));
   return o >= 0 && o >= L.length - 8 && !L.slice(o + 1).some((l) => /^\s*[❯›]\s*(?!\d)/.test(l) || /^\s*─{8,}/.test(l));
@@ -126,8 +127,11 @@ export const HINT_KEYS = { enter: ['enter'], 'enter/↓': ['enter'], esc: ['esc'
 export const KEY_GLYPH = { enter: 'Enter', esc: 'Esc', tab: 'Tab', space: 'Space', s: 's', left: '←', right: '→', up: '↑', down: '↓' };
 export function parseHints(lines) {
   const out = []; const seen = new Set();
-  // footer lines only: they join hints with '·' or say "x to y" (a list item like "↓ Ok" is not a hint)
-  for (const l of (lines || []).slice(-6).filter((x) => x.includes('·') || /\s(to|for)\s/i.test(x))) for (const seg of l.split('·')) {
+  // footer lines only: they join hints with '·' or say "x to y" (a list item like "↓ Ok" is not a hint);
+  // Antigravity writes one "Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back" line, keys apart by two spaces
+  const segs = (lines || []).slice(-6).flatMap((x) => /^\s*Keyboard:/.test(x) ? x.replace(/^\s*Keyboard:\s*/, '').split(/\s{2,}/)
+    : x.includes('·') || /\s(to|for)\s/i.test(x) ? x.split('·') : []);
+  for (const seg of segs) {
     const m = /^\s*(ctrl\+[a-z]|enter\/↓|enter|esc|tab|space|←\/→|↑\/↓|↑|↓|s)\s+(?:(?:to|for)\s+)?([a-z][a-z /]{1,40}?)\s*$/i.exec(seg); if (!m) continue; // Codex writes "enter select · esc back"
     if (/^ctrl/i.test(m[1]) && /^[a-z] /i.test(m[2])) continue; // a chord ("ctrl+x r to report …"): one button cannot send it
     const act = m[2].toLowerCase(); const ko = HINT_KO[act] || act; const kn = m[1].toLowerCase();

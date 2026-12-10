@@ -65,3 +65,13 @@ test('Antigravity 결재 창은 선택창, 선택지 4개와 질문', () => {
   assert.deepEqual(A.parseChoices(L).map((c) => c.n), ['1', '2', '3', '4']);
   assert.equal(A.approvalView(L).question, 'Run this command?');
 });
+
+// menus a slash command opens in Antigravity and Codex write their keys without "to" ("esc Go Back", "esc close"), measured 2026-12-10
+test('Antigravity /model · /effort · /usage 와 Codex @ 메뉴는 선택창, 꼬리말 키가 버튼으로', () => {
+  for (const n of ['screen-agy-menu-model.txt', 'screen-agy-menu-effort.txt', 'screen-agy-panel-usage.txt', 'screen-codex-mention.txt']) assert.equal(A.menuOpen(raw(n)), true, n);
+  const keys = (n) => A.parseHints(raw(n)).map((h) => h.key);
+  assert.deepEqual(keys('screen-agy-menu-effort.txt'), ['left', 'right', 'enter', 'esc']);
+  assert.deepEqual(keys('screen-agy-menu-model.txt'), ['up', 'down', 'left', 'right', 'enter', 'esc']);
+  assert.ok(keys('screen-codex-mention.txt').includes('esc'));
+  assert.equal(A.parseHints(raw('screen-agy-menu-model.txt')).find((h) => h.key === 'esc').label, 'Esc 뒤로');
+});

@@ -1,0 +1,12 @@
+› Browser                         Control the in-app browser                                                      Plugin
+  Chrome                          Control Chrome with ChatGPT                                                     Plugin
+  Computer Use                    Control Mac apps from ChatGPT                                                   Plugin
+  Documents                       Create and edit documents                                                       Plugin
+  Google Calendar                 Manage Google Calendar events and schedules                                     Plugin
+  PDF                             Read, create, and verify PDFs                                                   Plugin
+  Pets                            Create and manage animated ChatGPT pets, not real-world or other-app pets.      Plugin
+  Plugin Management               Discover and manage plugins                                                     Plugin
+↓
+  enter/tab insert · esc close · ↑/↓ select · ←/→ filter
+› @
+  gpt-6.2-sol medium · ~/work · main · Standard · monthly 100% left · Context 0% used

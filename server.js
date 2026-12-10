@@ -312,11 +312,12 @@ function logSent(emp, len, ok, action = 'send') {
     fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${emp.id}\t${clip(emp.title, 80).replace(/[\t\r\n]+/g, ' ')}\t${len}\t${ok ? 'ok' : 'fail'}\taction=${action}\n`);
   } catch (e) { console.error('sent.log failed:', e.message); }
 }
-// Text left on Claude's input line (typed in the terminal, never submitted) would be glued to ours and submitted together.
+// Text left on Claude's or Antigravity's input line (typed in the terminal, never submitted, or a command Antigravity did not know —
+// it keeps that on the line) would be glued to ours and submitted together ("/x/help" went to the model as a prompt, measured).
 // The screen text cannot tell it from Claude's grey suggestion text, so when anything is there we clear the line (Ctrl+U)
-// and report what was there, so the user can still see it.
+// and report what was there, so the user can still see it. (Codex: measured, a paste after a leftover command runs on its own.)
 async function clearInputLine(emp) {
-  if (emp.model !== 'claude' || emp.state === 'approval') return null; // a permission dialog has no input line to clear
+  if ((emp.model !== 'claude' && emp.model !== 'agy') || emp.state === 'approval') return null; // a permission dialog has no input line to clear
   const s = await readScreen(emp);
   if (!s || s.promptIdx < 0 || !s.rest) return null;
   const w = await rawWrite(emp.workspaceId, emp.id, '\x15');
@@ -766,6 +767,7 @@ function slashFor(emp) {
   const out = new Map(); const add = (name, desc, src) => { if (!out.has(name)) out.set(name, [name, desc || src, src]); };
   if (emp.model === 'codex') {
     const pd = path.join(HOME, '.codex', 'prompts'); for (const f of listMd(pd)) add(`/prompts:${f.slice(0, -3)}`, describeMd(path.join(pd, f)), 'Codex 프롬프트');
+  } else if (emp.model === 'agy') { /* Antigravity has its own skill names: Claude's would come back "Unknown command" */
   } else {
     const roots = [...claudeConfigDirs().map((d) => [d, '내 스킬']), ...(emp.worktreePath ? [[path.join(emp.worktreePath, '.claude'), '프로젝트']] : [])];
     for (const [r, src] of roots) {

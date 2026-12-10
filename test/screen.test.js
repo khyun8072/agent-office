@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { approvalVerdict } from '../lib/screen.js';
+import { approvalVerdict, analyzeScreen } from '../lib/screen.js';
 
 const fx = (n) => fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
 const R = '─'.repeat(60);
@@ -43,4 +43,15 @@ test('Antigravity 가 일하는 화면(입력칸 아래 esc to cancel · 스피�
 
 test('Antigravity 결재 창(번호 선택지 + ↑/↓ Navigate + esc to cancel)은 approval', () => {
   assert.equal(approvalVerdict(fx('screen-agy-dialog.txt')), 'approval');
+});
+
+// Antigravity leaves an unknown command on its input line ("> Unknown command: /x"); the next paste was glued to it ("/x/help").
+// The server reads the input line before sending (as for Claude) and clears it; the mode hint is a placeholder, not text.
+test('Antigravity 입력줄: 모드 안내는 빈 줄, 남은 명령은 남은 글', () => {
+  const box = (line) => ['> 시험', '  대기', R, line, R, '? for shortcuts            accept-edits · Gemini 4 Neon · high'].join('\n');
+  assert.equal(analyzeScreen(box('> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)'), 'agy').promptEmpty, true);
+  assert.equal(analyzeScreen(box('>'), 'agy').promptEmpty, true);
+  const s = analyzeScreen(box('> Unknown command: /zz-left'), 'agy');
+  assert.equal(s.promptEmpty, false); assert.equal(s.rest, '/zz-left');
+  assert.equal(analyzeScreen(box('> 쓰다 만 글'), 'agy').rest, '쓰다 만 글');
 });
