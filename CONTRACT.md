@@ -41,6 +41,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 
 ## 보내기·키
 - 글: host-service `terminal.send`(붙여넣기, 약 0.5초 — 실패하면 `superset terminals send`). Claude · Antigravity에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함 · Antigravity 는 모르는 / 명령을 「Unknown command: /x」로 입력줄에 남겨 다음 글이 붙어 모델에게 갔다 — 모드 안내 「… mode: … (shift+tab to cycle)」는 빈 줄로 봄). / 명령도 같은 붙여넣기 + Enter 로 보낸다(Claude · Codex · Antigravity 버릴 세션에서 메뉴가 바로 열림을 확인, 2026-12-10). 입력창 / 목록은 에이전트별(`composer.js` `SLASH` — Antigravity 는 자기 메뉴에서 모은 명령만, Claude 스킬은 붙이지 않음).
+- 선택 상자 번호 버튼: 숫자를 받는 메뉴(결재 창 · Codex /model · Antigravity 결재 창)는 숫자 키를 바로 보낸다. 「s 이 세션에만」 같은 키가 있는 메뉴(Claude /model · /effort)는 숫자가 곧바로 기본값 저장까지 가므로 커서만 옮긴다 — 한 번에 하나씩, 누를 때마다 화면을 새로 읽어 칸 수를 세고 옮긴 뒤 자리를 확인한다(옛 화면으로 세면 빨리 두 번 누를 때 맨 위를 넘어 다른 항목으로 갔다). 그 사이 누른 확정 키(Enter · 숫자 · Esc)는 커서 옮기기가 끝난 뒤 간다.
 - 키(Esc·방향키·Tab·숫자·Enter·Ctrl+C): Superset host-service의 `terminal.writeInput`(토큰은 `~/.superset/host/*/manifest.json`에서 읽기만). 비공식 경로라 Superset 업데이트로 깨질 수 있다.
 
 ## 결정 대기 판
