@@ -771,3 +771,9 @@ html,body{overscroll-behavior:none}
 .rlines p{margin:0;display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:.92rem;line-height:1.45;overflow-wrap:anywhere}
 .rlines b{color:#7fd8a1;white-space:nowrap}
 .rlines.dsum{margin:0 16px 10px}
+/* 「이번 일 끝나고 멈춤」: detail switch and note, desk tag */
+.sabtn.on{background:#3a3220;border-color:#e0b84a;color:#f3d27a}.sabtn.stopped{background:#3a2026;border-color:#d6336c;color:#ffb3c6}
+.stopnote{margin:0 16px 10px;padding:6px 10px;border:2px dashed #e0b84a;border-radius:8px;font-size:.88rem;color:#f3d27a}
+.stopnote.stopped{border-color:#d6336c;color:#ffb3c6}
+.sabd{position:absolute;right:3px;z-index:5;white-space:nowrap;font:800 10.5px/15px var(--mono);padding:0 5px;color:#fff;background:#6b5a2a;border:2px solid #05060a}
+.sabd[data-v=stopped]{background:#9c2848}

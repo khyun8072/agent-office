@@ -44,6 +44,7 @@ export function createSketchOffice(root, { onSelect, onBoard, onNewIn, onCtx, on
     const ctx = it.ctxPct;
     const badges = [
       it.badge && it.badgeKind !== 'approval' ? `<span class="skbd" data-kind="${esc(it.badgeKind || '')}">${esc(it.badge)}</span>` : '',
+      it.stop ? `<span class="sksa" data-v="${esc(it.stop)}" title="${it.stop === 'stopped' ? '멈춤 — 이 앱은 이 세션에 보내지 않아요' : '이번 일이 끝나면 멈춰요'}">${it.stop === 'stopped' ? '멈춤' : '끝나면 멈춤'}</span>` : '',
       it.decN ? `<span class="skq" title="${esc(`이 세션이 올린 결정 카드 ${it.decN}장 — 누르면 그 카드들을 열어요`)}">결정 ${it.decN}</span>` : '',
     ].join('');
     return `<button type="button" class="skc${sel ? ' sel' : ''}${it.lead ? ' lead' : ''}" data-id="${esc(it.id)}" data-model="${esc(it.model)}" data-state="${esc(it.state)}" data-bk="${esc(d.kind)}" aria-pressed="${sel}" aria-label="${esc(label)}">

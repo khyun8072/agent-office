@@ -327,6 +327,25 @@ export async function closeSession(id) {
   catch (err) { toast(`닫지 못했어요: ${err.message}`); }
 }
 
+// 「이번 일 끝나고 멈춤」 (K3 ⓐ): off → 「끝나면 멈춤」, armed (working) → 「끝나면 멈춤 ✓」 to switch off, stopped → 「멈춤 풀기」.
+// Only this app's sends are refused once stopped; the session is not touched.
+export function stopAfterBtnHtml(e) {
+  if (S.demo || e.state === 'offline') return '';
+  const v = e.stopAfter;
+  if (!v) return '<button type="button" class="btn ghost small sabtn" data-sa="on" aria-pressed="false" title="지금 하는 일이 끝나면 이 앱에서 이 세션에 더 보내지 않아요 — 세션은 그대로 두고, 쉬는 중이면 바로 멈춰요">끝나면 멈춤</button>';
+  return v === 'armed' ? '<button type="button" class="btn small sabtn on" data-sa="off" aria-pressed="true" title="켜져 있어요 — 지금 일이 끝나면 멈춰요. 누르면 꺼요">끝나면 멈춤 ✓</button>'
+    : '<button type="button" class="btn small sabtn stopped" data-sa="off" aria-pressed="true" title="멈춘 세션이에요 — 누르면 다시 보낼 수 있어요">멈춤 풀기</button>';
+}
+export function stopNoteHtml(e) {
+  if (S.demo || !e.stopAfter) return '';
+  return e.stopAfter === 'armed' ? '<p class="stopnote" role="status">이번 일이 끝나면 멈춰요 — 그 뒤로 이 앱은 지시 · 키 · 결정 답을 보내지 않아요.</p>'
+    : '<p class="stopnote stopped" role="status"><b>멈춤</b> — 이 앱은 이 세션에 지시 · 키 · 결정 답 · 보류 알림을 보내지 않아요. 「멈춤 풀기」로 풀어요.</p>';
+}
+export async function toggleStopAfter(id, on) {
+  const e = empById(id); if (!e || S.demo) return;
+  try { const r = await post('/api/stop-after', { employeeId: id, on }); e.stopAfter = r.stopAfter; renderDetail(true); renderOffice(); toast(on ? (r.stopAfter === 'stopped' ? '멈췄어요 — 이 앱에서 더 보내지 않아요' : '이번 일이 끝나면 멈춰요') : '멈춤을 풀었어요'); }
+  catch (err) { toast(`바꾸지 못했어요: ${err.message}`); }
+}
 export function renderDetail(force) {
   const box = $('#detail');
   const e = allEmployees().find((x) => x.id === S.selectedId);
@@ -355,8 +374,8 @@ export function renderDetail(force) {
   <section class="closezone"><button type="button" class="btn danger small" id="closeSession" ${S.demo || e.state === 'offline' ? 'disabled' : ''} title="${S.demo ? '체험 모드에서는 닫을 수 없어요' : '이 터미널 세션 닫기'}">세션 닫기</button></section>`;
   box.innerHTML = `<div class="dresize" id="dresize" title="드래그해서 너비 조절" role="separator" aria-orientation="vertical"></div>
   <header class="dh"><div>${back ? `<button type="button" class="decret" id="decBackBtn">← 결정 ${esc(back)}</button>` : ''}<h2 tabindex="-1">${esc(e.title || e.workspaceName)}</h2><div class="tags"><span class="model" data-model="${esc(e.model)}" title="${esc(modelTip)}">${esc(MODEL_LABEL[e.model] || e.model)}${modelName ? ` · ${esc(modelName)}` : ''}</span><span class="tag">${esc(fl?.name || e.floorKey || '')}</span><span class="tag">${esc(deptIndex().get(e.id)?.name || '')}</span>${ctxGaugeHtml(e)}</div></div>
-  <div class="dhbtns">${decOpenFor(e.id) ? `<button type="button" class="btn small decempbtn" id="decEmpBtn" title="이 세션이 올린 결정 카드 보기">결정 ${decOpenFor(e.id)}</button>` : ''}${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc, 입력창 밖에서)">✕</button></div></header>
-  ${sum}<section class="sendbox" id="sendHost"></section>
+  <div class="dhbtns">${stopAfterBtnHtml(e)}${decOpenFor(e.id) ? `<button type="button" class="btn small decempbtn" id="decEmpBtn" title="이 세션이 올린 결정 카드 보기">결정 ${decOpenFor(e.id)}</button>` : ''}${canStop(e) ? '<button type="button" class="btn danger small stopbtn" id="stopBtn" title="지금 하던 일을 멈춰요 — 입력창에서 Esc 만 눌러도 같아요">■ 중단</button>' : ''}<button type="button" class="dots" id="dotsBtn" aria-haspopup="menu" title="더 보기 — 세션 닫기, Superset에서 보기">⋯</button><button type="button" class="x" id="detailClose" aria-label="상세 닫기 (Esc, 입력창 밖에서)">✕</button></div></header>
+  ${stopNoteHtml(e)}${sum}<section class="sendbox" id="sendHost"></section>
 `;
   mountPanel(e, hadFocus, info);
 }

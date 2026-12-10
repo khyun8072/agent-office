@@ -2,7 +2,7 @@ import { esc, renderMarkdown } from './md.js';
 import { createOffice } from './office.js';
 import { createSketchOffice } from './sketch-office.js';
 import { applyTheme, initialTheme, saveTheme, theme } from './theme.js';
-import { closeDetail, closeSession, ctxOf, decSideOn, destroyPanel, fetchScreen, layout, openDetail, openInSuperset, renderChat, renderDetail, runLabel, showCtx, syncScreen, trunc } from './chat.js';
+import { closeDetail, closeSession, ctxOf, decSideOn, destroyPanel, fetchScreen, layout, openDetail, openInSuperset, renderChat, renderDetail, runLabel, showCtx, syncScreen, toggleStopAfter, trunc } from './chat.js';
 import { $, $$, MODEL_LABEL, S, allEmployees, api, askConfirm, baseFiltered, changed, effective, floorName, floorsMap, fmtTime, isAcked, loadPrefs, lsSet, post, rel, reportsList, sigCache, toast, unackedCount, visibleEmployees } from './common.js';
 import { interruptSession, renderComposers } from './composer.js';
 import { apprCards, apprCount, backToDecision, fitDecBox, openDecisions, renderDecisions, wireDecisions } from './decisions.js';
@@ -57,7 +57,7 @@ function buildModel() {
       sourceText: ef.src.text, sourceKind: ef.src.kind, stale: !!e.stale, lastEventAt: e.lastEventAt || 0, lastEventType: e.lastEventType || '', interrupted: !!e.interrupted || S.interrupted.get(e.id) === e.lastEventAt, unread: hasUnread(e),
       // waiting 30+ min with nothing new to read: goes to sit in the lounge (still online — click opens it as usual); 팀장(★) stay at their desks
       rest: !(d && leads.has(e.id)) && e.state === 'idle' && !hasUnread(e) && Date.now() - (e.lastEventType === 'Attached' ? e.activeAt || 0 : e.lastEventAt || 0) > REST_MS,
-      decN: decOpenFor(e.id), ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
+      decN: decOpenFor(e.id), stop: S.demo ? null : e.stopAfter || null, ctxPct: ctxOf(e)?.pct ?? null, deptId: d ? d.id : null, lead: !!d && leads.has(e.id), interns: Array.isArray(org.interns) ? org.interns : [],
     };
   });
   const floors = (S.data?.floors || []).filter((f) => !S.floor || f.key === S.floor).map((f) => ({ key: f.key, name: f.name, path: f.path || '' }));
@@ -496,6 +496,7 @@ export function init() {
     if (e.target.closest('#decBackBtn')) return backToDecision();
     if (e.target.closest('#closeSession')) return closeSession(S.selectedId);
     if (e.target.closest('#stopBtn')) return interruptSession(S.selectedId);
+    if (e.target.closest('[data-sa]')) return toggleStopAfter(S.selectedId, e.target.closest('[data-sa]').dataset.sa === 'on');
     if (e.target.closest('#decEmpBtn')) return openDecisions({ emp: S.selectedId });
     if (e.target.closest('#openSuperset')) { const btn = e.target.closest('#openSuperset'); btn.disabled = true; await openInSuperset(S.selectedId); btn.disabled = false; return; }
     if (e.target.closest('#dotsBtn')) { const r = e.target.closest('#dotsBtn').getBoundingClientRect(); showCtx(S.selectedId, r.right - 190, r.bottom + 4); }
