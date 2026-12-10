@@ -543,7 +543,8 @@ export function init() {
   connect();
 }
 function initChatUi() {
-  const main = $('#main'); let w0 = null; // on #main: the panel keeps its width in the office and beside a decision card try { w0 = Number(localStorage.getItem('ao.detailw.v1')) || null; } catch { /* ignore */ }
+  const main = $('#main'); let w0 = null; // on #main: the panel keeps its width in the office and beside a decision card
+  try { w0 = Number(localStorage.getItem('ao.detailw.v1')) || null; } catch { /* ignore */ } // the width dragged last time (it was inside the comment above, so a reload lost it)
   if (w0) main.style.setProperty('--detailw', Math.min(900, Math.max(380, w0)) + 'px');
   $('#detail').addEventListener('pointerdown', (ev) => {
     if (!ev.target.closest('#dresize')) return; ev.preventDefault();
