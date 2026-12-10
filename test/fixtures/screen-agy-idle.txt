@@ -4,9 +4,9 @@
 요.'
 
       ▄▀▀▄        Antigravity CLI 1.5.27
-     ▀▀▀▀▀▀       khyun8072@gmail.com (Google AI Pro)
+     ▀▀▀▀▀▀       user@example.com (Google AI Pro)
     ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
-   ▄▀▀    ▀▀▄     ~/.paradev/sessions/maize-mine
+   ▄▀▀    ▀▀▄     ~/work
   ▄▀▀      ▀▀▄
 
 ────────────────────────────────────────────────────────────
