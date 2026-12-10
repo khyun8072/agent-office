@@ -762,3 +762,7 @@ html,body{overscroll-behavior:none}
 /* 화면: 도트 / 스케치 switch (sidebar, under the menu) */
 .themebtn{display:block;width:100%;margin:-8px 0 16px;border:2px dashed var(--line);background:transparent;border-radius:8px;padding:6px 10px;font-size:.85rem;font-weight:700;color:var(--mut);text-align:left}
 .themebtn b{color:var(--ink)}.themebtn:hover{background:#1b2136;color:var(--ink)}
+
+/* 결정 카드 「가정하고 진행」(must:false): tag on the list line, the 가정 line on the card, its own group at the bottom */
+.dasm{flex:none;border:1px solid #8a7bd8;color:#b9adf5;font-weight:800;font-size:.72rem;border-radius:999px;padding:0 7px}
+.dchgline.dasmline{color:#b9adf5}.dasmline b{font-weight:800}

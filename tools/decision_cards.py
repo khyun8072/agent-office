@@ -109,6 +109,14 @@ def validate_item(item, names):
         rec = item.get("recommend") or ""
         if rec.strip() and not any(o.get("key") and rec.strip().startswith(o["key"]) for o in opts):
             bad.append("recommend 는 안 기호로 시작해야 한다(예: 「ⓐ — 이유」)")
+        if not is_must(item):
+            # 가정 카드 = 세션이 추천 안으로 이미 일을 이어 가는 카드: 무엇으로 가정했는지(추천)가 있어야 하고, 막힌 일이 아니니 급함이 아니다
+            if not rec.strip():
+                bad.append("가정하고 진행하는 카드(--assume)는 가정한 안을 --recommend 로 적어야 한다(예: 「ⓐ — 이유」)")
+            if item.get("urgent"):
+                bad.append("가정하고 진행하는 카드(--assume)는 급함이 될 수 없다 — 급하면 --must 로 꼭 정할 카드로 둔다")
+    if not isinstance(item.get("must", True), bool):
+        bad.append("must 는 true · false 여야 한다")
     if not isinstance(item.get("problem", ""), str):
         bad.append("problem 이 글이 아니다")
     exs = item.get("examples", [])
@@ -148,11 +156,20 @@ def validate_item(item, names):
     return bad
 
 
+def is_must(item):
+    """꼭 정할 카드인지. must 칸이 없는 옛 카드는 꼭 정할 것으로 본다(false = 세션이 추천 안으로 가정하고 진행 중)."""
+    return item.get("must", True) is not False
+
+
+def rec_key(item):
+    rec = (item.get("recommend") or "").strip()
+    return next((o["key"] for o in item.get("options") or [] if o.get("key") and rec.startswith(o["key"])), "")
+
+
 def rec_reason(item):
     """추천에서 안 기호와 구분 글자를 뗀 이유."""
     rec = (item.get("recommend") or "").strip()
-    key = next((o["key"] for o in item.get("options") or [] if o.get("key") and rec.startswith(o["key"])), "")
-    return rec[len(key):].lstrip(" \t—–:·-")
+    return rec[len(rec_key(item)):].lstrip(" \t—–:·-")
 
 
 def warn_long(item):
@@ -247,7 +264,7 @@ def cmd_add(a):
             "problem": "\n".join(a.problem), "examples": examples,
             "names": a.name, "options": options, "recommend": a.recommend,
             "review": a.review, "detail": a.detail, "project": a.project,
-            "reply_terminal": a.reply_terminal, "urgent": a.urgent, "status": a.status, "thread": [],
+            "reply_terminal": a.reply_terminal, "urgent": a.urgent, "must": a.must, "status": a.status, "thread": [],
             "updated": now()}
     bad = validate_item(item, category_names(a.queue))
     if bad:
@@ -255,6 +272,8 @@ def cmd_add(a):
     data["items"].append(item)
     save(a.file, data)
     print(f"추가: {a.id} ({a.category})")
+    if not item["must"]:
+        print(f"가정: {rec_key(item)} 로 진행 — 답이 오면 그 안으로 고친다(「답할 것」 수 · 급함 · 알림에서 빠짐)")
     print(f"답 받는 곳: 이 세션({a.reply_terminal[:8]})" if a.reply_terminal else "답 받는 곳: 결정목록(파일 기본값)")
     print("\n".join(warn_long(item)), end="\n" if warn_long(item) else "")
     return 0
@@ -358,6 +377,9 @@ def cmd_edit(a):
     if a.urgent is not None and a.urgent != bool(new.get("urgent")):
         new["urgent"] = a.urgent
         what.append("급함 켬" if a.urgent else "급함 끔")
+    if a.must is not None and a.must != is_must(new):
+        new["must"] = a.must
+        what.append("꼭 정할 것으로 바뀜" if a.must else "가정으로 바뀜")
     if not what:
         return fail("바뀐 것 없음")
     t = now()
@@ -389,14 +411,17 @@ def cmd_list(a):
         groups.setdefault(i.get("category", ""), []).append(i)
     for g in groups.values():
         g.sort(key=lambda i: (not i.get("urgent"), -id_num(i)))
-    pending = [i for i in items if i.get("status") in OPEN_STATUSES]
+    opened = [i for i in items if i.get("status") in OPEN_STATUSES]
+    pending = [i for i in opened if is_must(i)]
+    assumed = len(opened) - len(pending)
     cats = list(dict.fromkeys(i.get("category", "") for i in pending))
-    print(f"답할 것 {len(pending)}건 — {', '.join(cats)}")
+    print(f"답할 것 {len(pending)}건 — {', '.join(cats)}" + (f" · 가정하고 진행 {assumed}건" if assumed else ""))
     for cat, g in groups.items():
         print(f"\n[{cat}]")
         for i in g:
             mark = "급 " if i.get("urgent") else ""
-            print(f"  {mark}{i.get('id')} [{i.get('status')}] {i.get('ask')}")
+            tail = "" if is_must(i) else f" (가정 {rec_key(i)})"
+            print(f"  {mark}{i.get('id')} [{i.get('status')}] {i.get('ask')}{tail}")
             for pl in (i.get("problem") or "").splitlines():
                 print(f"    문제: {pl}")
             for e in i.get("examples") or []:
@@ -428,7 +453,8 @@ def cmd_mine(a):
     top = data.get("reply_terminal") or ""  # 카드에 답 받을 터미널이 없으면 파일의 기본값(NER 결정목록)
     for i in data["items"]:
         if isinstance(i, dict) and i.get("status") in MINE_STATUSES and (i.get("reply_terminal") or top) == term:
-            print(f"{i.get('id')} · {i.get('category')} · {i.get('ask')}" + (" (보류)" if i.get("status") == "보류" else ""))
+            tail = " (보류)" if i.get("status") == "보류" else "" if is_must(i) else f" (가정 {rec_key(i)})"
+            print(f"{i.get('id')} · {i.get('category')} · {i.get('ask')}" + tail)
     return 0
 
 
@@ -471,6 +497,9 @@ def build():
     s.add_argument("--detail", default="", help="더 볼 배경 · 긴 목록(없어도 됨 — 화면에서 「더 보기」로 접힌다)")
     s.add_argument("--detail-file", help="--detail 을 파일에서 읽는다")
     s.add_argument("--urgent", action="store_true")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--must", dest="must", action="store_true", default=True, help="꼭 정할 것(기본) — 답이 올 때까지 그 일을 멈춘다")
+    g.add_argument("--assume", dest="must", action="store_false", help="가정하고 진행 — 추천 안(--recommend)으로 일을 계속하고 답이 오면 고친다")
     s.add_argument("--status", choices=["답 필요", "검수뷰 확인"], default="답 필요")
     s.set_defaults(fn=cmd_add)
     s = sub.add_parser("edit")
@@ -491,6 +520,9 @@ def build():
     g = s.add_mutually_exclusive_group()
     g.add_argument("--urgent", dest="urgent", action="store_true", default=None)
     g.add_argument("--no-urgent", dest="urgent", action="store_false")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--must", dest="must", action="store_true", default=None, help="꼭 정할 것으로 바꾼다")
+    g.add_argument("--assume", dest="must", action="store_false", help="가정하고 진행으로 바꾼다(추천이 있어야 하고 급함이면 안 됨)")
     s.set_defaults(fn=cmd_edit)
     s = sub.add_parser("say")
     s.add_argument("--id", required=True)
