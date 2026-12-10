@@ -171,6 +171,13 @@ export function msgHtml(P, m, i, latest, extra = '') {
     const show = P.expanded.has(key);
     return `<div class="msg peer" data-mk="${esc(key)}"><button type="button" class="peerhd" data-more="${esc(key)}" aria-expanded="${show}">${show ? '▾' : '▸'} ↘ ${esc(m.from || '다른 세션')} 세션이 보낸 메시지 <span>${show ? '접기' : `펼치기 · ${lines}줄`}</span></button>${show ? `<div class="bub">${esc(m.text).replace(/\n/g, '<br>')}</div>` : ''}<small>${fmtTime(m.at)}</small></div>`;
   }
+  if (m.role === 'user' && m.shell) { // Claude shell mode (prompt began with "!"): the command, its output folded — empty stdout hidden, stderr as 오류
+    const sh = m.shell; const ok = `out:${key}`; const show = P.expanded.has(ok);
+    const n = [sh.stdout, sh.stderr].filter(Boolean).join('\n').split('\n').length;
+    const tog = sh.stdout || sh.stderr ? `<button type="button" class="shtog${sh.stderr ? ' err' : ''}" data-more="${esc(ok)}" aria-expanded="${show}">${show ? '▾ 출력 접기' : `▸ 출력 보기 · ${n}줄`}${sh.stderr ? ' · 오류 있음' : ''}</button>` : '';
+    const out = show ? `<div class="shout">${sh.stdout ? `<pre>${esc(sh.stdout)}</pre>` : ''}${sh.stderr ? `<pre class="err"><b>오류</b>\n${esc(sh.stderr)}</pre>` : ''}</div>` : '';
+    return `<div class="msg me shell" data-mk="${esc(key)}"><div class="bub" title="맨 앞 ! 때문에 모델에게 가지 않고 셸에서 실행된 명령"><span class="shtag">셸 명령</span><code>${esc(m.text)}</code></div>${tog}${out}<small>${fmtTime(m.at)}${extra}</small></div>`;
+  }
   if (m.role === 'user') return `<div class="msg me" data-mk="${esc(key)}"><div class="bub${open ? '' : ' clipped'}">${esc(m.displayText ?? m.text).replace(/\n/g, '<br>')}</div>${more}<small>${fmtTime(m.at)}${m.queued && !extra ? ' · 작업 중에 보냄 · 대기열' : ''}${extra}</small></div>`;
   return `<article class="msg ai" data-mk="${esc(key)}"><div class="amsg"><div class="clip${open ? '' : ' clipped'}">${renderMarkdown(m.text)}</div>${more}<div class="mmeta"><time>${fmtTime(m.at)}</time><button type="button" class="cp" data-cp="${i}" title="원문 마크다운 복사">복사</button></div></div></article>`;
 }
@@ -211,7 +218,7 @@ export function renderChatView(P, v, force, mode) {
   if (sentAt && (msgs.some((m) => m.role === 'assistant' && (m.at || 0) > sentAt) || (e && e.lastEventType === 'Stop' && e.lastEventAt > sentAt) || (e && e.interrupted && e.state !== 'working' && e.lastEventAt >= sentAt - 2000))) S.awaiting.delete(id);
   const working = S.awaiting.has(id) || e?.state === 'working';
   const runI = (e?.org?.interns || []).filter((x) => !x.doneAt);
-  const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length, !!m.queued]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded], runI.map((x) => x.id)]);
+  const sig = JSON.stringify([msgs.map((m) => [m.role, m.at, m.text.length, !!m.queued, m.shell ? m.shell.stdout.length + m.shell.stderr.length : -1]), pend.map((p) => p.at), working, P.chatErr, P.chat == null, [...P.expanded], runI.map((x) => x.id)]);
   if (mode === 'bottom') v.stick = true;
   // the user is reading above: the answer that was newest must not fold or clip when something new arrives under it
   const prev = v.msgs[v.msgs.length - 1];

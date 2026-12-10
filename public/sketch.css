@@ -410,3 +410,14 @@ html[data-theme=sketch]{
   /* toast = a small sticky note */
   & .toast{background:var(--hu)}
 }
+
+/* Claude shell mode message (see app.css) */
+html[data-theme=sketch] {
+  & .msg.me.shell .bub{background:var(--face);color:var(--ink);border:1.6px dashed var(--pen)}
+  & .msg.me.shell .bub code{color:var(--ink);font-size:14px}
+  & .shtag{background:var(--hk);color:var(--ink);border:1.2px solid var(--pen);font-size:12.5px}
+  & .shtog{border:1.5px solid var(--pen2);color:var(--ink);background:var(--face);font-size:12.5px}
+  & .shtog.err{color:var(--red);border-color:var(--red)}
+  & .shout pre{background:var(--card2);color:var(--ink);border:1.2px solid var(--pen2)}
+  & .shout pre.err{background:var(--redbg);color:var(--red);border-color:var(--red)}
+}

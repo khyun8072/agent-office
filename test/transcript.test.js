@@ -44,3 +44,21 @@ test('홈 밖 · jsonl 아닌 파일은 읽지 않음', async () => {
   await assert.rejects(tr.readChat({ agentId: 'claude', transcriptPath: txt }), /jsonl/);
   await assert.rejects(tr.readChat({ agentId: 'claude', transcriptPath: '/etc/hosts' }), /홈 폴더 밖|jsonl/);
 });
+
+// Claude Code shell mode: a prompt starting with "!" runs in the shell and is logged as two user lines, <bash-input> and then
+// <bash-stdout>…<bash-stderr> (measured 2026-12-10 — the app showed both tags raw). One user message 「! 명령」 with the output on it.
+test('셸 모드(!): bash-input 은 「! 명령」 사용자 글(shell), 뒤따르는 bash-stdout/stderr 는 그 글의 출력, 다음 글과 섞이지 않음', async () => {
+  const f = writeTranscript(home, 'bang', [
+    user(1, '<bash-input>echo 시험 글</bash-input>'),
+    user(2, '<bash-stdout>시험 글\n</bash-stdout><bash-stderr></bash-stderr>'),
+    user(3, '<bash-input>ls 없는폴더</bash-input>'),
+    user(4, '<bash-stdout></bash-stdout><bash-stderr>ls: 없는폴더: No such file or directory\n</bash-stderr>'),
+    user(5, '보통 글'), asst(6, '답'),
+  ]);
+  const r = await tr.readChat({ agentId: 'claude', transcriptPath: f });
+  assert.deepEqual(r.messages.map((m) => [m.role, m.text, m.shell || null]), [
+    ['user', '!echo 시험 글', { cmd: 'echo 시험 글', stdout: '시험 글', stderr: '' }],
+    ['user', '!ls 없는폴더', { cmd: 'ls 없는폴더', stdout: '', stderr: 'ls: 없는폴더: No such file or directory' }],
+    ['user', '보통 글', null], ['assistant', '답', null],
+  ]);
+});
