@@ -2,6 +2,13 @@
 
 새 세션은 이 파일 → `CONTRACT.md` → `README.md` 순서로 읽고 시작한다. 예전 인계(2026-10-27)는 git 기록에 있다(`git show 84d0b5b:NEXT.md`).
 
+## 맡은 일 — 느낌표(!) 글 (2026-12-10 · ① · ② 끝)
+
+맡긴 글 요약: 사용자가 앱 입력창으로 Claude 세션에 「!로 시작하는 글…」을 보냈더니 Claude Code 가 셸 모드로 zsh 에서 실행했고, 앱 대화창은 `<bash-input>` · `<bash-stdout><bash-stderr>` 태그를 날것 그대로 말풍선 둘로 보였다. ① 대화창 표시 ② 보낼 때 확인창. Codex · Antigravity 도 재서 같은 문제면 같이.
+- ①(a672126 · Codex 17837ed): `lib/transcript.js` — Claude `<bash-input>` 은 `{role:'user', text:'!'+명령, shell:{cmd, stdout, stderr}}`, 바로 뒤 `<bash-stdout>…<bash-stderr>` 는 그 글의 출력. Codex `<user_shell_command>` 도 같은 꼴(종료 코드 ≠ 0 이면 출력을 stderr 로). 화면 `chat.js` `msgHtml` — 「셸 명령」 딱지 + 명령, 「▸ 출력 보기 · N줄 · 오류 있음」 접기 단추(`P.expanded` 의 `out:<키>`), 빈 stdout 없음, stderr 는 빨간 「오류」 상자. 대기 말풍선 짝 맞추기는 role 이 user 그대로라 바뀌지 않음. 재현: 고치기 전 `t_bang.mjs` 1/5(날것 태그) → 후 Claude 도트 6/6 · 스케치 6/6 · Codex 6/6. 실서버 ace-wiki 대화: 셸 글 1 · 날것 태그 0. 표본은 시험 안의 가짜 글.
+- ②(c1b7051): 잰 것(버릴 세션) — Claude `!echo` 는 셸 실행, 앞에 공백 ` !…` 는 모델에게 보통 글. Codex 도 `!` 는 셸 실행(「You ran …」), 앞 공백은 보통 글. Antigravity 는 `!echo` 를 보통 글로 모델에게 보냄(문제 없음). 고침 — `composer.js` `composerSend`: Claude · Codex 이고 글 맨 앞이 `!` 면 `askConfirm`(새 `alt` 단추) 「셸 명령으로 실행」 / 「글로 보내기」(앞에 공백 한 칸) / 「취소」(Esc · 바깥 누름도 취소, 글은 남음). 「입력만」 · 「/clear 후 보내기」도 같은 함수를 지나 같은 확인창(코드로만 확인 · 화면 시험은 안 함). 재현: 고치기 전 `t_bangsend.mjs` 확인창 없음 → 후 Claude 6/6 · Codex 6/6 · Antigravity 2/2(확인창 없이 보통 글). npm test 43.
+- 안 고친 것: 결정 카드 답(`[<카테고리> <id>] …` 로 시작)과 새 일 지시문은 `!` 로 시작하지 않아 손대지 않음. `claudeRecent`(직원 최근 글 목록)는 셸 글을 `<bash-input>…` 그대로 담는다(화면 어디에 보이는지는 확인 안 함 · 이번 일 밖).
+
 ## 맡은 일 — 결재 · 선택 상자 (2026-12-10 · 1~4 끝 · 결정 B1 · B2 구현 끝 · 카드 둘 다 끝)
 
 맡긴 글 요약: Antigravity 가 일하는데 선택창처럼 보임 · 선택이 안 될 때 · / 명령이 잘 안 됨 · 선택 상자 UI 가 별로. 순서 1 → 3 · 2 → 4, 단계마다 재현 → 고침 → 통과 확인 → 커밋 · push · kickstart · 버전 확인. README.md · docs/images/ 는 다른 세션(agy) 몫이라 건드리지 않음. 보고 터미널 10af2291-… 은 이 세션 도중 이미 끝나 있어 보내지 못함(대화로 보고함).

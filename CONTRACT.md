@@ -28,7 +28,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 |---|---|
 | 세션·상태 | `~/.superset/host/*/host.db` — `terminal_agent_bindings`(last_event_type: Start/Stop/PermissionRequest/Attached/Failed), `terminal_sessions`, `workspaces`, `projects` |
 | 세션 제목 | Claude transcript의 `ai-title`, Codex `~/.codex/session_index.jsonl`의 `thread_name`, 없으면 `superset terminals list` 제목 |
-| 대화 | Claude transcript(user/assistant 텍스트, 작업 중 보낸 `queued_command`, 다른 세션이 보낸 `cross-session-message`, `<pasted_content>` 태그는 벗김), Codex rollout(`response_item` message) |
+| 대화 | Claude transcript(user/assistant 텍스트, 작업 중 보낸 `queued_command`, 다른 세션이 보낸 `cross-session-message`, `<pasted_content>` 태그는 벗김, 셸 모드 `<bash-input>` + 뒤따르는 `<bash-stdout>`/`<bash-stderr>` 는 「셸 명령 !…」 글 하나와 그 출력), Codex rollout(`response_item` message, `<user_shell_command>` 는 같은 셸 명령 글 · 종료 코드가 0 이 아니면 출력을 오류로) |
 | 화면·결재 선택지 | host-service `terminal.snapshot`(약 2ms, 실패하면 `superset terminals read`) |
 | 부서 간 지시 | transcript의 `superset agents create`/`terminals send` 호출, 24시간 |
 | 인턴 | 결과가 아직 없는 `Agent`/`Task` 도구 호출 |
@@ -40,7 +40,7 @@ Superset에서 도는 Claude Code·Codex 세션을 픽셀 사무실의 직원으
 - 층 = Superset 프로젝트(세션 폴더 워크스페이스는 「개인 작업」), 부서 = 워크스페이스, 직원 = 에이전트가 붙은 터미널.
 
 ## 보내기·키
-- 글: host-service `terminal.send`(붙여넣기, 약 0.5초 — 실패하면 `superset terminals send`). Claude · Antigravity에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함 · Antigravity 는 모르는 / 명령을 「Unknown command: /x」로 입력줄에 남겨 다음 글이 붙어 모델에게 갔다 — 모드 안내 「… mode: … (shift+tab to cycle)」는 빈 줄로 봄). / 명령도 같은 붙여넣기 + Enter 로 보낸다(Claude · Codex · Antigravity 버릴 세션에서 메뉴가 바로 열림을 확인, 2026-12-10). 입력창 / 목록은 에이전트별(`composer.js` `SLASH` — Antigravity 는 자기 메뉴에서 모은 명령만, Claude 스킬은 붙이지 않음).
+- 글: host-service `terminal.send`(붙여넣기, 약 0.5초 — 실패하면 `superset terminals send`). Claude · Antigravity에 보낼 때는 입력줄에 남은 글을 먼저 Ctrl+U로 비움(결재 창일 때는 안 함 · Antigravity 는 모르는 / 명령을 「Unknown command: /x」로 입력줄에 남겨 다음 글이 붙어 모델에게 갔다 — 모드 안내 「… mode: … (shift+tab to cycle)」는 빈 줄로 봄). / 명령도 같은 붙여넣기 + Enter 로 보낸다(Claude · Codex · Antigravity 버릴 세션에서 메뉴가 바로 열림을 확인, 2026-12-10). **맨 앞이 `!` 인 글**: Claude Code · Codex 는 그 글을 모델에게 보내지 않고 셸 명령으로 실행한다(Antigravity 는 보통 글로 보냄 — 2026-12-10 버릴 세션에서 잼). 그래서 Claude · Codex 에 그런 글을 보낼 때는 확인창(「셸 명령으로 실행」 / 「글로 보내기」 / 「취소」 · Esc 도 취소)을 띄우고, 「글로 보내기」는 앞에 공백 한 칸을 붙여 보낸다(둘 다 공백이 있으면 셸 모드가 안 걸림을 잼). 대화창은 셸 명령을 「셸 명령 !…」 말풍선으로, 출력은 그 아래 접힌 상자로(빈 stdout 은 숨김, stderr 는 「오류」 상자) 보인다. 입력창 / 목록은 에이전트별(`composer.js` `SLASH` — Antigravity 는 자기 메뉴에서 모은 명령만, Claude 스킬은 붙이지 않음).
 - 선택 상자 번호 버튼: 숫자를 받는 메뉴(결재 창 · Codex /model · Antigravity 결재 창)는 숫자 키를 바로 보낸다. 「s 이 세션에만」 키가 있는 메뉴(Claude /model · /effort)에서는 숫자 키를 보내지 않는다(숫자가 곧바로 기본값 저장까지 간다). 번호 단추 · 숫자 키(/model)와 단계 단추(/effort)는 **이 세션에만**으로 정한다 — 커서(또는 단계)를 옮기고, 새로 읽은 화면에서 그 자리와 메뉴에 아직 s 가 있음을 확인한 뒤 `s` 를 보내고, 메뉴가 닫힌 것을 볼 때까지(최대 2초) 다음 누름을 기다린다(빨리 두 번 누르면 두 번째는 「메뉴가 이미 닫혔어요」로 끝나고 아무 키도 안 감 — 닫히기 전 화면으로 걸으면 ↑ 가 입력줄에 들어가 지난 명령을 불러왔다). 새 세션 기본값 저장은 따로 남긴 「Enter 저장」 단추(↑/↓ · ←/→ 로 옮긴 뒤). 커서 옮기기는 한 번에 하나씩, 누를 때마다 화면을 새로 읽어 칸 수를 세고 옮긴 뒤 자리를 확인한다(옛 화면으로 세면 맨 위를 넘어 다른 항목으로 갔다). s 가 없는 커서 메뉴는 번호 단추가 커서만 옮긴다. 그 사이 누른 확정 키(Enter · 숫자 · Esc)는 커서 옮기기가 끝난 뒤 간다.
 - 키(Esc·방향키·Tab·숫자·Enter·Ctrl+C): Superset host-service의 `terminal.writeInput`(토큰은 `~/.superset/host/*/manifest.json`에서 읽기만). 비공식 경로라 Superset 업데이트로 깨질 수 있다.
 
