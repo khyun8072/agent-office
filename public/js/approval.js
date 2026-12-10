@@ -166,7 +166,7 @@ export function boxKey(ev, P) {
   if (ev.key === 'Enter' && ev.target.closest('button')) return; // Enter on a focused button = click it
   ev.preventDefault(); ev.stopPropagation();
   if (/^[1-9]$/.test(k) && P.q('approval').querySelector('[data-amove]')) { moveCursor(P.empId, Number(k)); return; }
-  post('/api/key', { employeeId: P.empId, key: k }).then(() => setTimeout(fetchScreen, 60)).catch((err) => showErr(`키를 보내지 못했어요: ${err.message}`));
+  walking.then(() => post('/api/key', { employeeId: P.empId, key: k })).then(() => setTimeout(fetchScreen, 60)).catch((err) => showErr(`키를 보내지 못했어요: ${err.message}`));
 }
 export async function stepKeys(id, d, plus, minus) {
   const P = S.panel; if (!P || P.empId !== id || S.demo || !d) return;
@@ -175,17 +175,30 @@ export async function stepKeys(id, d, plus, minus) {
   catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); }
   P.busy = false; syncDisabled(); setTimeout(fetchScreen, 60);
 }
-export async function moveCursor(id, n) {
+// One walk at a time, each counted from a screen read just then: a second click while the first walk ran used the screen from before
+// it and overshot (measured: 1 then 4 sent ↑×5 and the cursor wrapped past the top to "More models"). It reads again where the
+// cursor landed and walks the rest (up to 3 times), else says so. Clicks during a walk queue up (the buttons stay live); a confirming
+// key (Enter, a digit, Esc …) waits for the walks before it so it lands on the option the person picked.
+let walking = Promise.resolve();
+export function moveCursor(id, n) { walking = walking.then(() => walkTo(id, n)); return walking; }
+const screenNow = async (id) => { const r = await fetch(api('/api/screen', { id })); const b = await r.json(); if (!r.ok || b.ok === false) throw new Error(b.error || `화면 ${r.status}`); return b.lines || []; };
+async function walkTo(id, n) {
   const P = S.panel; if (!P || P.empId !== id || S.demo) return;
-  const cur = parseChoices(P.lines).find((c) => c.selected); if (!cur) { toast('지금 선택된 항목을 찾지 못했어요. ↑/↓ 를 쓰세요'); return; }
-  const d = n - Number(cur.n); if (!d) return;
-  P.busy = true; syncDisabled();
-  try { for (let i = 0; i < Math.abs(d); i++) await post('/api/key', { employeeId: id, key: d > 0 ? 'down' : 'up' }); }
-  catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); }
-  P.busy = false; syncDisabled(); setTimeout(fetchScreen, 60);
+  try {
+    for (let round = 0; ; round++) {
+      const cur = parseChoices(await screenNow(id)).find((c) => c.selected);
+      if (!cur) { toast('지금 선택된 항목을 찾지 못했어요. ↑/↓ 를 쓰세요'); break; }
+      const d = n - Number(cur.n); if (!d) break;
+      if (round === 3) { toast(`커서를 ${n}번에 두지 못했어요 — 화면을 보고 ↑/↓ 를 쓰세요`); break; }
+      for (let i = 0; i < Math.abs(d); i++) await post('/api/key', { employeeId: id, key: d > 0 ? 'down' : 'up' });
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  } catch (err) { showErr(`키를 보내지 못했어요: ${err.message}`); }
+  if (S.panel === P) setTimeout(fetchScreen, 60);
 }
 export async function answerKey(id, key) {
   if (S.demo) return;
+  await walking;
   const P = S.panel; if (P && P.empId === id) { P.busy = true; syncDisabled(); showErr(''); }
   try { await post('/api/key', { employeeId: id, key }); }
   catch (err) { if (S.panel && S.panel.empId === id) showErr(`키를 보내지 못했어요: ${err.message}`); else toast(`키를 보내지 못했어요: ${err.message}`); }
