@@ -50,3 +50,18 @@ test('결재 상자 HTML: 맨 위 한 줄 요약, 화면 원문은 접힌 「더
   assert.ok(!h.includes('class="dlgbody"')); // a one-line command is not shown twice
   assert.match(A.approvalHtml('x', lines('screen-dialog-create.txt'), ''), /<pre class="dlgbody"> 1 시험 메모<\/pre>/); // a new file's text is
 });
+
+// Antigravity: "esc to cancel" under the input box (a rule right above it) is its busy footer, not a menu's — in every mode
+const raw = (n) => lines(n).filter((l) => l.length);
+test('Antigravity 가 일하는 화면은 선택창이 아님 (auto · 모드 이름 없는 기본 모드 · 좁은 화면)', () => {
+  assert.equal(A.menuOpen(raw('screen-agy-working-auto.txt')), false);
+  assert.equal(A.menuOpen(raw('screen-agy-working-default.txt')), false);
+  const L = raw('screen-agy-working-auto.txt'); const i = L.length - 1; const m = /^(esc to cancel)\s+(.*)$/.exec(L[i]);
+  assert.equal(A.menuOpen([...L.slice(0, i), m[1], m[2]]), false);
+});
+test('Antigravity 결재 창은 선택창, 선택지 4개와 질문', () => {
+  const L = raw('screen-agy-dialog.txt');
+  assert.equal(A.menuOpen(L), true);
+  assert.deepEqual(A.parseChoices(L).map((c) => c.n), ['1', '2', '3', '4']);
+  assert.equal(A.approvalView(L).question, 'Run this command?');
+});
