@@ -62,3 +62,17 @@ test('셸 모드(!): bash-input 은 「! 명령」 사용자 글(shell), 뒤따�
     ['user', '보통 글', null], ['assistant', '답', null],
   ]);
 });
+
+// Codex runs "!cmd" in the shell too and logs one user message <user_shell_command><command>…</command><result>Exit code: N …
+// Output: …</result> (measured 2026-12-10). Same 「! 명령」 message; a non-zero exit code shows the output as 오류.
+test('Codex 셸 명령(!): user_shell_command 는 「! 명령」 사용자 글, 종료 코드 0 은 출력, 아니면 오류', async () => {
+  const cx = (s, role, text) => ({ timestamp: t(s), type: 'response_item', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } });
+  const sh = (cmd, code, out) => `<user_shell_command>\n<command>\n${cmd}\n</command>\n<result>\nExit code: ${code}\nDuration: 0.0801 seconds\nOutput:\n${out}\n\n</result>\n</user_shell_command>`;
+  const f = writeTranscript(home, 'cxbang', [cx(1, 'user', sh('echo 시험 글', 0, '시험 글')), cx(2, 'user', sh('ls 없는폴더', 1, 'ls: 없는폴더: No such file or directory')), cx(3, 'user', '보통 글')]);
+  const r = await tr.readChat({ agentId: 'codex', transcriptPath: f });
+  assert.deepEqual(r.messages.map((m) => [m.role, m.text, m.shell || null]), [
+    ['user', '!echo 시험 글', { cmd: 'echo 시험 글', stdout: '시험 글', stderr: '' }],
+    ['user', '!ls 없는폴더', { cmd: 'ls 없는폴더', stdout: '', stderr: 'ls: 없는폴더: No such file or directory' }],
+    ['user', '보통 글', null],
+  ]);
+});
