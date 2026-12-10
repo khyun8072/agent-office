@@ -105,13 +105,14 @@ export function approvalHtml(id, lines, attrs) {
 // screen, so its footer is cut off and it has no numbered options: open while no input prompt follows the tab row
 export const PANEL_RE = /^\s*Settings\s+Status\s+Config\s+Usage\b/;
 export const panelOpen = (L) => { const i = L.findLastIndex((l) => PANEL_RE.test(l)); return i >= 0 && !L.slice(i + 1).some((l) => /^\s*[❯›]\s/.test(l)); };
+// agy's busy footer: an "esc to cancel" line at the bottom right under the input box's rule (same rule as lib/screen.js agyBusyAt)
+export const agyBusyAt = (L) => { const i = L.findLastIndex((l) => /^\s*esc to cancel\b/i.test(l)); return i >= 1 && i >= L.length - 3 && /^[\s─━—-]{8,}$/.test(L[i - 1]) ? i : -1; };
 export const menuOpen = (lines) => {
   const L = lines || [];
-  // Antigravity (agy) shows "esc to cancel" under its prompt the whole time it works: that footer alone is not a menu
-  // (wide screen: "esc to cancel      auto · Gemini 4 Neon · high" on one line; narrow: the mode line wraps below it)
-  const ti = L.findLastIndex((l) => /^\s*esc to cancel\b/i.test(l));
-  const agyBusy = ti >= 0 && ti >= L.length - 4 && /\b(auto|accept-edits|plan)\s*·\s*\S.*·\s*(low|medium|high|xhigh|max)\s*$/i.test(L.slice(ti).join(' '));
-  if (!agyBusy && /\besc to (cancel|go back|exit|close|clear)\b/i.test(L.slice(-8).join('\n'))) return true;
+  // Antigravity (agy) shows "esc to cancel" under its input box the whole time it works: that footer alone is not a menu
+  // (the mode, when it has one, follows on the line or wraps under it; the default mode has none — so the rule above it decides)
+  const ai = agyBusyAt(L);
+  if (/\besc to (cancel|go back|exit|close|clear)\b/i.test((ai >= 0 ? L.slice(-8, ai) : L.slice(-8)).join('\n'))) return true;
   if (panelOpen(L)) return true;
   const o = L.findLastIndex((l) => /^\s*[›>❯▶●○◉*↑↓]?\s*\d{1,2}[.)]\s+\S/.test(l));
   return o >= 0 && o >= L.length - 8 && !L.slice(o + 1).some((l) => /^\s*[❯›]\s*(?!\d)/.test(l) || /^\s*─{8,}/.test(l));

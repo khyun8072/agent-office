@@ -30,3 +30,17 @@ test('바쁜 표시도 선택지도 없으면 모름(null) — 이벤트대로 �
   // "esc to interrupt" far up in the conversation does not count, only the bottom rows
   assert.equal(approvalVerdict(['esc to interrupt 이라는 글', ...Array(12).fill('…'), R, '❯ ', R].join('\n')), null);
 });
+
+// Antigravity (agy) keeps "esc to cancel" under its input box the whole time it works, and puts the mode on the same line only in
+// some modes ("auto · Gemini 4 Neon · high"; the default request-review mode has no mode name). Measured 2026-12-10 on a throwaway agy.
+test('Antigravity 가 일하는 화면(입력칸 아래 esc to cancel · 스피너)은 모드와 상관없이 working', () => {
+  assert.equal(approvalVerdict(fx('screen-agy-working-auto.txt')), 'working');
+  assert.equal(approvalVerdict(fx('screen-agy-working-default.txt')), 'working');
+  // a narrow terminal wraps the mode line under "esc to cancel"
+  const narrow = fx('screen-agy-working-auto.txt').replace(/(esc to cancel)\s+(.*)$/m, '$1\n$2');
+  assert.equal(approvalVerdict(narrow), 'working');
+});
+
+test('Antigravity 결재 창(번호 선택지 + ↑/↓ Navigate + esc to cancel)은 approval', () => {
+  assert.equal(approvalVerdict(fx('screen-agy-dialog.txt')), 'approval');
+});
