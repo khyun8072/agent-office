@@ -11,10 +11,11 @@ export const nd = {};
 export const newAgent = () => $('input[name=newAgent]:checked', $('#newForm'))?.value || 'claude';
 // model / effort pickers: choices come from the server (lib/agent-options.js = what Paradev accepts); the last pick per agent is remembered
 export let AGENT_OPTS = null;
-export async function loadAgentOpts() { if (AGENT_OPTS) return; try { const b = await (await fetch(api('/api/agent-options'))).json(); if (b.ok) AGENT_OPTS = b.options; } catch { /* pickers stay on default */ } }
+// fetched on every open: the account list follows config dirs added since the page loaded
+export async function loadAgentOpts() { try { const b = await (await fetch(api('/api/agent-options'))).json(); if (b.ok) AGENT_OPTS = b.options; } catch { /* pickers stay on default */ } }
 export function renderModelPick(keep) {
   const o = AGENT_OPTS?.[newAgent()]; const ms = $('#newModel'); const ef = $('#newEffort');
-  if (!o) { ms.innerHTML = '<option value="">기본값</option>'; ef.innerHTML = '<option value="">기본값</option>'; ms.disabled = ef.disabled = true; return; }
+  if (!o) { ms.innerHTML = '<option value="">기본값</option>'; ef.innerHTML = '<option value="">기본값</option>'; ms.disabled = ef.disabled = true; renderAccountPick(); return; }
   const m0 = keep ? ms.value : lsGet(`ao.model.${newAgent()}`);
   ms.innerHTML = o.models.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join(''); ms.disabled = false;
   ms.value = o.models.some(([id]) => id === m0) ? m0 : '';
@@ -22,6 +23,17 @@ export function renderModelPick(keep) {
   ef.innerHTML = '<option value="">기본값</option>' + list.map((e) => `<option value="${e}">${e}</option>`).join('');
   ef.value = list.includes(e0) ? e0 : ''; ef.disabled = !list.length;
   ef.title = list.length ? '' : (o.effortNeedsModel ? '모델을 고르면 effort 도 고를 수 있어요' : '');
+  if (!keep) renderAccountPick();
+}
+// account picker: the config dirs the server found signed in (default first); shown only when there is a choice
+export function renderAccountPick() {
+  const acc = AGENT_OPTS?.[newAgent()]?.accounts || []; const sel = $('#newAccount');
+  // weekly use per account from the usage panel's data (same account split as the server's /api/usage)
+  const wk = (dir) => { const w = S.usage?.claude?.accounts?.find((x) => x.dir === dir)?.week; return newAgent() === 'claude' && w && !(w.resetsAt && w.resetsAt < Date.now()) ? ` — 주간 ${w.pct}%` : ''; };
+  sel.innerHTML = acc.map((a) => `<option value="${esc(a.dir)}" data-name="${esc(a.label.replace(/^기본값 \((.+)\)$/, '$1'))}">${esc(a.label + wk(a.dir))}</option>`).join('');
+  const a0 = lsGet(`ao.account.${newAgent()}`);
+  sel.value = acc.some((a) => a.dir === a0) ? a0 : '';
+  $('#newAccountFld').hidden = acc.length < 2; sel.disabled = acc.length < 2;
 }
 export function newWsLabel(d) { return d.name + (d.branch ? ` · ${d.branch}` : ''); }
 export function openNew(preset) {
@@ -45,7 +57,8 @@ export function renderNew() {
   const len = nd.prompt.value.length; $('#newCount').textContent = `${len} / ${NEW_MAX}`;
   const name = nd.ws.selectedOptions[0]?.textContent.replace(/ \(\d+명\)$/, '').split(' · ')[0] || '';
   const ml = $('#newModel').selectedOptions[0]?.textContent || '기본값'; const ev = $('#newEffort').value;
-  $('#newWill').textContent = `${name} 워크스페이스에 새 ${MODEL_LABEL[newAgent()] || newAgent()} 세션(${ml}${ev ? ` · effort ${ev}` : ''})을 만들고 이 지시로 시작해요`;
+  const ac = $('#newAccountFld').hidden ? '' : $('#newAccount').selectedOptions[0]?.dataset.name || '';
+  $('#newWill').textContent = `${name} 워크스페이스에 새 ${MODEL_LABEL[newAgent()] || newAgent()} 세션(${ac ? `${ac} · ` : ''}${ml}${ev ? ` · effort ${ev}` : ''})을 만들고 이 지시로 시작해요`;
 }
 export async function submitNew() {
   if (nd.busy) return;
@@ -54,9 +67,9 @@ export async function submitNew() {
   if (prompt.length > NEW_MAX) { nd.err.textContent = `지시문이 너무 길어요 (최대 ${NEW_MAX}자)`; return; }
   nd.busy = true; nd.submit.disabled = true; nd.submit.textContent = '만드는 중…'; nd.err.textContent = '';
   try {
-    const model = $('#newModel').value; const effort = $('#newEffort').value;
-    const r = await post('/api/create', { workspaceId: nd.ws.value, agent: newAgent(), model, effort, prompt });
-    lsSet(`ao.model.${newAgent()}`, model); lsSet(`ao.effort.${newAgent()}`, effort);
+    const model = $('#newModel').value; const effort = $('#newEffort').value; const account = $('#newAccount').disabled ? '' : $('#newAccount').value;
+    const r = await post('/api/create', { workspaceId: nd.ws.value, agent: newAgent(), model, effort, account, prompt });
+    lsSet(`ao.model.${newAgent()}`, model); lsSet(`ao.effort.${newAgent()}`, effort); lsSet(`ao.account.${newAgent()}`, account);
     S.newWait = { id: r.terminalId, until: Date.now() + 30000 };
     closeNew(); toast('새 세션을 만들었어요 — 곧 사무실에 출근해요');
     setTimeout(() => { if (S.newWait?.id === r.terminalId && Date.now() >= S.newWait.until) { S.newWait = null; toast('새 직원이 아직 보이지 않아요 — 잠시 뒤 지도를 확인하세요'); } }, 30100);

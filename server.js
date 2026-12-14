@@ -6,11 +6,11 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { HOME, PUBLIC_DIR, DATA_DIR, SUPERSET_BIN, REPORT_ID_RE, EMPLOYEE_ID_RE, clip } from './lib/util.js';
 import { createProjectsStore, createDepartmentsStore } from './lib/store.js';
-import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists, approvalTargets, noteApprovalScreen } from './lib/observer.js';
+import { buildSnapshot, pollDb, setInfoStore, findEmployeeInternal, findReportEntry, workspaceExists, workspacePath, approvalTargets, noteApprovalScreen } from './lib/observer.js';
 import { buildDemoSnapshot, demoReport, demoRecent } from './lib/demo.js';
 import { readReport, readRecent, readChat } from './lib/transcript.js';
 import { openCodeFooter } from './lib/opencode.js';
-import { AGENT_OPTIONS, effortsFor } from './lib/agent-options.js';
+import { AGENT_OPTIONS, effortsFor, scanAccounts, accountAllowed, accountCommand, trustFolder, claudeLoginDirs, accountOfPath, parseClaudeStatus, readDailyBudget } from './lib/agent-options.js';
 import { noteInterrupt } from './lib/org.js';
 import { analyzeScreen, clearDone, approvalVerdict } from './lib/screen.js';
 import { decisionsView, findCard, markSent, markSeen, reviewPath, answerLine, moveCard, holdLine, oneLine, CARD_ID_RE } from './lib/decisions.js';
@@ -436,12 +436,18 @@ async function handleCreate(req, res, q) {
   const prompt = body.prompt;
   if (typeof prompt !== 'string' || !prompt.trim().length) return sendJson(res, 400, { ok: false, error: '지시문을 적어야 시작돼요' });
   if (prompt.length > MAX_TEXT) return sendJson(res, 400, { ok: false, error: `지시문이 너무 길어요 (최대 ${MAX_TEXT}자)` });
-  const r = await run(['agents', 'create', '--local', '--workspace', ws, '--agent', agent, ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '--prompt', prompt, '--json'], 30000);
+  // account = a config dir the server itself found (scanAccounts); '' = the agent's default, launched by Paradev as before
+  const account = String(body.account ?? '');
+  if (!accountAllowed(scanAccounts(HOME), agent, account)) return sendJson(res, 400, { ok: false, error: '고를 수 없는 계정이에요' });
+  if (account) { try { trustFolder(agent, account, workspacePath(ws)); } catch (e) { console.error('trust folder failed:', e.message); } }
+  const r = account
+    ? await run(['terminals', 'create', '--local', '--workspace', ws, '--command', accountCommand(agent, account, model, effort, prompt), '--json'], 30000)
+    : await run(['agents', 'create', '--local', '--workspace', ws, '--agent', agent, ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '--prompt', prompt, '--json'], 30000);
   const terminalId = r.ok ? (r.result?.sessionId || r.result?.terminalId || null) : null;
   const ok = r.ok && !!terminalId;
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${terminalId || '-'}\t-\t${prompt.length}\t${ok ? 'ok' : 'fail'}\taction=create\tworkspace=${ws}\tagent=${agent}\tmodel=${model || '-'}\teffort=${effort || '-'}\n`);
+    fs.appendFileSync(SENT_LOG, `${new Date().toISOString()}\t${terminalId || '-'}\t-\t${prompt.length}\t${ok ? 'ok' : 'fail'}\taction=create\tworkspace=${ws}\tagent=${agent}\tmodel=${model || '-'}\teffort=${effort || '-'}\taccount=${account ? path.basename(account) : '-'}\n`);
   } catch (e) { console.error('sent.log failed:', e.message); }
   if (!r.ok) return sendJson(res, 200, { ok: false, error: r.error });
   if (!terminalId) return sendJson(res, 200, { ok: false, error: '만들었지만 세션 id 를 받지 못했어요' });
@@ -594,31 +600,25 @@ function codexUsage() {
   }
   return null;
 }
-// the status line's own daily-budget.json: today's share and the 7-day % it last saw (newest of the config dirs)
-function claudeBudget() {
-  // every Claude config dir: $CLAUDE_CONFIG_DIR plus ~/.claude* (launchd does not pass the shell's env)
-  let home = []; try { home = fs.readdirSync(HOME).filter((n) => n.startsWith('.claude')).map((n) => path.join(HOME, n)); } catch { /* none */ }
-  const dirs = [...new Set([process.env.CLAUDE_CONFIG_DIR, ...home].filter(Boolean))];
-  const day = new Date(); const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-  let best = null;
-  for (const d of dirs) {
-    try { const st = JSON.parse(fs.readFileSync(path.join(d, 'hooks', 'state', 'daily-budget.json'), 'utf8')); const t = st.days?.[key]; if (t && (!best || t.ts > best.t.ts)) best = { t, resetsAt: st.resets_at }; } catch { /* none */ }
-  }
-  if (!best || best.t.last == null) return { today: null, week: null };
-  return { today: best.t.baseline != null ? Math.round(best.t.last - best.t.baseline) : null, week: { pct: Math.round(best.t.last), resetsAt: best.resetsAt ? best.resetsAt * 1000 : null } };
-}
+// Per account (Claude): a session's account = the config dir its transcript is in, so one account's status line or
+// daily-budget.json is never shown under another. 5h / wk from that account's live status lines; else its daily-budget.json.
 async function claudeUsage() {
-  const b = claudeBudget();
-  const emps = (liveSnapshot(false).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, c) => c.lastEventAt - a.lastEventAt).slice(0, 5);
-  let fiveHour = null, week = null;
-  for (const e of emps) { // a narrow terminal cuts the status line, so look at a few until both numbers are found
-    const r = await readTerm(e.workspaceId, e.id);
-    const t = String(r.ok ? r.result?.text ?? '' : '');
-    const g = (k) => { const m = new RegExp(`${k}\\s*⟮[^⟯]*⟯\\s*(\\d{1,3})%\\s*([0-9dhm]+)?`).exec(t); return m ? { pct: Number(m[1]), resetsIn: m[2] || null } : null; };
-    fiveHour = fiveHour || g('5h'); week = week || g('wk');
-    if (fiveHour && week) break;
+  const accounts = scanAccounts(HOME).claude; const dirs = claudeLoginDirs(HOME);
+  const emps = (liveSnapshot(false).employees || []).filter((e) => e.model === 'claude' && e.state !== 'offline').sort((a, c) => c.lastEventAt - a.lastEventAt);
+  const byAcc = new Map();
+  for (const e of emps) { const k = accountOfPath(dirs, findEmployeeInternal(e.id)?.transcriptPath); if (k) { if (!byAcc.has(k)) byAcc.set(k, []); byAcc.get(k).push(e); } }
+  const out = [];
+  for (const a of accounts) {
+    const k = a.email.toLowerCase(); let fiveHour = null, week = null;
+    for (const e of (byAcc.get(k) || []).slice(0, 3)) { // a narrow terminal cuts the status line, so look at a few
+      const r = await readTerm(e.workspaceId, e.id); const s = parseClaudeStatus(r.ok ? r.result?.text : '');
+      fiveHour = fiveHour || s.fiveHour; week = week || s.week; if (fiveHour && week) break;
+    }
+    const b = dirs.filter((d) => d.email.toLowerCase() === k).map((d) => readDailyBudget(d.dir)).filter(Boolean).sort((x, y) => y.ts - x.ts)[0] || null;
+    out.push({ dir: a.dir, email: a.email, label: a.email || '기본값', sessions: (byAcc.get(k) || []).length, fiveHour, week: week || b?.week || null, today: b?.today ?? null,
+      source: fiveHour ? '상태줄 화면' + (week ? '' : ' + daily-budget.json') : b ? 'daily-budget.json (지금 이 계정 세션 없음)' : '읽을 곳 없음' });
   }
-  return { fiveHour, week: week || b.week, today: b.today, at: Date.now(), source: fiveHour ? 'Claude 상태줄 화면' + (week ? '' : ' + daily-budget.json') : '화면에서 찾지 못함' };
+  return { accounts: out, at: Date.now() };
 }
 // Antigravity (agy): the same call Paradev makes — sign-in token from the macOS keychain (written by `agy`), quota from Google.
 // Read-only. The token lasts about an hour; running `agy` refreshes it.
@@ -832,7 +832,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && p === '/api/open-pane') return await handleOpenPane(res, await readBody(req));
       if (req.method === 'GET' && p === '/api/screen') return await handleScreen(res, q);
       if (req.method === 'GET' && p === '/api/usage') return await handleUsage(res);
-      if (req.method === 'GET' && p === '/api/agent-options') return sendJson(res, 200, { ok: true, options: Object.fromEntries(Object.entries(AGENT_OPTIONS).map(([k, o]) => [k, { ...o, effortsByModel: Object.fromEntries(o.models.map(([m]) => [m, effortsFor(k, m)])) }])) });
+      if (req.method === 'GET' && p === '/api/agent-options') { const acc = scanAccounts(HOME); return sendJson(res, 200, { ok: true, options: Object.fromEntries(Object.entries(AGENT_OPTIONS).map(([k, o]) => [k, { ...o, effortsByModel: Object.fromEntries(o.models.map(([m]) => [m, effortsFor(k, m)])), accounts: (acc[k] || []).map(({ dir, label }) => ({ dir, label })) }])) }); }
       if (req.method === 'GET' && p === '/api/slash') { const t = resolveTarget(q.get('id') || '', q.get('demo') === '1'); if (!t.emp) return sendJson(res, t.status, { ok: false, error: t.error }); return sendJson(res, 200, { ok: true, list: slashFor(t.emp) }); }
       if (p === '/api/workspaces/check' || (req.method === 'POST' && p === '/api/workspaces/delete')) return await handleWsDelete(req, res, p, q);
       if (req.method === 'POST' && p === '/api/workspaces/create') { if (q.get('demo') === '1') return sendJson(res, 403, { ok: false, error: '체험 모드에서는 만들 수 없어요' }); return await handleWsCreate(req, res); }

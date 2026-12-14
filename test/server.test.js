@@ -14,6 +14,9 @@ let proc;
 const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 before(async () => {
   makeHostDb(home, [{ id: live, lastAt: Date.now() - 5e3, lastType: 'Stop' }]);
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'a@co.kr' } }));
+  fs.mkdirSync(path.join(home, '.claude-b')); fs.writeFileSync(path.join(home, '.claude-b', '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'b@x.io' } }));
+  fs.mkdirSync(path.join(home, '.claude-nologin'));
   const card = (id, term) => ({ id, category: '배포', ask: '할까요?', problem: 'p', status: '답 필요', updated: new Date().toISOString(), reply_terminal: term, options: [{ key: 'ⓐ', text: 'a', effect: 'x' }, { key: 'ⓑ', text: 'b', effect: 'y' }] });
   fs.writeFileSync(path.join(W, 'cards.json'), JSON.stringify({ items: [card('G1', '99999999-0000-4000-8000-000000000000'), { ...card('G2'), reply_terminal: undefined, status: '끝' }] }));
   proc = spawn(process.execPath, ['server.js'], { cwd: path.dirname(import.meta.dirname), stdio: 'ignore',
@@ -64,4 +67,16 @@ test('닫기: 「끝」이 되어 열린 수에서 빠지고 세션에는 알리
 test('결정 답: 빈 답 · 없는 카드는 거절', async () => {
   assert.equal((await post('/api/decisions/send', { id: 'G1', text: ' \n ' })).error, '보낼 답이 비어 있어요');
   assert.equal((await post('/api/decisions/send', { id: 'NOPE', text: 'a' })).ok, false);
+});
+
+test('계정: agent-options 는 스캔한 계정을, create 는 스캔하지 않은 경로를 거절', async () => {
+  const o = await (await fetch(`${base}/api/agent-options`)).json();
+  assert.deepEqual(o.options.claude.accounts, [{ dir: '', label: '기본값 (a@co.kr)' }, { dir: path.join(home, '.claude-b'), label: 'b@x.io' }]);
+  assert.deepEqual(o.options.codex.accounts, [{ dir: '', label: '기본값' }]);
+  for (const account of [path.join(home, '.claude-nologin'), '/tmp', path.join(home, '.claude-b', '..'), 42]) {
+    const r = await post('/api/create', { workspaceId: 'ws1', agent: 'claude', prompt: 'hi', account });
+    assert.equal(r.ok, false); assert.equal(r.error, '고를 수 없는 계정이에요', String(account));
+  }
+  const r = await post('/api/create', { workspaceId: 'ws1', agent: 'agy', prompt: 'hi', account: path.join(home, '.claude-b') });
+  assert.equal(r.error, '고를 수 없는 계정이에요', '다른 에이전트의 계정');
 });

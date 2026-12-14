@@ -126,20 +126,23 @@ function renderTop() {
 function renderUsage() {
   const u = S.usage; const box = $('#usageBox'); if (!box || !u) return; const now = Date.now();
   const fmtLeft = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d${h}h` : h ? `${h}h${m % 60}m` : `${m}m`; };
-  const row = (model, label, x, extra = '') => {
-    let pct = null, note = '읽지 못함';
+  const row = (model, label, x, extra = '', empty = '읽지 못함') => {
+    let pct = null, note = empty;
     if (x) {
       if (x.resetsAt && x.resetsAt < now) { pct = 0; note = '초기화됨'; } else { pct = x.pct; const l = x.resetsIn || (x.resetsAt ? fmtLeft(x.resetsAt - now) : ''); note = l ? `${l} 뒤 초기화` : ''; }
     }
     const lv = pct == null ? '' : pct >= 80 ? 'hi' : pct >= 50 ? 'mid' : 'ok';
     return `<div class="urow" data-m="${model}" data-lv="${lv}" title="${esc([note, extra].filter(Boolean).join(' · '))}"><span class="ul">${esc(label)}</span><span class="ubar"><i style="width:${pct ?? 0}%"></i></span><b>${pct == null ? '—' : pct + '%'}</b><small>${esc(note.replace(' 뒤 초기화', ''))}</small></div>`;
   };
-  const html = `<div class="umodel"><i class="dot claude"></i>Claude${u.claude?.today != null ? `<small>오늘 +${u.claude.today}%p</small>` : ''}</div>${row('claude', '5시간', u.claude?.fiveHour)}${row('claude', '주간', u.claude?.week)}`
+  // one block per Claude account (the server keeps each account's numbers to its own sessions and folders)
+  const acc = u.claude?.accounts || []; const many = acc.length > 1;
+  const html = (acc.length ? acc : [{}]).map((a) => `<div class="umodel" title="${esc(a.email ? `${a.email} · ${a.source || ''}` : '')}"><i class="dot claude"></i>Claude${many ? ` · ${esc((a.email || '기본값').split('@')[0])}` : ''}${a.today != null ? `<small>오늘 +${a.today}%p</small>` : ''}</div>`
+      + row('claude', '5시간', a.fiveHour, '', a.sessions === 0 ? '세션 없음' : '읽지 못함') + row('claude', '주간', a.week)).join('')
     + `<div class="umodel"><i class="dot codex"></i>Codex</div>${row('codex', '5시간', u.codex?.fiveHour)}${row('codex', '주간', u.codex?.week)}`
     + (u.agy
       ? `<div class="umodel"><i class="dot agy"></i>Antigravity${u.agy.status === 'expired' ? '<small>로그인 만료 · agy 실행</small>' : ''}</div>${(u.agy.windows.some((w) => w.group === 'Gemini') ? '' : '<p class="usrc">Gemini 모델 한도는 Antigravity 의 /usage 에서만 보여요</p>')}${[...new Set(u.agy.windows.map((w) => w.group))].map((g) => `<p class="ugrp">${esc(g)} 모델을 쓸 때</p>` + u.agy.windows.filter((w) => w.group === g).map((w) => row('agy', w.label, w)).join('')).join('')}`
       : '')
-    + `<p class="usrc" title="${esc(`Claude: ${u.claude?.source || '-'} · Codex: ${u.codex?.source || '-'}`)}">1분마다 갱신 · 모델 호출 없음${u.codex?.at ? ` · Codex 기록 ${fmtTime(u.codex.at)}` : ''}</p>`;
+    + `<p class="usrc" title="${esc(`Claude: ${acc.map((a) => `${a.email || '기본값'} ${a.source}`).join(', ') || '-'} · Codex: ${u.codex?.source || '-'}`)}">1분마다 갱신 · 모델 호출 없음${u.codex?.at ? ` · Codex 기록 ${fmtTime(u.codex.at)}` : ''}</p>`;
   if (changed('usage', html)) box.innerHTML = html;
 }
 // ---- plain shell terminals (부서 「+」 → 터미널): one window, screen polled while it is open
